@@ -1,6 +1,6 @@
 # HTTP API
 
-The dashboard server exposes an HTTP API on the same port, `http://localhost:3456` by default. It listens on `127.0.0.1` unless you set `HOST`. When `API_KEY` is set in `.env`, every request that changes something must send it in the `x-api-key` header.
+The dashboard server exposes an HTTP API on the same port, `http://localhost:3456` by default. It listens on `127.0.0.1` unless you set `HOST`. Without `API_KEY`, mutating routes are available only on a loopback listener; when a key is configured, every request that changes something must send it in the `x-api-key` header. A non-loopback listener without a key returns `503` for mutating routes.
 
 ## Common requests
 

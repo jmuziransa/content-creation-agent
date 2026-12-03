@@ -54,6 +54,7 @@ const { SchedulingPolicyService } = require('./utils/scheduling-policy-service')
 const { PostPublishMonitor } = require('./utils/post-publish-monitor');
 const { version } = require('./package.json');
 const chalk = require('chalk');
+const { timingSafeEqual } = require('node:crypto');
 
 function isLoopbackHost(host) {
   return ['127.0.0.1', '::1', 'localhost'].includes(String(host).toLowerCase()) || /^127\./.test(String(host));
@@ -351,11 +352,21 @@ class YouTubeAutomationAgent {
 
   requireAPIKey() {
     return (req, res, next) => {
-      if (!process.env.API_KEY) {
+      const configuredKey = String(process.env.API_KEY || '').trim();
+      if (!configuredKey) {
+        const host = process.env.HOST || '127.0.0.1';
+        if (!isLoopbackHost(host)) {
+          return res.status(503).json({
+            success: false,
+            error: 'API_KEY must be configured before mutating routes are available on a non-loopback host'
+          });
+        }
         return next();
       }
 
-      if (req.get('x-api-key') !== process.env.API_KEY) {
+      const suppliedKey = Buffer.from(String(req.get('x-api-key') || ''), 'utf8');
+      const expectedKey = Buffer.from(configuredKey, 'utf8');
+      if (suppliedKey.length !== expectedKey.length || !timingSafeEqual(suppliedKey, expectedKey)) {
         return res.status(401).json({ success: false, error: 'Unauthorized' });
       }
 
@@ -554,10 +565,11 @@ class YouTubeAutomationAgent {
   }
   setupAPI() {
     this.app.use(express.json({ limit: '1mb' }));
+    this.app.use('/api', this.requireAPIKey());
     this.app.use(express.static(path.join(__dirname, 'dashboard')));
 
-    if (!process.env.API_KEY) {
-      this.logger.warn('API_KEY is not set; mutating API routes are unprotected');
+    if (!String(process.env.API_KEY || '').trim()) {
+      this.logger.warn('API_KEY is not set; mutating routes are available only on a loopback host');
     }
     
     // Main dashboard route
@@ -2805,13 +2817,12 @@ class YouTubeAutomationAgent {
     }
     
     const PORT = process.env.PORT || 3456;
-    // Loopback by default: mutating routes are open whenever API_KEY is unset,
-    // so the dashboard must not be reachable from the network unless asked.
+    // Loopback is the no-key local mode; non-loopback listeners require API_KEY.
     const HOST = process.env.HOST || '127.0.0.1';
     this.app.listen(PORT, HOST, () => {
       console.log(chalk.green(`\n✅ YouTube Automation Agent running on ${HOST}:${PORT}`));
-      if (!isLoopbackHost(HOST) && !process.env.API_KEY) {
-        console.log(chalk.yellow(`⚠️  HOST=${HOST} exposes the dashboard to your network without API_KEY. Set API_KEY in .env to protect generation, approval, and publishing routes.`));
+      if (!isLoopbackHost(HOST) && !String(process.env.API_KEY || '').trim()) {
+        console.log(chalk.yellow(`⚠️  HOST=${HOST} has no API_KEY configured. Mutating API routes will reject requests until API_KEY is set.`));
       }
       console.log(chalk.gray('─'.repeat(50)));
       console.log(chalk.white('📊 Dashboard: ') + chalk.cyan(`http://localhost:${PORT}`));

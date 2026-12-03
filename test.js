@@ -44,6 +44,7 @@ class SystemTest {
       { name: 'Research and Provenance Desk', test: () => this.testProvenanceDesk() },
       { name: 'DarkzSEO Discoverability Preflight', test: () => this.testDiscoverabilityPreflight() },
       { name: 'Open Issue Regressions', test: () => this.testOpenIssueRegressions() },
+      { name: 'OAuth State Validation', test: () => this.testOAuthStateValidation() },
       { name: 'Reported Issue Fixes (#63, #65, #66)', test: () => this.testReportedIssueFixes() },
       { name: 'Reported Discussion Fixes (#31, #73, #74)', test: () => this.testReportedDiscussionFixes() },
       { name: 'Resumable Generation Checkpoints', test: () => this.testResumableGenerationCheckpoints() },
@@ -2425,6 +2426,7 @@ class SystemTest {
   async testAPIValidationAndSecurity() {
     const { YouTubeAutomationAgent } = require('./index');
     const agent = new YouTubeAutomationAgent();
+    agent.setupAPI();
 
     if (typeof agent.validateGenerateRequestBody !== 'function') {
       throw new Error('validateGenerateRequestBody is not implemented');
@@ -2477,36 +2479,131 @@ class SystemTest {
     }
 
     const previousKey = process.env.API_KEY;
-    process.env.API_KEY = 'test-secret';
-    const middleware = agent.requireAPIKey();
+    const previousHost = process.env.HOST;
+    try {
+      process.env.API_KEY = 'test-secret';
+      const middleware = agent.requireAPIKey();
 
-    let rejectedNextCalled = false;
-    const rejectedResponse = this.createMockResponse();
-    middleware({ get: () => 'wrong-secret' }, rejectedResponse, () => {
-      rejectedNextCalled = true;
-    });
+      let rejectedNextCalled = false;
+      const rejectedResponse = this.createMockResponse();
+      middleware({ get: () => 'wrong-secret' }, rejectedResponse, () => {
+        rejectedNextCalled = true;
+      });
 
-    if (rejectedNextCalled || rejectedResponse.statusCode !== 401) {
-      throw new Error('Invalid API key was not rejected');
-    }
+      if (rejectedNextCalled || rejectedResponse.statusCode !== 401) {
+        throw new Error('Invalid API key was not rejected');
+      }
 
-    let acceptedNextCalled = false;
-    const acceptedResponse = this.createMockResponse();
-    middleware({ get: () => 'test-secret' }, acceptedResponse, () => {
-      acceptedNextCalled = true;
-    });
+      let acceptedNextCalled = false;
+      const acceptedResponse = this.createMockResponse();
+      middleware({ get: () => 'test-secret' }, acceptedResponse, () => {
+        acceptedNextCalled = true;
+      });
 
-    if (!acceptedNextCalled || acceptedResponse.statusCode) {
-      throw new Error('Valid API key was not accepted');
-    }
+      if (!acceptedNextCalled || acceptedResponse.statusCode) {
+        throw new Error('Valid API key was not accepted');
+      }
 
-    if (previousKey === undefined) {
       delete process.env.API_KEY;
-    } else {
-      process.env.API_KEY = previousKey;
+      process.env.HOST = '0.0.0.0';
+      let externalNextCalled = false;
+      const externalResponse = this.createMockResponse();
+      agent.requireAPIKey()({ get: () => undefined }, externalResponse, () => {
+        externalNextCalled = true;
+      });
+      if (externalNextCalled || externalResponse.statusCode !== 503) {
+        throw new Error('Mutating route was not disabled without a key on a non-loopback host');
+      }
+
+      process.env.HOST = '127.0.0.1';
+      let localNextCalled = false;
+      agent.requireAPIKey()({ get: () => undefined }, this.createMockResponse(), () => {
+        localNextCalled = true;
+      });
+      if (!localNextCalled) {
+        throw new Error('No-key loopback mode should remain available for local use');
+      }
+
+      process.env.HOST = '0.0.0.0';
+      const listener = await new Promise(resolve => {
+        const server = agent.app.listen(0, '127.0.0.1', () => resolve(server));
+      });
+      try {
+        const baseUrl = `http://127.0.0.1:${listener.address().port}`;
+        for (const route of ['/api/dashboard', '/api/content/sensitive-production']) {
+          const response = await fetch(`${baseUrl}${route}`);
+          if (response.status !== 503) {
+            throw new Error(`Sensitive read route ${route} was not disabled without a key on a non-loopback host`);
+          }
+        }
+      } finally {
+        const closed = new Promise(resolve => listener.close(resolve));
+        listener.closeAllConnections?.();
+        await closed;
+      }
+    } finally {
+      if (previousKey === undefined) delete process.env.API_KEY;
+      else process.env.API_KEY = previousKey;
+      if (previousHost === undefined) delete process.env.HOST;
+      else process.env.HOST = previousHost;
     }
 
     this.logger.info('API validation and security test completed successfully');
+  }
+
+  async testOAuthStateValidation() {
+    const { ModernAuth } = require('./modern-auth');
+    const { OAuthServer } = require('./oauth-server');
+    const { createOAuthState, isValidOAuthState } = require('./utils/oauth-state');
+
+    const state = createOAuthState();
+    if (state.length < 40 || !isValidOAuthState(state, state)) {
+      throw new Error('A generated OAuth state must be unpredictable and validate itself');
+    }
+    if (isValidOAuthState(state, '') || isValidOAuthState(state, `${state}x`)) {
+      throw new Error('Missing or mismatched OAuth state must be rejected');
+    }
+
+    const modernAuth = new ModernAuth();
+    modernAuth.expectedOAuthState = state;
+    modernAuth.rejectAuth = () => {};
+    await modernAuth.startTempServer(
+      { uri: 'http://127.0.0.1/', hostname: '127.0.0.1', port: 0, pathname: '/callback' },
+      {}
+    );
+    try {
+      const port = modernAuth.server.address().port;
+      const missingState = await fetch(`http://127.0.0.1:${port}/callback?code=not-exchanged`);
+      if (missingState.status !== 400) throw new Error('Modern OAuth accepted a callback without state');
+
+      const badState = await fetch(`http://127.0.0.1:${port}/callback?code=not-exchanged&state=wrong`);
+      if (badState.status !== 400) throw new Error('Modern OAuth accepted a callback with mismatched state');
+
+      const validState = await fetch(`http://127.0.0.1:${port}/callback?error=access_denied&state=${encodeURIComponent(state)}`);
+      if (validState.status !== 400 || modernAuth.expectedOAuthState !== null) {
+        throw new Error('Modern OAuth did not consume a valid one-time state value');
+      }
+    } finally {
+      modernAuth.cleanup();
+    }
+
+    const legacyOAuth = new OAuthServer();
+    legacyOAuth.expectedOAuthState = state;
+    let legacyExchangeCalled = false;
+    legacyOAuth.exchangeCodeForTokens = async () => { legacyExchangeCalled = true; };
+    const legacyListener = await new Promise(resolve => {
+      const listener = legacyOAuth.app.listen(0, '127.0.0.1', () => resolve(listener));
+    });
+    try {
+      const port = legacyListener.address().port;
+      const missingState = await fetch(`http://127.0.0.1:${port}/auth/callback?code=not-exchanged`);
+      if (missingState.status !== 400) throw new Error('Legacy OAuth accepted a callback without state');
+      const badState = await fetch(`http://127.0.0.1:${port}/auth/callback?code=not-exchanged&state=wrong`);
+      if (badState.status !== 400) throw new Error('Legacy OAuth accepted a callback with mismatched state');
+      if (legacyExchangeCalled) throw new Error('Legacy OAuth exchanged a code before validating state');
+    } finally {
+      legacyListener.close();
+    }
   }
 
   createMockResponse() {
@@ -2937,6 +3034,15 @@ class SystemTest {
     const ffmpegPath = getFFmpegPath();
     if (typeof ffmpegPath !== 'string' || ffmpegPath.length === 0) {
       throw new Error('getFFmpegPath did not return a usable path');
+    }
+    let bundledFFmpeg = null;
+    try {
+      bundledFFmpeg = require('ffmpeg-static');
+    } catch (_error) {
+      // The bundled binary is optional; the system PATH remains a supported fallback.
+    }
+    if (bundledFFmpeg && !require('fs').existsSync(bundledFFmpeg) && ffmpegPath === bundledFFmpeg) {
+      throw new Error('getFFmpegPath selected a missing bundled binary instead of falling back to PATH');
     }
 
     const available = await checkFFmpeg();
@@ -4104,7 +4210,7 @@ class SystemTest {
   async testSourceIngestAndExportPack() {
     const fs = require('fs').promises;
     const os = require('os');
-    const { SourceIngestService, assertSafePublicUrl } = require('./utils/source-ingest-service');
+    const { SourceIngestService, assertSafePublicUrl, isPublicIpAddress } = require('./utils/source-ingest-service');
     const { ExportPackService } = require('./utils/export-pack-service');
 
     let blocked = false;
@@ -4113,8 +4219,15 @@ class SystemTest {
     blocked = false;
     try { assertSafePublicUrl('http://169.254.169.254/latest/meta-data/'); } catch (_e) { blocked = true; }
     if (!blocked) throw new Error('SSRF guard failed to block link-local metadata IP');
+    for (const address of ['10.0.0.1', '100.64.0.1', '192.168.1.1', '::1', 'fc00::1', 'fe80::1', '::ffff:127.0.0.1']) {
+      if (isPublicIpAddress(address)) throw new Error(`SSRF guard accepted non-public address ${address}`);
+    }
+    for (const address of ['1.1.1.1', '2606:4700:4700::1111']) {
+      if (!isPublicIpAddress(address)) throw new Error(`SSRF guard rejected public address ${address}`);
+    }
 
     const ingest = new SourceIngestService({
+      lookup: async () => [{ address: '93.184.216.34', family: 4 }],
       fetchImpl: async url => {
         if (url.includes('api.github.com/repos/demo/tool')) {
           return {
@@ -4138,6 +4251,50 @@ class SystemTest {
     const brief = await ingest.ingestUrl('https://github.com/demo/tool');
     if (brief.kind !== 'github_repo' || !brief.provenanceSource?.url.includes('github.com/demo/tool') || brief.keyPoints.length < 3) {
       throw new Error('GitHub repo ingest did not return structured brief and provenance');
+    }
+
+    let redirectFetchCount = 0;
+    const redirectingIngest = new SourceIngestService({
+      lookup: async () => [{ address: '93.184.216.34', family: 4 }],
+      fetchImpl: async (_url, options) => {
+        redirectFetchCount += 1;
+        if (options.redirect !== 'manual') throw new Error('URL fetch did not disable automatic redirects');
+        return {
+          status: 302,
+          headers: { get: name => name === 'location' ? 'http://127.0.0.1/private' : null },
+          text: async () => ''
+        };
+      }
+    });
+    let privateRedirectBlocked = false;
+    try {
+      await redirectingIngest.fetchText('https://example.org/article');
+    } catch (error) {
+      privateRedirectBlocked = /private|loopback|local network/i.test(error.message);
+    }
+    if (!privateRedirectBlocked || redirectFetchCount !== 1) {
+      throw new Error('URL ingestion followed an unsafe private-network redirect');
+    }
+
+    let fetchCalledForPrivateDns = false;
+    const privateDnsIngest = new SourceIngestService({
+      lookup: async () => [
+        { address: '93.184.216.34', family: 4 },
+        { address: '10.0.0.10', family: 4 }
+      ],
+      fetchImpl: async () => {
+        fetchCalledForPrivateDns = true;
+        return { ok: true, text: async () => 'should not be fetched' };
+      }
+    });
+    let privateDnsBlocked = false;
+    try {
+      await privateDnsIngest.fetchText('https://example.org/article');
+    } catch (error) {
+      privateDnsBlocked = /private|non-public/i.test(error.message);
+    }
+    if (!privateDnsBlocked || fetchCalledForPrivateDns) {
+      throw new Error('URL ingestion did not reject a hostname resolving to a private address');
     }
 
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'yaa-export-'));

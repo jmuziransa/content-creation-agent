@@ -3,25 +3,33 @@ const { google } = require('googleapis');
 const fs = require('fs');
 const path = require('path');
 const chalk = require('chalk');
+const { createOAuthState, isValidOAuthState } = require('./utils/oauth-state');
 
 class OAuthServer {
   constructor() {
     this.app = express();
     this.server = null;
+    this.expectedOAuthState = null;
     this.setupRoutes();
   }
 
   setupRoutes() {
     this.app.get('/auth/callback', async (req, res) => {
-      const { code, error } = req.query;
+      const { code, error, state } = req.query;
+
+      if (!isValidOAuthState(this.expectedOAuthState, state)) {
+        res.status(400).send('<h1>Invalid authorization response</h1><p>Restart authorization from the application.</p>');
+        return;
+      }
+      this.expectedOAuthState = null;
       
       if (error) {
-        res.send(`<h1>❌ Authentication Error</h1><p>${error}</p>`);
+        res.status(400).send('<h1>Authorization was not completed</h1><p>You can close this window.</p>');
         return;
       }
 
-      if (!code) {
-        res.send(`<h1>❌ No Authorization Code</h1><p>No authorization code received</p>`);
+      if (typeof code !== 'string' || !code) {
+        res.status(400).send('<h1>Invalid authorization response</h1><p>The authorization code was missing.</p>');
         return;
       }
 
@@ -49,7 +57,7 @@ class OAuthServer {
         
       } catch (error) {
         console.error(chalk.red('Token exchange failed:'), error);
-        res.send(`<h1>❌ Token Exchange Failed</h1><p>${error.message}</p>`);
+        res.status(500).send('<h1>Token exchange failed</h1><p>Return to the application and restart authorization.</p>');
       }
     });
 
@@ -129,10 +137,12 @@ class OAuthServer {
       'https://www.googleapis.com/auth/youtube.force-ssl'
     ];
 
+    this.expectedOAuthState = createOAuthState();
     const authUrl = oauth2Client.generateAuthUrl({
       access_type: 'offline',
       scope: scopes,
-      prompt: 'consent'
+      prompt: 'consent',
+      state: this.expectedOAuthState
     });
 
     console.log(chalk.cyan.bold('\n🎬 YouTube Automation Agent - OAuth Setup'));

@@ -14,7 +14,8 @@
 
   const MINI_LABELS = {
     overview: 'Home', operator: 'Operator', pipeline: 'Pipeline', radar: 'Radar',
-    calendar: 'Calendar', analytics: 'Stats', engagement: 'Audience', readiness: 'Checks', settings: 'Setup'
+    calendar: 'Calendar', analytics: 'Stats', engagement: 'Audience', readiness: 'Checks',
+    modes: 'Modes', guardrails: 'Guardrails', settings: 'Setup'
   };
   function ensureMiniLabels() {
     $$('.nav-item').forEach(item => {
@@ -39,6 +40,8 @@
     analytics: ['PERFORMANCE', 'Turn results into the next move.', 'Analytics'],
     engagement: ['AUDIENCE ENGAGEMENT', 'Talk with the people watching.', 'Engagement'],
     readiness: ['PRODUCTION READINESS', 'Verify before autonomy runs.', 'Readiness'],
+    modes: ['PRODUCTION MODES', 'Choose the visual workflow for each production.', 'Production Modes'],
+    guardrails: ['PRODUCTION GUARDRAILS', 'Set spend, consent, and publishing limits.', 'Guardrails'],
     settings: ['CHANNEL GUARDRAILS', 'Make every agent sound like you.', 'Setup']
   };
   let currentView = 'overview';

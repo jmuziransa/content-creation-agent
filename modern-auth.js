@@ -4,12 +4,14 @@ const path = require('path');
 const chalk = require('chalk');
 const http = require('http');
 const { URL } = require('url');
+const { createOAuthState, isValidOAuthState } = require('./utils/oauth-state');
 
 class ModernAuth {
   constructor() {
     this.credentialsPath = path.join(__dirname, 'config', 'credentials.json');
     this.tokensPath = path.join(__dirname, 'config', 'tokens.json');
     this.server = null;
+    this.expectedOAuthState = null;
   }
 
   async authenticate() {
@@ -46,13 +48,15 @@ class ModernAuth {
       });
 
       // Start a temporary local server at the exact redirect URI used in the OAuth request.
+      this.expectedOAuthState = createOAuthState();
       await this.startTempServer(redirect, oauth2Client);
       
       // Generate auth URL
       const authUrl = oauth2Client.generateAuthUrl({
         access_type: 'offline',
         scope: scopes,
-        prompt: 'consent'
+        prompt: 'consent',
+        state: this.expectedOAuthState
       });
 
       console.log(chalk.cyan('🔗 Please visit this URL to authorize:'));
@@ -114,16 +118,21 @@ class ModernAuth {
       const url = new URL(req.url, redirect.uri);
       
       if (url.pathname === redirect.pathname) {
+        const state = url.searchParams.get('state');
+        if (!isValidOAuthState(this.expectedOAuthState, state)) {
+          res.writeHead(400, { 'Content-Type': 'text/html' });
+          res.end('<h1>Invalid authorization response</h1><p>Return to the application and restart authorization.</p>');
+          return;
+        }
+        this.expectedOAuthState = null;
+
         const code = url.searchParams.get('code');
         const error = url.searchParams.get('error');
         
         if (error) {
           res.writeHead(400, { 'Content-Type': 'text/html' });
-          res.end(`
-            <h1>❌ Authorization Error</h1>
-            <p>${error}</p>
-            <p>You can close this window.</p>
-          `);
+          res.end('<h1>Authorization was not completed</h1><p>You can close this window.</p>');
+          this.cleanup();
           this.rejectAuth(new Error(`Authorization error: ${error}`));
           return;
         }
@@ -155,12 +164,13 @@ class ModernAuth {
             
           } catch (tokenError) {
             res.writeHead(500, { 'Content-Type': 'text/html' });
-            res.end(`
-              <h1>❌ Token Exchange Failed</h1>
-              <p>${tokenError.message}</p>
-            `);
+            res.end('<h1>Token exchange failed</h1><p>Return to the application and restart authorization.</p>');
+            this.cleanup();
             this.rejectAuth(tokenError);
           }
+        } else {
+          res.writeHead(400, { 'Content-Type': 'text/html' });
+          res.end('<h1>Invalid authorization response</h1><p>The authorization code was missing.</p>');
         }
       } else {
         res.writeHead(200, { 'Content-Type': 'text/html' });
@@ -184,6 +194,7 @@ class ModernAuth {
   }
   
   cleanup() {
+    this.expectedOAuthState = null;
     if (this.authTimeout) {
       clearTimeout(this.authTimeout);
       this.authTimeout = null;

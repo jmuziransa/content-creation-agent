@@ -13,6 +13,13 @@ It spots outlier topics, ingests URLs or GitHub repos, writes scripts, generates
 
 ### Latest Patch Notes
 
+- **Backlog v2 Session 2: Scene Sandbox, Read-Back, Scheduling Policy & Full Dashboard Views**
+  - Added the **scene sandbox boundary**: agent scene code compiles and renders in a forked child process with hard timeouts and a scoped environment (zero credentials forwarded), plus a determinism audit that renders twice and compares SHA-256 hashes.
+  - Added **transcription read-back** (word-level narration vs script comparison with mispronunciation flags; whisper.cpp local backend; honest `not_configured` otherwise; paid path refused under $0 mode).
+  - Added the **trend → recipe + visual mode matcher**, the **music & SFX mood library** (license-safe catalog, ducking profiles, per-scene SFX presets, sleep content muted by design), **scheduling policy** (best-hour slots, pillar cadence guardrails, evergreen queue, render-window reservation with publish-time recomputation on delay), and the **first-24h post-publish monitor** (drop-off/CTR/comment-spike alerts, graceful `insufficient_data`).
+  - Added two full dashboard views in the operator-console theme: **Production modes** (12-mode spectrum grid with apply, engine registry with availability reasons, hardware probe, channel template gallery, trend matcher, music moods) and **Guardrails** (cost budgets with live spend bars, $0-mode toggle, brand kits, voice consent ledger, distribution adapters + drafts, scheduling actions).
+  - Enriched the **content review dialog** with the AI-disclosure panel (reasoning + logged override), retention heatmap bars, cost/time breakdown, and review tools (read-back check, distribution draft); the pipeline list now shows per-production visual-mode and $0 chips; the generate dialog gained a per-job visual mode select.
+  - 18 new API routes, 7 new MCP tools (35 total), and 6 new system tests (74/74 passing).
 - **Feature Backlog v2: Visual Modes, Scene-as-Code, Cost Guardrails & Compliance**
   - Added the **full visual mode spectrum** (12 modes: stock, AI-image, hybrid, AI video, kinetic, screen demo, stickman code/hybrid, satisfying process, ambient loop, programmatic, paper explainer) with per-recipe defaults, fallback chains that always terminate at the free stock path, and $0-mode resolution (`GET /api/visual-modes`).
   - Added the **scene-as-code engine registry**: hardware-aware engine selection (Remotion, HyperFrames, Motion Canvas, Revideo, Manim, Blender, MoviePy + built-in FFmpeg kinetic engine), a determinism compile gate that rejects `Date.now`/`Math.random`/`requestAnimationFrame` in agent-generated scenes, frame caching, and a **$0 built-in stickman/kinetic/process renderer** producing real MP4s with ASS kinetic captions.

@@ -29,6 +29,8 @@
         <button class="nav-item" data-view="analytics"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 20.5h17"/><path d="M6.5 20V11M11 20V4.5M15.5 20v-7M20 20V8.5"/></svg> Analytics</button>
         <button class="nav-item" data-view="engagement"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 01-9.1 8.4 9 9 0 01-3.8-.9L3 20l1-4.9A8.4 8.4 0 1121 11.5z"/><path d="M8 10h8M8 13.5h5"/></svg> Engagement</button>
         <button class="nav-item" data-view="readiness"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.8l7.5 3v6c0 4.8-3.2 8.2-7.5 9.4-4.3-1.2-7.5-4.6-7.5-9.4v-6z"/><path d="M8.8 12.2l2.3 2.3 4.4-4.6"/></svg> Production readiness</button>
+        <button class="nav-item" data-view="modes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="12" height="12" rx="2"/><rect x="9" y="8" width="12" height="12" rx="2"/></svg> Production modes</button>
+        <button class="nav-item" data-view="guardrails"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V8l4-4 4 4v12"/><path d="M12 20V12l4-3 4 3v8"/></svg> Guardrails</button>
         <button class="nav-item" data-view="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.34 1.87l.06.06a2 2 0 11-2.83 2.83l-.06-.06A1.7 1.7 0 0015 19.4a1.7 1.7 0 00-1 1.55V21a2 2 0 11-4 0v-.09A1.7 1.7 0 009 19.4a1.7 1.7 0 00-1.87.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06A1.7 1.7 0 004.6 15a1.7 1.7 0 00-1.55-1H3a2 2 0 110-4h.09A1.7 1.7 0 004.6 9a1.7 1.7 0 00-.33-1.87l-.06-.06a2 2 0 112.83-2.83l.06.06A1.7 1.7 0 009 4.6a1.7 1.7 0 001-1.55V3a2 2 0 114 0v.09a1.7 1.7 0 001 1.51 1.7 1.7 0 001.87-.34l.06-.06a2 2 0 112.83 2.83l-.06.06A1.7 1.7 0 0019.4 9c.28.66.9 1.05 1.55 1H21a2 2 0 110 4h-.09a1.7 1.7 0 00-1.51 1z"/></svg> Channel setup</button>
       </nav>
       <div class="sidebar-footer">
@@ -283,6 +285,102 @@
         <p class="callout readiness-policy">A recorded blocking failure stops autonomous generation and publishing until a later run passes. An unverified or stale result remains visible but does not interrupt manual work.</p>
       </section>
 
+      <section id="modes-view" class="view">
+        <div class="section-intro"><div><h2>Production modes</h2><p>The full faceless-format spectrum, the code engines that render it, and what this machine can run today. Generative video is never the default.</p></div><span id="modes-active-chip" class="status chip-static">—</span></div>
+
+        <div class="panel modes-hero">
+          <div>
+            <p class="eyebrow">ACTIVE CHANNEL CONFIGURATION</p>
+            <div id="modes-active-summary" class="modes-active-summary">Loading…</div>
+          </div>
+          <div class="modes-hero-actions">
+            <label><span>Visual mode</span><select id="modes-channel-select"></select><small>Applies to every new production; recipes may pin their own.</small></label>
+            <label><span>Cost mode</span><select id="modes-cost-select"><option value="standard">Standard</option><option value="$0">$0 · runtime-enforced</option></select><small>$0 refuses any paid call at runtime.</small></label>
+            <button id="modes-apply-button" class="button primary">Apply to channel</button>
+          </div>
+        </div>
+
+        <div class="modes-grid" id="modes-grid"></div>
+
+        <div class="panel engines-panel">
+          <div class="panel-heading"><div><p class="eyebrow">CODE &amp; MOTION ENGINES</p><h3>Scene-as-code engine registry</h3><p>Selection is hardware-aware: unavailable engines report why instead of silently degrading.</p></div><span id="hardware-chip" class="chip-static">—</span></div>
+          <div id="engines-list" class="engines-grid"></div>
+        </div>
+
+        <div class="panel hardware-panel">
+          <div class="panel-heading"><div><p class="eyebrow">HARDWARE CAPABILITY PROBE</p><h3>This machine</h3><p>Startup probe surfaced for engine selection: CPU, memory, GPU, FFmpeg, and free disk for the frame cache.</p></div></div>
+          <div id="hardware-details" class="hardware-grid"></div>
+        </div>
+
+        <div class="panel templates-panel">
+          <div class="panel-heading"><div><p class="eyebrow">CHANNEL TEMPLATES</p><h3>Start from a proven format</h3><p>One click applies visual mode, cost mode, and a brand kit skeleton for common successful formats.</p></div></div>
+          <div id="templates-list" class="templates-grid"></div>
+        </div>
+
+        <div class="panel trend-panel">
+          <div class="panel-heading"><div><p class="eyebrow">TREND → RECIPE + VISUAL MODE MATCHER</p><h3>Which mode fits this topic?</h3><p>Local keyword matching against archetype language — with reasoning, never invented data.</p></div></div>
+          <form id="trend-match-form" class="trend-match-form">
+            <label class="grow"><span>Trend or topic</span><input name="trendText" maxlength="200" placeholder="e.g., pressure washing restoration timelapse" required></label>
+            <button type="submit" class="button primary">Match</button>
+          </form>
+          <div id="trend-match-result" class="trend-match-result hidden"></div>
+        </div>
+
+        <div class="panel music-panel">
+          <div class="panel-heading"><div><p class="eyebrow">MUSIC &amp; SFX MOOD LIBRARY</p><h3>License-safe mood matching</h3><p>Curated moods with ducking profiles and per-scene SFX triggers. Unconfigured tracks say so — nothing is invented.</p></div></div>
+          <div id="music-moods" class="music-moods"></div>
+        </div>
+      </section>
+
+      <section id="guardrails-view" class="view">
+        <div class="section-intro"><div><h2>Guardrails</h2><p>Cost budgets with hard intercepts, brand kits, the voice consent ledger, distribution drafts, and scheduling policy — the compliance layer behind every production.</p></div><span id="guardrails-zero-chip" class="status chip-static">—</span></div>
+
+        <div class="panel cost-panel">
+          <div class="panel-heading"><div><p class="eyebrow">COST GUARDRAILS</p><h3>Spend vs hard caps</h3><p>Every paid call is journaled. When a call would exceed the remaining budget it is refused <strong>before</strong> it runs.</p></div><button id="cost-zero-toggle" class="button secondary small">Toggle $0 mode</button></div>
+          <div id="guardrails-cost-categories" class="cost-categories"></div>
+          <div class="cost-budget-editor">
+            <form id="cost-budget-form" class="cost-budget-form">
+              <label><span>Category</span><select id="budget-category"><option value="text">Text</option><option value="image">Image</option><option value="tts">TTS</option><option value="generative_video">Generative video</option><option value="translation">Translation</option></select></label>
+              <label><span>Monthly cap (USD)</span><input id="budget-amount" type="number" min="0" step="0.5" placeholder="e.g., 20"></label>
+              <button type="submit" class="button primary small">Set cap</button>
+            </form>
+          </div>
+        </div>
+
+        <div class="panel brand-panel">
+          <div class="panel-heading"><div><p class="eyebrow">BRAND KITS</p><h3>Palette, fonts, character bible</h3><p>Kits are versioned; productions snapshot the kit they were approved under. Generated assets are compliance-checked before review.</p></div><button id="brand-kit-new" class="button secondary small">New kit</button></div>
+          <div id="brand-kits-list" class="brand-kits-list"></div>
+        </div>
+
+        <div class="panel consent-panel">
+          <div class="panel-heading"><div><p class="eyebrow">VOICE CONSENT LEDGER</p><h3>Cloned voices are consent-governed</h3><p>Every cloned voice needs an active ledger record; revoked or out-of-scope consent blocks approval in review.</p></div><span class="chip-static" id="cloning-cap-chip">—</span></div>
+          <div id="voice-consents-list" class="consent-list"></div>
+          <form id="consent-form" class="consent-form">
+            <label><span>Voice ID</span><input name="voiceId" required placeholder="narrator-deep"></label>
+            <label><span>Owner name</span><input name="ownerName" required placeholder="Jane Voice"></label>
+            <label><span>Contract reference</span><input name="contractReference" placeholder="contract-2026-11"></label>
+            <button type="submit" class="button primary small">Record consent</button>
+          </form>
+        </div>
+
+        <div class="panel distribution-panel">
+          <div class="panel-heading"><div><p class="eyebrow">DISTRIBUTION</p><h3>Cross-post drafts</h3><p>Agents hold draft permission by default. Pushes validate target capabilities (aspect, duration, caption limits) before anything leaves the machine.</p></div><span id="dist-permission-chip" class="chip-static">—</span></div>
+          <div id="distribution-adapters" class="adapter-grid"></div>
+          <div id="distribution-records" class="dist-records"></div>
+        </div>
+
+        <div class="panel scheduling-panel">
+          <div class="panel-heading"><div><p class="eyebrow">SCHEDULING POLICY</p><h3>Slots, cadence, render windows</h3><p>Best-hour suggestions, pillar cadence guardrails, the evergreen queue, and render-window reservation for slow engines.</p></div></div>
+          <div class="scheduling-actions">
+            <button id="suggest-slot-button" class="button secondary small">Suggest next slot</button>
+            <button id="evergreen-slot-button" class="button secondary small">Evergreen slot</button>
+            <button id="scan-recent-button" class="button secondary small">Scan first 24h</button>
+          </div>
+          <div id="scheduling-result" class="scheduling-result hidden"></div>
+          <div id="engine-windows" class="engine-windows"></div>
+        </div>
+      </section>
+
       <section id="settings-view" class="view">
         <div class="section-intro"><div><h2>Channel setup</h2><p>These guardrails guide every agent in the pipeline.</p></div></div>
         <form id="profile-form" class="panel settings-form">
@@ -336,6 +434,7 @@
       </div>
       <div id="ingest-preview" class="ingest-preview hidden"></div>
       <label><span>Topic <small>optional—leave blank for agent selection</small></span><input name="topic" maxlength="200" placeholder="How small teams can automate repetitive work"></label>
+      <label><span>Visual mode <small>defaults to the channel mode; recipes pin their own</small></span><select name="visualMode" id="generate-visual-mode"><option value="">Use channel default</option></select></label>
       <div class="form-grid two">
         <label><span>Format</span><select name="style"><option value="explainer">Explainer</option><option value="tutorial">Tutorial</option><option value="list">List</option><option value="review">Review</option><option value="story">Story</option></select></label>
         <label><span>Length</span><select name="length"><option value="short">Short · 2–4 min</option><option value="medium" selected>Medium · 8–12 min</option><option value="long">Long · 15–20 min</option></select></label>

@@ -18,7 +18,17 @@
 > channel templates + batch production (`utils/production-templates-service.js`),
 > observability with per-engine health aggregation (`utils/observability-service.js`),
 > ~35 new API routes, 18 new MCP tools (29 total), 4 new channel recipes, golden sample generator (`npm run samples`),
-> and an 11-test suite in `utils/feature-backlog-tests.js` (all passing).
+> and an 17-test suite in `utils/feature-backlog-tests.js` (all passing).
+>
+> **Session 2 (2026-12-03) adds:** the scene sandbox boundary (agent scene code compiles/renders in a forked child process with timeouts and scoped env — never inside the API process),
+> transcription read-back (word-level narration verification with an honest not_configured state),
+> the trend → recipe + visual mode matcher (local archetype keyword matching with reasoning),
+> the music & SFX mood library (license-safe catalog, ducking profiles, per-scene SFX presets),
+> scheduling policy (best-hour slots, pillar cadence guardrails, evergreen queue, render-window reservation with publish-time recomputation),
+> the first-24h post-publish monitor (graceful with empty/restricted analytics),
+> 18 new API routes and 7 new MCP tools (35 total),
+> two full dashboard views — **Production modes** (mode spectrum grid, engine registry, hardware probe, template gallery, trend matcher, music moods) and **Guardrails** (cost budgets with live bars, brand kits, voice consent ledger, distribution drafts, scheduling actions) —
+> plus review-dialog enrichment (AI disclosure panel with override, retention heatmap bars, cost/time breakdown, read-back check, distribution draft) and per-production visual-mode chips in the pipeline list.
 > The full backlog text below is kept verbatim as the roadmap; treat unchecked details as future work.
 ---
 

@@ -364,6 +364,94 @@ class DemoSeedService {
       style: 'explainer'
     });
 
+    // ── Feature backlog v2 demo data: modes, disclosure, heatmaps, costs, consents, kits, drafts ──
+    try {
+      // Visual modes on both productions (prod1 = hybrid AI-image, prod2 = stock)
+      await db.setProductionVisualMode(prod1Id, { visualMode: 'ai_image_slideshow', costMode: 'standard' });
+      await db.setProductionVisualMode(prod2Id, { visualMode: 'stock_slideshow', costMode: 'standard' });
+
+      // AI disclosure decisions (prod1 AI images → no label by default; logged reasoning)
+      await db.saveAIDisclosureDecision({
+        productionId: prod1Id,
+        visualMode: 'ai_image_slideshow',
+        photorealistic: false,
+        meaningfullyAltered: true,
+        disclosureRequired: false,
+        reasoning: [
+          'Visual mode "ai_image_slideshow" (AI Image Slideshow) renders stylized explanatory stills, not photorealistic footage.',
+          'Meaningfully altered/generated: yes — this mode generates content.',
+          'Decision: photorealistic AND meaningfully altered → no pre-upload label required by default (YouTube 2026 altered-content policy).'
+        ],
+        suggestedDescriptionNote: 'This video uses programmatic animation and AI-assisted scripting.'
+      });
+
+      // Retention heatmap for prod1 (estimated, pre-publish)
+      await db.saveRetentionHeatmap({
+        productionId: prod1Id,
+        estimated: true,
+        hookStrength: 0.78,
+        pacingScore: 0.71,
+        predictedDropoffs: [
+          { at: 42, sceneId: 'section-2', reason: 'sonic-ban section starts with dense numbers', severity: 'medium' },
+          { at: 96, sceneId: 'cta', reason: 'conclusion before CTA runs long', severity: 'medium' }
+        ],
+        suggestions: [
+          'Consider shortening the setup between 0:35–0:55 — the fuel-equation section scores below the retention bar.',
+          'Strong story beats detected (Mach 2 fuel equation, final economics) — extend this pattern.'
+        ],
+        perScene: [
+          { sceneId: 's1', position: 0, label: 'Hook', sceneType: 'hook', startAt: 0, duration: 9, estimatedRetention: 0.82 },
+          { sceneId: 's2', position: 1, label: 'Mach 2 Fuel Equation', sceneType: 'story_beat', startAt: 9, duration: 26, estimatedRetention: 0.71 },
+          { sceneId: 's3', position: 2, label: 'Overland Sonic Boom Ban', sceneType: 'evidence', startAt: 35, duration: 30, estimatedRetention: 0.52 },
+          { sceneId: 's4', position: 3, label: 'Final Economics', sceneType: 'story_beat', startAt: 65, duration: 22, estimatedRetention: 0.68 },
+          { sceneId: 's5', position: 4, label: 'Conclusion + CTA', sceneType: 'cta', startAt: 87, duration: 15, estimatedRetention: 0.44 }
+        ]
+      });
+
+      // Cost journal entries for prod1 (free path: $0 spend, one blocked call demo)
+      await db.logCostEntry({ category: 'tts', provider: 'local-tts', operation: 'narration', units: 24, unitType: 'second', unitPrice: 0, cost: 0, productionId: prod1Id, metadata: { note: 'local provider — free' } });
+      await db.logCostEntry({ category: 'generative_video', provider: 'kling', operation: 'clip', units: 0, unitPrice: 0.35, cost: 0, productionId: prod1Id, blocked: true, metadata: { reason: 'blocked_by_zero_mode' } });
+
+      // Brand kit for the demo channel
+      await db.saveBrandKit({
+        name: 'Forgotten Engineering Lab — Dark Cinematic',
+        palette: { primary: '#101820', accent: '#ffd166', highlight: '#3ddc97' },
+        fonts: { primary: 'Inter' },
+        styleTags: ['dark', 'cinematic', 'archive'],
+        characterBible: { proportions: { headRadius: 34 }, summary: 'Bean-head narrator for stickman explainers' }
+      });
+
+      // Voice consent ledger demo entries
+      await db.saveVoiceConsent({
+        voiceId: 'narrator-demo-deep',
+        ownerName: 'Demo Narrator (sandbox)',
+        contractReference: 'demo-contract-2026-11',
+        scopeChannels: ['forgotten-engineering-lab'],
+        scopeContentTypes: ['explainer'],
+        status: 'active'
+      });
+      await db.saveVoiceConsent({
+        voiceId: 'narrator-demo-retired',
+        ownerName: 'Retired Voice (sandbox)',
+        contractReference: 'demo-contract-2025-06',
+        status: 'revoked',
+        revokedAt: new Date(now - 2629800000).toISOString(),
+        revocationReason: 'Owner withdrew permission (demo)'
+      });
+
+      // Distribution draft demo record (draft permission — nothing published)
+      await db.saveDistributionRecord({
+        productionId: prod2Id,
+        target: 'x',
+        adapter: 'typefully',
+        permission: 'draft',
+        status: 'draft',
+        payload: { target: 'x', content: 'The 1870 pneumatic subway under Broadway, in 58 nights.' }
+      });
+    } catch (error) {
+      this.logger.warn?.(`Demo backlog-v2 seed data skipped: ${error.message}`);
+    }
+
     this.logger.success('Interactive demo sandbox seeded cleanly.');
     return { productions: [prod1Id, prod2Id], assetsDir };
   }

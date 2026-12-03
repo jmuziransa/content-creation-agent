@@ -286,8 +286,10 @@ function renderPipeline(items) {
   container.innerHTML = filtered.map(item => {
     const state = item.schedule_status || item.review_status || item.status;
     const next = nextAction(item);
+    const modeChip = item.visual_mode ? `<span class="chip-static mode-chip" title="Visual production mode">${escapeHTML(label(item.visual_mode))}</span>` : '';
+    const zeroChip = item.cost_mode === '$0' ? '<span class="chip-static zero-chip" title="Produced under $0 cost mode — free/local backends only">$0</span>' : '';
     return `<article class="pipeline-item" data-open-content="${escapeHTML(item.id)}">
-      <div class="pipeline-title"><strong>${escapeHTML(item.title)}</strong><span>${escapeHTML(item.topic || 'No topic recorded')} · ${formatDate(item.created_at)}</span></div>
+      <div class="pipeline-title"><strong>${escapeHTML(item.title)}</strong><span>${modeChip}${zeroChip}${escapeHTML(item.topic || 'No topic recorded')} · ${formatDate(item.created_at)}</span></div>
       <div class="pipeline-col"><span>State</span><strong>${statusChip(state)}</strong></div>
       <div class="pipeline-col"><span>Quality</span><strong>${qualityScore(item.qualityChecks)} / 100</strong></div>
       <button class="button secondary small">${escapeHTML(next)} →</button>
@@ -897,13 +899,17 @@ function switchView(view) {
     analytics: ['PERFORMANCE', 'Turn results into the next move.'],
     engagement: ['AUDIENCE ENGAGEMENT', 'Talk with the people watching.'],
     readiness: ['PRODUCTION READINESS', 'Verify before autonomy runs.'],
+    modes: ['PRODUCTION MODES', 'Pick how the channel looks — before spending anything.'],
+    guardrails: ['GUARDRAILS', 'Cost, brand, consent, distribution, scheduling.'],
     settings: ['CHANNEL GUARDRAILS', 'Make every agent sound like you.']
   };
-  $('#view-eyebrow').textContent = titles[view][0];
-  $('#view-title').textContent = titles[view][1];
+  $('#view-eyebrow').textContent = titles[view] ? titles[view][0] : 'OPERATOR CONSOLE';
+  $('#view-title').textContent = titles[view] ? titles[view][1] : '';
   location.hash = view;
   // Loaded on demand rather than in the 8-second dashboard poll to spare API quota.
   if (view === 'analytics') loadChannelSnapshot();
+  if (view === 'modes') loadModesView();
+  if (view === 'guardrails') loadGuardrailsView();
 }
 
 function selectOptions(options, selected) {
@@ -1133,6 +1139,7 @@ async function openContent(productionId) {
           </div>
         </div>
         ${renderSceneEditor(item, canReview)}
+        ${await renderBacklogPanels(item, canReview)}
         ${renderShortsStudio(item)}
         ${renderFeedSimulatorPanel(item)}
         ${renderRunReceiptPanel(item)}
@@ -1167,6 +1174,135 @@ function toLocalInput(value) {
   const offset = date.getTimezoneOffset() * 60000;
   return escapeHTML(new Date(date.getTime() - offset).toISOString().slice(0, 16));
 }
+
+// ═══════════════════════════════════════════════════════════════════
+// REVIEW CONSOLE ENRICHMENT (feature backlog v2, sections 6.1–6.3)
+// ═══════════════════════════════════════════════════════════════════
+
+async function renderBacklogPanels(item, canReview) {
+  const productionId = item.id;
+  const [disclosure, heatmap, costReport, telemetry] = await Promise.all([
+    api(`/api/content/${encodeURIComponent(productionId)}/ai-disclosure`).catch(() => null),
+    api(`/api/content/${encodeURIComponent(productionId)}/retention-heatmap`).catch(() => null),
+    api(`/api/content/${encodeURIComponent(productionId)}/cost-report`).catch(() => null),
+    api(`/api/content/${encodeURIComponent(productionId)}/telemetry`).catch(() => null)
+  ]);
+  return `
+  ${renderDisclosurePanel(disclosure, productionId, canReview)}
+  ${renderHeatmapPanel(heatmap)}
+  ${renderCostPanel(costReport, telemetry)}
+  ${renderReviewToolsPanel(item, productionId, canReview)}`;
+}
+
+function renderDisclosurePanel(disclosure, productionId, canReview) {
+  if (!disclosure) return '';
+  const required = Boolean(disclosure.disclosureRequired);
+  return `<section class="panel review-subpanel disclosure-panel">
+    <div class="panel-heading"><div><p class="eyebrow">AI DISCLOSURE · YOUTUBE 2026 ALTERED-CONTENT POLICY</p><h3>${required ? 'Pre-upload disclosure suggested' : 'No pre-upload label required'}</h3></div><span class="pill ${required ? 'amber' : 'green'}">${required ? 'label suggested' : 'label not required'}</span></div>
+    <div class="disclosure-facts">
+      <span class="chip-static">photorealistic: ${disclosure.photorealistic ? 'yes' : 'no'}</span>
+      <span class="chip-static">meaningfully altered: ${disclosure.meaningfullyAltered ? 'yes' : 'no'}</span>
+      <span class="chip-static">mode: ${escapeHTML(disclosure.visualMode || '—')}</span>
+    </div>
+    <ul class="reasoning-list">${(disclosure.reasoning || []).slice(0, 4).map(line => `<li>${escapeHTML(line)}</li>`).join('')}</ul>
+    ${disclosure.suggestedDescriptionNote ? `<p class="callout">Suggested description note: “${escapeHTML(disclosure.suggestedDescriptionNote)}”</p>` : ''}
+    ${disclosure.overrideReason ? `<small class="meta-line">Operator override logged: ${escapeHTML(disclosure.overrideReason)}</small>` : ''}
+    ${canReview ? `<div class="disclosure-actions">
+      <button type="button" class="button secondary small" data-disclosure-override="0" data-production="${escapeHTML(productionId)}" data-required="${required}">Override: ${required ? 'not required' : 'required'}</button>
+    </div>` : ''}
+  </section>`;
+}
+
+function renderHeatmapPanel(heatmap) {
+  if (!heatmap) return '';
+  const bars = (heatmap.perScene || []).slice(0, 14).map(scene => {
+    const pct = Math.round((scene.estimatedRetention ?? 0) * 100);
+    const hue = pct >= 65 ? 'var(--green)' : pct >= 45 ? 'var(--amber)' : 'var(--red)';
+    return `<div class="heatmap-row" title="${escapeHTML(scene.label || scene.sceneId || 'scene')} · ${pct}% estimated hold">
+      <span class="heatmap-label">${escapeHTML((scene.label || 'scene').slice(0, 18))}</span>
+      <div class="heatmap-bar"><div style="width:${Math.max(4, pct)}%;background:${hue}"></div></div>
+      <span class="heatmap-value">${pct}%</span>
+    </div>`;
+  }).join('');
+  const dropoffs = (heatmap.predictedDropoffs || []).slice(0, 4).map(drop => `<li><strong>${Math.round(Number(drop.at) || 0)}s</strong> — ${escapeHTML(drop.reason || 'predicted drop-off')}</li>`).join('');
+  return `<section class="panel review-subpanel heatmap-panel">
+    <div class="panel-heading"><div><p class="eyebrow">RETENTION HEATMAP · PRE-PUBLISH ESTIMATE</p><h3>Where viewers are predicted to leave</h3><p>Hook strength ${Math.round((heatmap.hookStrength || 0) * 100)}% · pacing ${Math.round((heatmap.pacingScore || 0) * 100)}%</p></div><span class="chip-static">estimated</span></div>
+    ${bars ? `<div class="heatmap-grid">${bars}</div>` : '<p class="empty-inline">No scene-level estimates recorded.</p>'}
+    ${dropoffs ? `<p class="field-caption">Predicted drop-offs</p><ul class="reasoning-list">${dropoffs}</ul>` : ''}
+    ${(heatmap.suggestions || []).length ? `<p class="callout">${(heatmap.suggestions || []).map(s => escapeHTML(s)).join(' ')}</p>` : ''}
+  </section>`;
+}
+
+function renderCostPanel(costReport, telemetry) {
+  if (!costReport) return '';
+  const rows = (costReport.byCategory || []).map(entry => `
+    <div class="cost-category">
+      <div class="cost-category-row"><span class="cost-category-name">${escapeHTML(label(entry.category))}</span><span class="cost-category-value">$${Number(entry.cost).toFixed(3)} · ${entry.calls} calls</span></div>
+      <div class="cost-bar"><div class="cost-bar-fill" style="width:${Math.min(100, entry.cost * 20)}%"></div></div>
+    </div>`).join('');
+  const renderTimes = (telemetry?.renderTimesMs || []).slice(0, 6);
+  return `<section class="panel review-subpanel cost-report-panel">
+    <div class="panel-heading"><div><p class="eyebrow">COST &amp; TIME BREAKDOWN</p><h3>What this production spent</h3><p>Per-call journal, not estimates: provider, units, and unit price are recorded at call time.</p></div><strong class="cost-total">$${Number(costReport.total || 0).toFixed(3)}</strong></div>
+    ${rows || '<p class="empty-inline">No paid calls were journaled for this production (free/local path).</p>'}
+    ${costReport.blockedCalls ? `<small class="meta-line">${costReport.blockedCalls} call(s) were blocked by the budget guardrail before running.</small>` : ''}
+    ${costReport.zeroMode ? '<p class="cost-zero-mode">● $0 mode was active — only free/local providers were permitted.</p>' : ''}
+    ${renderTimes.length ? `<p class="meta-line">Scene render times: ${renderTimes.map(ms => `${Math.round(ms / 100) / 10}s`).join(' · ')}</p>` : ''}
+  </section>`;
+}
+
+function renderReviewToolsPanel(item, productionId, canReview) {
+  const visualMode = item.visual_mode || (item.assets?.visualMode) || null;
+  return `<section class="panel review-subpanel review-tools-panel">
+    <div class="panel-heading"><div><p class="eyebrow">REVIEW TOOLS</p><h3>Loop check · read-back · distribution draft</h3><p>Scene-as-code renders are deterministic; the loop seam check scores the actual first/last frames via PSNR.</p></div>${visualMode ? `<span class="chip-static">mode: ${escapeHTML(visualMode)}</span>` : ''}</div>
+    <div class="review-tools-actions">
+      ${canReview ? `
+      <button type="button" class="button secondary small" data-readback-check="${escapeHTML(productionId)}">Narration read-back check</button>
+      <button type="button" class="button secondary small" data-dist-draft="${escapeHTML(productionId)}">Create distribution draft</button>` : ''}
+    </div>
+    <div id="review-tools-result" class="review-tools-result"></div>
+  </section>`;
+}
+
+document.addEventListener('click', async event => {
+  const overrideButton = event.target.closest('[data-disclosure-override]');
+  if (overrideButton) {
+    const required = overrideButton.dataset.required === 'true';
+    const reason = prompt('Override reason (mandatory, logged with the decision)', '');
+    if (!reason) return;
+    try {
+      await mutate(`/api/content/${encodeURIComponent(overrideButton.dataset.production)}/ai-disclosure/override`, 'POST', { required: !required, reason }, 'Disclosure decision overridden; the reason is logged.');
+      openContent(overrideButton.dataset.production);
+    } catch (_error) { /* toast shown */ }
+    return;
+  }
+  const readbackButton = event.target.closest('[data-readback-check]');
+  if (readbackButton) {
+    const resultBox = $('#review-tools-result');
+    resultBox.innerHTML = '<p class="empty-inline">Checking narration read-back…</p>';
+    try {
+      const result = await api(`/api/content/${encodeURIComponent(readbackButton.dataset.readbackCheck)}/readback`, { method: 'POST', body: '{}' });
+      resultBox.innerHTML = result.status === 'not_configured'
+        ? `<p class="callout">Read-back backend not configured — reported honestly, not simulated. ${escapeHTML(result.note || '')}</p>`
+        : `<p class="callout">Read-back complete (${escapeHTML(result.backend || 'local')}): coverage ${(result.coverage * 100).toFixed(0)}%, ${(result.issues || []).length} issue(s). ${(result.issues || []).slice(0, 5).map(issue => `“${escapeHTML(issue.word)}” (${escapeHTML(issue.type)}). `).join('')}</p>`;
+    } catch (error) {
+      resultBox.innerHTML = `<p class="callout danger">${escapeHTML(error.message)}</p>`;
+    }
+    return;
+  }
+  const distDraftButton = event.target.closest('[data-dist-draft]');
+  if (distDraftButton) {
+    const target = prompt('Distribution target (tiktok, instagram_reels, youtube_shorts, x, linkedin, facebook_reels)', 'tiktok');
+    if (!target) return;
+    try {
+      await mutate('/api/distribution/drafts', 'POST', {
+        productionId: distDraftButton.dataset.distDraft,
+        target,
+        adapterId: target === 'x' || target === 'linkedin' ? 'typefully' : 'postiz',
+        permission: 'draft'
+      }, `Distribution draft created for ${target}. Nothing was published — human approval comes first.`);
+    } catch (_error) { /* toast shown */ }
+  }
+});
 
 function contentFormData() {
   const form = $('#content-review-form');
@@ -1741,7 +1877,21 @@ document.addEventListener('change', event => {
   }
 });
 
-$('#generate-button').addEventListener('click', () => $('#generate-dialog').showModal());
+$('#generate-button').addEventListener('click', async () => {
+  populateGenerateVisualModes();
+  $('#generate-dialog').showModal();
+});
+
+async function populateGenerateVisualModes() {
+  const select = $('#generate-visual-mode');
+  if (!select) return;
+  try {
+    const { modes } = await api('/api/visual-modes');
+    const current = (ui.state?.settings || {}).visual_mode || 'hybrid';
+    select.innerHTML = `<option value="">Use channel default (${escapeHTML(label(current))})</option>` +
+      modes.map(mode => `<option value="${escapeHTML(mode.id)}">${escapeHTML(mode.label)} · ${escapeHTML(mode.costProfile)}</option>`).join('');
+  } catch (error) { /* select stays with channel default */ }
+}
 $('#add-idea-button').addEventListener('click', () => $('#idea-dialog').showModal());
 $('#refresh-button').addEventListener('click', () => refreshDashboard());
 $('#channel-snapshot-refresh').addEventListener('click', () => loadChannelSnapshot(true));
@@ -1831,6 +1981,7 @@ $('#generate-form').addEventListener('submit', async event => {
     length: values.length || 'medium',
     captionStyle: values.captionStyle || undefined,
     motionEffect: values.motionEffect || undefined,
+    visualMode: values.visualMode || undefined,
     recipeId: values.recipeId || undefined,
     ...(ui.ingestedContext ? { strategyContext: ui.ingestedContext } : {})
   };
@@ -2326,7 +2477,442 @@ $('#api-key-button').addEventListener('click', () => {
   if (requestApiKey() !== null) showToast('Dashboard API key saved in this browser.');
 });
 
+// ═══════════════════════════════════════════════════════════════════
+// PRODUCTION MODES VIEW (feature backlog v2)
+// ═══════════════════════════════════════════════════════════════════
+
+const COST_PROFILE_CLASS = {
+  free: 'green', 'free-low': 'green', 'low': 'blue', 'low-medium': 'blue',
+  'medium-high': 'amber', 'free-medium': 'blue'
+};
+
+async function loadModesView() {
+  try {
+    const [modesResult, enginesResult, templatesResult] = await Promise.all([
+      api('/api/visual-modes'),
+      api('/api/engines'),
+      api('/api/templates')
+    ]);
+    renderModesGrid(modesResult.modes || []);
+    renderEnginesList(enginesResult.engines || []);
+    renderTemplatesList(templatesResult.templates || []);
+    renderActiveModeSummary();
+    loadHardwareProbe();
+    loadMusicMoods();
+  } catch (error) {
+    showToast(error.message, 'error');
+  }
+}
+
+function renderActiveModeSummary() {
+  const settings = ui.state?.settings || {};
+  const mode = settings.visual_mode || 'hybrid';
+  const chip = $('#modes-active-chip');
+  if (chip) {
+    chip.textContent = `${label(mode)} · ${(settings.cost_mode || 'standard') === '$0' ? '$0 mode' : 'standard'}`;
+    chip.className = `status chip-static ${settings.cost_mode === '$0' ? 'green' : ''}`;
+  }
+  populateModeSelect(mode);
+  const costSelect = $('#modes-cost-select');
+  if (costSelect && document.activeElement !== costSelect) costSelect.value = settings.cost_mode || 'standard';
+}
+
+async function populateModeSelect(selectedMode) {
+  const select = $('#modes-channel-select');
+  if (!select || document.activeElement === select) return;
+  let modes = ui.state?.visualModes;
+  if (!Array.isArray(modes) || !modes.length) {
+    try {
+      const { modes: fetched } = await api('/api/visual-modes');
+      modes = fetched || [];
+      if (ui.state) ui.state.visualModes = modes;
+    } catch (error) { return; }
+  }
+  select.innerHTML = modes.map(m => `<option value="${escapeHTML(m.id)}" ${m.id === selectedMode ? 'selected' : ''}>${escapeHTML(m.label)}</option>`).join('');
+}
+
+function renderModesGrid(modes) {
+  const active = (ui.state?.settings || {}).visual_mode || 'hybrid';
+  const grid = $('#modes-grid');
+  if (!grid) return;
+  grid.innerHTML = modes.map(mode => `
+    <article class="mode-card ${mode.id === active ? 'active' : ''}" data-mode-card="${escapeHTML(mode.id)}">
+      <div class="mode-card-head">
+        <strong>${escapeHTML(mode.label)}</strong>
+        <span class="pill ${COST_PROFILE_CLASS[mode.costProfile] || ''}">${escapeHTML(mode.costProfile)}</span>
+      </div>
+      <p>${escapeHTML(mode.description)}</p>
+      <div class="mode-card-meta">
+        <span class="chip-static">${mode.needsGenerativeVideo ? 'generative video · opt-in' : 'no gen video'}</span>
+        <span class="chip-static">${mode.loopable ? 'loopable' : 'linear'}</span>
+        <span class="chip-static">engine: ${escapeHTML((mode.motionEngines || [])[0] || '—')}</span>
+      </div>
+      <button type="button" class="button secondary small" data-apply-mode="${escapeHTML(mode.id)}">Set as channel mode</button>
+    </article>`).join('');
+}
+
+function renderEnginesList(engines) {
+  const list = $('#engines-list');
+  if (!list) return;
+  list.innerHTML = engines.map(engine => `
+    <article class="engine-card ${engine.available ? 'available' : 'unavailable'}">
+      <div class="engine-card-head"><strong>${escapeHTML(engine.id)}</strong><span class="pill ${engine.available ? 'green' : 'amber'}">${engine.available ? 'ready' : 'not installed'}</span></div>
+      <div class="meta-line">${escapeHTML(engine.language)} · ${escapeHTML(engine.license)}</div>
+      <small>${escapeHTML(engine.availabilityReason || '')}</small>
+      <div class="engine-best-for">${(engine.bestFor || []).slice(0, 4).map(tag => `<span class="chip-static">${escapeHTML(tag.replace(/_/g, ' '))}</span>`).join('')}</div>
+    </article>`).join('');
+}
+
+async function loadHardwareProbe() {
+  try {
+    const { hardware } = await api('/api/engines/hardware');
+    const chip = $('#hardware-chip');
+    if (chip) chip.textContent = `${hardware.cpuCores} cores · ${hardware.gpu || 'no GPU'} · ffmpeg ${hardware.ffmpegVersion}`;
+    const details = $('#hardware-details');
+    if (details) {
+      details.innerHTML = [
+        ['CPU', `${hardware.cpuModel}`],
+        ['Cores', String(hardware.cpuCores)],
+        ['Memory', `${hardware.totalMemoryGB} GB total · ${hardware.freeMemoryGB} GB free`],
+        ['GPU', hardware.gpu ? `${hardware.gpu}${hardware.vramGB ? ` (${hardware.vramGB} GB VRAM)` : ''}` : 'None detected — GPU-requiring engines (Blender EEVEE) are skipped, not silently degraded'],
+        ['FFmpeg', hardware.ffmpegVersion],
+        ['Free disk', hardware.freeDiskGB ? `${hardware.freeDiskGB} GB (frame cache)` : 'Unknown']
+      ].map(([k, v]) => `<div class="hardware-row"><span>${k}</span><strong title="${escapeHTML(v)}">${escapeHTML(v)}</strong></div>`).join('');
+    }
+  } catch (error) { /* probe is optional UI */ }
+}
+
+function renderTemplatesList(templates) {
+  const list = $('#templates-list');
+  if (!list) return;
+  list.innerHTML = templates.map(template => `
+    <article class="template-card">
+      <div class="template-card-head"><strong>${escapeHTML(template.name)}</strong><span class="pill ${template.costMode === '$0' ? 'green' : 'blue'}">${template.costMode === '$0' ? '$0' : template.costMode}</span></div>
+      <p>${escapeHTML(template.description || '')}</p>
+      <div class="mode-card-meta"><span class="chip-static">mode: ${escapeHTML(template.visualMode)}</span></div>
+      <button type="button" class="button secondary small" data-apply-template="${escapeHTML(template.id)}">Start from this template</button>
+    </article>`).join('');
+}
+
+async function loadMusicMoods() {
+  const container = $('#music-moods');
+  if (!container) return;
+  try {
+    const { moods } = await api('/api/music/moods');
+    container.innerHTML = moods.map(mood => `
+      <article class="mood-card ${mood.muteByDesign ? 'muted' : ''}">
+        <div class="template-card-head"><strong>${escapeHTML(mood.label)}</strong><span class="pill ${mood.muteByDesign ? 'muted' : mood.configured ? 'green' : 'amber'}">${mood.muteByDesign ? 'no music by design' : mood.configured ? 'configured' : 'unconfigured'}</span></div>
+        <small>${escapeHTML(mood.pathEnv ? `Set ${mood.pathEnv} to enable. Sources: ${(mood.sources || []).join('; ')}` : 'Intentionally silent for sleep/meditation channels.')}</small>
+      </article>`).join('');
+  } catch (error) {
+    container.innerHTML = `<p class="empty-inline">${escapeHTML(error.message)}</p>`;
+  }
+}
+
+// ── modes view events ──
+document.addEventListener('click', async event => {
+  const modeButton = event.target.closest('[data-apply-mode]');
+  if (modeButton) {
+    try {
+      await mutate('/api/settings', 'PUT', { visual_mode: modeButton.dataset.applyMode }, `Channel visual mode set to ${label(modeButton.dataset.applyMode)}.`);
+      loadModesView();
+    } catch (_error) { /* toast shown */ }
+    return;
+  }
+  const templateButton = event.target.closest('[data-apply-template]');
+  if (templateButton) {
+    try {
+      const result = await mutate(`/api/templates/${encodeURIComponent(templateButton.dataset.applyTemplate)}/apply`, 'POST', {}, 'Template applied to the channel.');
+      if (result && result.template) showToast(`${result.template.name} applied: visual mode ${result.template.visualMode}, ${result.template.costMode === '$0' ? '$0 cost mode' : 'standard cost mode'}.`);
+      loadModesView();
+    } catch (_error) { /* toast shown */ }
+  }
+});
+
+$('#modes-apply-button')?.addEventListener('click', async () => {
+  const mode = $('#modes-channel-select')?.value;
+  const costMode = $('#modes-cost-select')?.value;
+  if (!mode) return;
+  try {
+    await mutate('/api/settings', 'PUT', { visual_mode: mode, cost_mode: costMode }, 'Channel production configuration saved.');
+    loadModesView();
+  } catch (_error) { /* toast shown */ }
+});
+
+$('#trend-match-form')?.addEventListener('submit', async event => {
+  event.preventDefault();
+  const trendText = new FormData(event.currentTarget).get('trendText');
+  const resultBox = $('#trend-match-result');
+  if (!trendText || !resultBox) return;
+  try {
+    const result = await api('/api/trends/match', { method: 'POST', body: JSON.stringify({ trendText }) });
+    resultBox.classList.remove('hidden');
+    if (!result.matched && !result.fallback) {
+      resultBox.innerHTML = `<p class="callout">${escapeHTML(result.reason || 'No match.')}</p>`;
+      return;
+    }
+    resultBox.innerHTML = `
+      <div class="trend-result-card">
+        <div class="trend-result-head"><span class="pill green">${escapeHTML(result.visualMode)}</span><strong>${escapeHTML(result.modeLabel || '')}</strong><span class="chip-static">cost: ${escapeHTML(result.costProfile || '')}</span></div>
+        ${result.recipeName ? `<div class="meta-line">Closest recipe: <strong>${escapeHTML(result.recipeName)}</strong></div>` : ''}
+        <ul class="reasoning-list">${(result.reasoning || []).map(line => `<li>${escapeHTML(line)}</li>`).join('')}</ul>
+        ${(result.alternates || []).length ? `<div class="meta-line">Alternates: ${result.alternates.map(a => `${escapeHTML(a.visualMode)} (${a.score})`).join(' · ')}</div>` : ''}
+        ${(result.matchedKeywords || []).length ? `<div class="keyword-row">${result.matchedKeywords.map(k => `<span class="chip-static">${escapeHTML(k)}</span>`).join('')}</div>` : ''}
+      </div>`;
+  } catch (error) {
+    resultBox.classList.remove('hidden');
+    resultBox.innerHTML = `<p class="callout danger">${escapeHTML(error.message)}</p>`;
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════
+// GUARDRAILS VIEW (feature backlog v2)
+// ═══════════════════════════════════════════════════════════════════
+
+async function loadGuardrailsView() {
+  try {
+    await Promise.all([
+      renderGuardrailsCost(),
+      loadBrandKits(),
+      loadVoiceConsents(),
+      loadDistributionAdapters(),
+      loadEngineWindows(),
+      loadCloningCapabilities()
+    ]);
+    renderZeroChip();
+  } catch (error) {
+    showToast(error.message, 'error');
+  }
+}
+
+function renderZeroChip() {
+  const chip = $('#guardrails-zero-chip');
+  const zero = (ui.state?.settings || {}).cost_mode === '$0';
+  if (chip) {
+    chip.textContent = zero ? '$0 mode · ON' : 'standard cost mode';
+    chip.className = `status chip-static ${zero ? 'green' : ''}`;
+  }
+}
+
+async function renderGuardrailsCost() {
+  const container = $('#guardrails-cost-categories');
+  if (!container) return;
+  try {
+    const overview = await api('/api/cost/overview');
+    container.innerHTML = (overview.categories || []).map(category => {
+      const cap = category.capAmount !== null && category.capAmount !== undefined
+        ? `$${Number(category.spent).toFixed(2)} / $${Number(category.capAmount).toFixed(2)}`
+        : `$${Number(category.spent).toFixed(2)} · no cap`;
+      const pct = category.capAmount > 0 ? Math.min(100, (category.spent / category.capAmount) * 100) : 0;
+      return `<div class="cost-category">
+        <div class="cost-category-row"><span class="cost-category-name">${escapeHTML(label(category.category))}</span><span class="cost-category-value">${cap} · ${category.calls} calls</span></div>
+        <div class="cost-bar"><div class="cost-bar-fill" style="width:${pct}%"></div></div>
+      </div>`;
+    }).join('') + (overview.zeroMode ? '<p class="cost-zero-mode">● $0 mode is ON — every paid call is refused at runtime with a hard intercept.</p>' : '');
+  } catch (error) {
+    container.innerHTML = `<p class="empty-inline">${escapeHTML(error.message)}</p>`;
+  }
+}
+
+async function loadCloningCapabilities() {
+  const chip = $('#cloning-cap-chip');
+  if (!chip) return;
+  try {
+    const { engines } = await api('/api/voice-consents/engines');
+    const supporting = engines.filter(e => e.supportsCloning).map(e => e.engine);
+    chip.textContent = `cloning-capable TTS: ${supporting.join(', ') || 'none'}`;
+    chip.title = engines.map(e => `${e.engine}: ${e.supportsCloning ? 'supports cloning' : 'no cloning'}${e.watermarkSupport ? ' · watermarking' : ''}`).join('\n');
+  } catch (error) { /* optional */ }
+}
+
+async function loadBrandKits() {
+  const list = $('#brand-kits-list');
+  if (!list) return;
+  try {
+    const { kits } = await api('/api/brand-kits');
+    list.innerHTML = kits.length ? kits.map(kit => `
+      <article class="brand-kit-card">
+        <div class="template-card-head"><strong>${escapeHTML(kit.name)}</strong><span class="pill blue">v${kit.version}</span></div>
+        <div class="palette-row">${Object.entries(kit.palette || {}).slice(0, 5).map(([name, color]) => `<span class="swatch" title="${escapeHTML(name)}: ${escapeHTML(String(color))}" style="background:${escapeHTML(String(color))}"></span>`).join('') || '<span class="empty-inline">No palette set</span>'}</div>
+        <div class="mode-card-meta">
+          ${(kit.styleTags || []).slice(0, 3).map(t => `<span class="chip-static">${escapeHTML(t)}</span>`).join('')}
+          ${kit.characterBible && Object.keys(kit.characterBible).length ? '<span class="chip-static">character bible</span>' : ''}
+        </div>
+        <div class="brand-kit-actions">
+          <button type="button" class="text-button" data-kit-edit="${escapeHTML(kit.id)}">Edit</button>
+          <button type="button" class="text-button danger-text" data-kit-delete="${escapeHTML(kit.id)}">Delete</button>
+        </div>
+      </article>`).join('') : '<p class="empty-inline">No brand kits yet. Create one to enforce palette, fonts, and character consistency across generated assets.</p>';
+  } catch (error) {
+    list.innerHTML = `<p class="empty-inline">${escapeHTML(error.message)}</p>`;
+  }
+}
+
+async function loadVoiceConsents() {
+  const list = $('#voice-consents-list');
+  if (!list) return;
+  try {
+    const { consents } = await api('/api/voice-consents');
+    list.innerHTML = consents.length ? consents.map(consent => `
+      <article class="consent-card ${consent.status}">
+        <div class="template-card-head"><strong>${escapeHTML(consent.voiceId)}</strong><span class="pill ${consent.status === 'active' ? 'green' : 'red'}">${escapeHTML(consent.status)}</span></div>
+        <div class="meta-line">Owner: ${escapeHTML(consent.ownerName)}${consent.contractReference ? ` · contract ${escapeHTML(consent.contractReference)}` : ''}</div>
+        <div class="mode-card-meta">
+          <span class="chip-static">watermark: ${consent.watermarkRequired ? 'required' : 'off'}</span>
+          ${(consent.scopeChannels || []).map(c => `<span class="chip-static">channel: ${escapeHTML(c)}</span>`).join('')}
+          ${(consent.scopeContentTypes || []).map(c => `<span class="chip-static">type: ${escapeHTML(c)}</span>`).join('')}
+        </div>
+        ${consent.status === 'active'
+          ? `<button type="button" class="text-button danger-text" data-revoke-consent="${escapeHTML(consent.voiceId)}">Revoke consent</button>`
+          : consent.revokedAt ? `<small>Revoked ${escapeHTML(formatDate(consent.revokedAt))}${consent.revocationReason ? ` — ${escapeHTML(consent.revocationReason)}` : ''}</small>` : ''}
+      </article>`).join('') : '<p class="empty-inline">No consent records. Voice cloning requires a ledger entry before any synthesis.</p>';
+  } catch (error) {
+    list.innerHTML = `<p class="empty-inline">${escapeHTML(error.message)}</p>`;
+  }
+}
+
+async function loadDistributionAdapters() {
+  const adaptersBox = $('#distribution-adapters');
+  const recordsBox = $('#distribution-records');
+  if (!adaptersBox) return;
+  try {
+    const { adapters } = await api('/api/distribution/adapters');
+    const permission = (ui.state?.settings || {}).distribution_agent_permission || 'draft';
+    const permChip = $('#dist-permission-chip');
+    if (permChip) permChip.textContent = `agent permission: ${permission}`;
+    adaptersBox.innerHTML = adapters.map(adapter => `
+      <article class="adapter-card ${adapter.configured ? 'available' : 'unavailable'}">
+        <div class="template-card-head"><strong>${escapeHTML(adapter.id)}</strong><span class="pill ${adapter.configured ? 'green' : 'amber'}">${adapter.configured ? 'configured' : 'not configured'}</span></div>
+        <small>${escapeHTML(adapter.label)}</small>
+      </article>`).join('');
+    if (recordsBox) {
+      const { records } = await api('/api/distribution/records');
+      recordsBox.innerHTML = records.length ? `<p class="field-caption">Recent drafts</p>` + records.slice(0, 6).map(record => `
+        <div class="dist-record-row">
+          <span class="pill ${record.status === 'error' ? 'red' : record.status === 'pushed' ? 'green' : 'blue'}">${escapeHTML(record.status)}</span>
+          <strong>${escapeHTML(record.target)}</strong>
+          <span class="meta-line">${escapeHTML(record.adapter)} · ${escapeHTML(record.permission)}</span>
+          ${record.error ? `<small class="danger-text">${escapeHTML(record.error)}</small>` : ''}
+        </div>`).join('') : '<p class="empty-inline">No distribution drafts yet. Approved export packs can be pushed as drafts from a production\'s review dialog.</p>';
+    }
+  } catch (error) {
+    adaptersBox.innerHTML = `<p class="empty-inline">${escapeHTML(error.message)}</p>`;
+  }
+}
+
+async function loadEngineWindows() {
+  const box = $('#engine-windows');
+  if (!box) return;
+  try {
+    const { engineWindows } = await api('/api/schedule-policy/engine-windows');
+    box.innerHTML = `<p class="field-caption">Slow-engine render windows (reserved before publish)</p>` +
+      Object.entries(engineWindows).map(([engine, minutes]) => `<span class="chip-static">${escapeHTML(engine)}: ${minutes} min</span>`).join('');
+  } catch (error) { /* optional */ }
+}
+
+// ── guardrails view events ──
+$('#cost-zero-toggle')?.addEventListener('click', async () => {
+  const current = (ui.state?.settings || {}).cost_mode || 'standard';
+  const next = current === '$0' ? 'standard' : '$0';
+  try {
+    await mutate('/api/settings', 'PUT', { cost_mode: next }, next === '$0' ? '$0 mode ON: paid calls are refused at runtime.' : 'Standard cost mode restored.');
+    loadGuardrailsView();
+  } catch (_error) { /* toast shown */ }
+});
+
+$('#cost-budget-form')?.addEventListener('submit', async event => {
+  event.preventDefault();
+  const category = $('#budget-category')?.value;
+  const amount = Number($('#budget-amount')?.value);
+  if (!category || !Number.isFinite(amount) || amount < 0) return showToast('Enter a non-negative cap amount.', 'error');
+  try {
+    await mutate(`/api/cost/budgets/${encodeURIComponent(category)}`, 'PUT', { capAmount: amount }, `Monthly cap for ${label(category)} set to $${amount.toFixed(2)}.`);
+    loadGuardrailsView();
+  } catch (_error) { /* toast shown */ }
+});
+
+$('#brand-kit-new')?.addEventListener('click', () => {
+  const name = prompt('Brand kit name', 'My Kit');
+  if (!name) return;
+  const primary = prompt('Primary color (hex)', '#101820');
+  const accent = prompt('Accent color (hex)', '#ffd166');
+  const tags = prompt('Style tags (comma-separated)', 'dark, cinematic') || '';
+  mutate('/api/brand-kits', 'POST', {
+    name,
+    palette: { primary, accent },
+    styleTags: tags.split(',').map(t => t.trim()).filter(Boolean)
+  }, `Brand kit "${name}" created.`).then(() => loadBrandKits()).catch(() => {});
+});
+
+document.addEventListener('click', async event => {
+  const editButton = event.target.closest('[data-kit-edit]');
+  if (editButton) {
+    const kitId = editButton.dataset.kitEdit;
+    const name = prompt('Rename kit', '');
+    if (name === null) return;
+    const tags = prompt('Style tags (comma-separated)', '');
+    mutate(`/api/brand-kits/${encodeURIComponent(kitId)}`, 'PUT', {
+      ...(name ? { name } : {}), ...(tags !== null ? { styleTags: tags.split(',').map(t => t.trim()).filter(Boolean) } : {})
+    }, 'Brand kit updated (version bumped).').then(() => loadBrandKits()).catch(() => {});
+    return;
+  }
+  const deleteButton = event.target.closest('[data-kit-delete]');
+  if (deleteButton) {
+    if (!confirm('Deactivate this brand kit?')) return;
+    // Kits are versioned, not hard-deleted: deactivate via update
+    mutate(`/api/brand-kits/${encodeURIComponent(deleteButton.dataset.kitDelete)}`, 'PUT', { isActive: false }, 'Brand kit deactivated.').then(() => loadBrandKits()).catch(() => {});
+    return;
+  }
+  const revokeButton = event.target.closest('[data-revoke-consent]');
+  if (revokeButton) {
+    const reason = prompt('Revocation reason (logged with the record)', 'Owner withdrew permission');
+    if (reason === null) return;
+    mutate(`/api/voice-consents/${encodeURIComponent(revokeButton.dataset.revokeConsent)}/revoke`, 'POST', { reason }, 'Consent revoked. Synthesis with this voice is now blocked.').then(() => loadVoiceConsents()).catch(() => {});
+  }
+});
+
+$('#consent-form')?.addEventListener('submit', async event => {
+  event.preventDefault();
+  const values = Object.fromEntries(new FormData(event.currentTarget));
+  try {
+    await mutate('/api/voice-consents', 'POST', values, `Consent recorded for voice "${values.voiceId}".`);
+    event.currentTarget.reset();
+    loadVoiceConsents();
+  } catch (_error) { /* toast shown */ }
+});
+
+$('#suggest-slot-button')?.addEventListener('click', async () => {
+  try {
+    const result = await api('/api/schedule-policy/suggest', { method: 'POST', body: JSON.stringify({ contentType: 'long_form' }) });
+    showSchedulingResult(`<strong>Next slot:</strong> ${escapeHTML(formatDate(result.publishTime))} <small>(${escapeHTML(result.basis)})</small>`);
+  } catch (error) { showSchedulingResult(`<span class="danger-text">${escapeHTML(error.message)}</span>`); }
+});
+
+$('#evergreen-slot-button')?.addEventListener('click', async () => {
+  try {
+    const result = await api('/api/schedule-policy/evergreen', { method: 'POST', body: '{}' });
+    showSchedulingResult(`<strong>Evergreen slot:</strong> ${escapeHTML(formatDate(result.publishTime))}<br><small>${escapeHTML(result.note || '')}</small>`);
+  } catch (error) { showSchedulingResult(`<span class="danger-text">${escapeHTML(error.message)}</span>`); }
+});
+
+$('#scan-recent-button')?.addEventListener('click', async () => {
+  try {
+    const result = await api('/api/monitor/scan-recent', { method: 'POST', body: '{}' });
+    const lines = (result.reports || []).map(report => report.status === 'insufficient_data'
+      ? `<li>${escapeHTML(report.productionId)}: insufficient data (reported, not treated as zero)</li>`
+      : `<li>${escapeHTML(report.productionId)}: retention ${report.metrics?.retention ?? '—'} · CTR ${report.metrics?.thumbnailCtr ?? '—'} · ${(report.alerts || []).length} alert(s)</li>`);
+    showSchedulingResult(`<strong>First-24h scan:</strong> ${result.checked} video(s) checked · ${result.alertsTotal} alert(s)<ul class="reasoning-list">${lines.join('') || '<li>No published videos in the 24h window.</li>'}</ul>`);
+  } catch (error) { showSchedulingResult(`<span class="danger-text">${escapeHTML(error.message)}</span>`); }
+});
+
+function showSchedulingResult(html) {
+  const box = $('#scheduling-result');
+  if (!box) return;
+  box.classList.remove('hidden');
+  box.innerHTML = html;
+}
+
 const initialView = location.hash.slice(1);
-if (['overview', 'operator', 'pipeline', 'radar', 'calendar', 'analytics', 'engagement', 'readiness', 'settings'].includes(initialView)) switchView(initialView);
+if (['overview', 'operator', 'pipeline', 'radar', 'calendar', 'analytics', 'engagement', 'readiness', 'modes', 'guardrails', 'settings'].includes(initialView)) switchView(initialView);
 refreshDashboard();
 setInterval(() => refreshDashboard(true), 8000);

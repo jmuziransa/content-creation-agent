@@ -228,3 +228,31 @@ Six one-click channel templates (classic stock history, stickman explainer, sati
 ## Observability
 
 `GET /api/health/report` aggregates DB health, per-engine failure rates (with demotion recommendations above 50% failure), and the hardware capability probe (CPU cores, GPU/VRAM, FFmpeg version, free disk). Per-production telemetry joins the cost journal with scene-code render times.
+
+## Scene sandbox boundary
+
+Scene code and specs compile and render in a forked child process (`utils/scene-sandbox-service.js`), never inside the API process: a hard timeout kills runaway renders, a scoped environment forwards zero credentials to the child, and outputs are validated as real MP4s. The determinism audit renders a spec twice and compares SHA-256 hashes — a stable engine must be byte-identical. `POST /api/scenes/compile|render|determinism-audit`.
+
+## Transcription read-back
+
+Narration verification compares spoken audio against the script word-by-word with a near-match (Levenshtein) word distance, flagging missing words and possible mispronunciations with positions for "re-narrate this line" actions. whisper.cpp (`WHISPER_CPP_PATH` + `WHISPER_MODEL_PATH`) is the local backend; the paid OpenAI path is opt-in and refused under $0 mode. Without a backend the service reports `not_configured` honestly — it never simulates transcription.
+
+## Trend → recipe + visual mode matcher
+
+`POST /api/trends/match` maps a trend/topic signal to the recommended recipe and visual mode using local archetype keyword dictionaries (12 modes), with reasoning, matched keywords, and alternates. Pure heuristics — no external call, no invented data; a no-signal input returns an honest fallback.
+
+## Music & SFX mood library
+
+A curated, license-safe mood catalog (`GET /api/music/moods`) with mood matching from recipe/visual-mode context, ducking profiles (deep/medium/light/none mapped to sidechaincompress parameters), and per-scene SFX trigger presets for stickman/process/kinetic scenes. Sleep/meditation content mutes music by design. Unconfigured tracks report `unconfigured` with the env var to set — nothing is fabricated.
+
+## Scheduling policy
+
+`POST /api/schedule-policy/*`: next-slot suggestions from historical best-hour buckets (default 16:00 UTC with the basis reported), pillar cadence guardrails (don't over-publish one pillar), an evergreen queue for ambient/satisfying content (far-ahead off-peak slots), and render-window reservation for slow engines — when a render is delayed, the publish time is recomputed instead of failing at the last moment.
+
+## First-24h post-publish monitor
+
+`POST /api/monitor/scan-recent` and `GET /api/content/:id/post-publish-report` check recent publishes for unusual drop-off (relative retention < 25%), weak thumbnail CTR (< 2%), and comment spikes, pulling only from existing snapshots and the engagement store. Empty or restricted Analytics scopes produce an honest `insufficient_data` status, not zeros.
+
+## Production modes & guardrails views (dashboard)
+
+Two new dashboard views in the operator-console theme. **Production modes**: the 12-mode spectrum grid with cost-profile pills and per-mode apply, the engine registry with availability reasons, the hardware capability probe, the channel template gallery with one-click apply, the trend matcher, and the music mood library. **Guardrails**: cost categories with spend-vs-cap bars and a budget editor, the $0-mode toggle, brand kits with palette swatches, the voice consent ledger (active/revoked), distribution adapters and draft records, and scheduling-policy actions. The content review dialog now embeds AI-disclosure decisions with reasoning and override, the retention heatmap bars, the cost/time breakdown, and review tools (read-back check, distribution draft).

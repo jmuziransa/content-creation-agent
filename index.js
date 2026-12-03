@@ -46,6 +46,12 @@ const { DistributionService } = require('./utils/distribution-service');
 const { QualityInsightsService } = require('./utils/quality-insights-service');
 const { ProductionTemplatesService } = require('./utils/production-templates-service');
 const { ObservabilityService } = require('./utils/observability-service');
+const { SceneSandboxService } = require('./utils/scene-sandbox-service');
+const { TranscriptionReadbackService } = require('./utils/transcription-readback-service');
+const { TrendModeMatcher } = require('./utils/trend-mode-matcher');
+const { MusicSFXService } = require('./utils/music-sfx-service');
+const { SchedulingPolicyService } = require('./utils/scheduling-policy-service');
+const { PostPublishMonitor } = require('./utils/post-publish-monitor');
 const { version } = require('./package.json');
 const chalk = require('chalk');
 
@@ -90,6 +96,12 @@ class YouTubeAutomationAgent {
     this.qualityInsights = null;
     this.templates = null;
     this.observability = null;
+    this.sceneSandbox = null;
+    this.readback = null;
+    this.trendMatcher = null;
+    this.music = null;
+    this.schedulingPolicy = null;
+    this.postMonitor = null;
     this.setupRequired = false;
     this.localOnlyMode = false;
     this.demoMode = Boolean(options.demoMode || process.env.DEMO_MODE === '1' || process.argv.includes('--demo'));
@@ -130,6 +142,12 @@ class YouTubeAutomationAgent {
         this.qualityInsights = new QualityInsightsService({ db: this.db, logger: this.logger });
         this.templates = new ProductionTemplatesService({ db: this.db, visualModes: this.visualModes, logger: this.logger });
         this.observability = new ObservabilityService({ db: this.db, engineRegistry: this.engines, logger: this.logger });
+        this.sceneSandbox = new SceneSandboxService({ logger: this.logger });
+        this.readback = new TranscriptionReadbackService({ logger: this.logger, costGuardrails: this.costGuardrails });
+        this.trendMatcher = new TrendModeMatcher({ logger: this.logger });
+        this.music = new MusicSFXService({ logger: this.logger });
+        this.schedulingPolicy = new SchedulingPolicyService({ db: this.db, logger: this.logger });
+        this.postMonitor = new PostPublishMonitor({ db: this.db, logger: this.logger });
         this.setupRequired = false;
         this.setupAPI();
         this.isInitialized = true;
@@ -231,6 +249,12 @@ class YouTubeAutomationAgent {
       this.qualityInsights = new QualityInsightsService({ db: this.db, logger: this.logger });
       this.templates = new ProductionTemplatesService({ db: this.db, visualModes: this.visualModes, logger: this.logger });
       this.observability = new ObservabilityService({ db: this.db, engineRegistry: this.engines, logger: this.logger });
+      this.sceneSandbox = new SceneSandboxService({ logger: this.logger });
+      this.readback = new TranscriptionReadbackService({ logger: this.logger, costGuardrails: this.costGuardrails });
+      this.trendMatcher = new TrendModeMatcher({ logger: this.logger });
+      this.music = new MusicSFXService({ logger: this.logger });
+      this.schedulingPolicy = new SchedulingPolicyService({ db: this.db, logger: this.logger });
+      this.postMonitor = new PostPublishMonitor({ db: this.db, logger: this.logger });
       await this.templates.ensureSeeded().catch(error => this.logger.warn?.(`template seeding skipped: ${error.message}`));
 
       // Show which pipeline stages will run for real vs. be simulated
@@ -423,6 +447,13 @@ class YouTubeAutomationAgent {
         return { valid: false, status: 400, error: 'motionEffect must be kenburns or static' };
       }
       value.motionEffect = String(body.motionEffect).toLowerCase();
+    }
+
+    if (body.visualMode !== undefined && body.visualMode !== null && body.visualMode !== '') {
+      if (!this.visualModes || !this.visualModes.isValidMode(body.visualMode)) {
+        return { valid: false, status: 400, error: `visualMode must be one of the supported visual modes (${body.visualMode} is not)` };
+      }
+      value.visualMode = body.visualMode;
     }
 
     if (body.recipeId !== undefined && body.recipeId !== null && body.recipeId !== '') {
@@ -1766,6 +1797,153 @@ class YouTubeAutomationAgent {
       res.json(await this.observability.productionTelemetry(req.params.productionId));
     });
 
+    // ===== Session-2 backlog services: sandbox, readback, trend matching, music, scheduling, monitoring =====
+
+    // -- Scene sandbox (10.1 / 10.5): agent scene code never runs in the API process --
+    this.app.post('/api/scenes/compile', protect, async (req, res) => {
+      try {
+        res.json({ compileReport: await this.sceneSandbox.compileInSandbox(req.body?.source ?? req.body?.spec, req.body?.engine || 'ffmpeg-kinetic', {
+          productionId: req.body?.productionId,
+          sceneId: req.body?.sceneId
+        }) });
+      } catch (error) {
+        res.status(400).json({ error: error.message });
+      }
+    });
+
+    this.app.post('/api/scenes/render', protect, async (req, res) => {
+      try {
+        res.json(await this.sceneSandbox.renderInSandbox(req.body?.spec, req.body?.engine || 'ffmpeg-kinetic', {
+          productionId: req.body?.productionId,
+          sceneId: req.body?.sceneId
+        }));
+      } catch (error) {
+        res.status(400).json({ error: error.message });
+      }
+    });
+
+    this.app.post('/api/scenes/determinism-audit', protect, async (req, res) => {
+      try {
+        res.json(await this.sceneSandbox.determinismAudit(req.body?.spec, req.body?.engine || 'ffmpeg-kinetic', {
+          productionId: req.body?.productionId
+        }));
+      } catch (error) {
+        res.status(400).json({ error: error.message });
+      }
+    });
+
+    // -- Transcription read-back (6.2): pronunciation issues with re-narrate positions --
+    this.app.get('/api/readback/status', (_req, res) => {
+      res.json(this.readback.backendStatus());
+    });
+
+    this.app.post('/api/content/:productionId/readback', protect, async (req, res) => {
+      try {
+        const bundle = await this.db.getProductionBundle(req.params.productionId);
+        if (!bundle) return res.status(404).json({ error: 'Production not found' });
+        const audioPath = bundle.assets?.audio?.narrationPath || bundle.assets?.audio?.path || req.body?.audioPath;
+        if (!audioPath) return res.status(409).json({ error: 'No narration audio path recorded for this production yet' });
+        res.json(await this.readback.readBack({
+          audioPath,
+          scriptText: String(bundle.script?.fullScript || bundle.script?.script || ''),
+          productionId: req.params.productionId
+        }));
+      } catch (error) {
+        return res.status(400).json({ error: error.message });
+      }
+    });
+
+    // -- Trend → recipe + visual mode matcher (3.4) --
+    this.app.post('/api/trends/match', (req, res) => {
+      res.json(this.trendMatcher.match(req.body?.trendText || req.body?.text, req.body || {}));
+    });
+
+    // -- Music & SFX mood library (2.4) --
+    this.app.get('/api/music/moods', (_req, res) => {
+      res.json({ moods: this.music.listMoods() });
+    });
+
+    this.app.post('/api/music/match', (req, res) => {
+      res.json(this.music.matchMood(req.body || {}));
+    });
+
+    this.app.post('/api/music/resolve', async (req, res) => {
+      try {
+        res.json(await this.music.resolveTrack(req.body?.moodId));
+      } catch (error) {
+        res.status(400).json({ error: error.message });
+      }
+    });
+
+    this.app.post('/api/music/ducking', (req, res) => {
+      res.json(this.music.duckingProfile(req.body?.moodId));
+    });
+
+    this.app.post('/api/music/sfx-plan', (req, res) => {
+      res.json({ plan: this.music.sfxPlan(req.body?.sceneKind) });
+    });
+
+    // -- Scheduling policy (7.2): slot suggestion, cadence guardrails, evergreen, render windows --
+    this.app.post('/api/schedule-policy/suggest', async (req, res) => {
+      try {
+        res.json(await this.schedulingPolicy.suggestNextSlot({
+          contentType: req.body?.contentType || 'long_form',
+          visualMode: req.body?.visualMode
+        }));
+      } catch (error) {
+        res.status(400).json({ error: error.message });
+      }
+    });
+
+    this.app.post('/api/schedule-policy/cadence', async (req, res) => {
+      try {
+        const bundle = req.body?.productionId ? await this.db.getProductionBundle(req.body.productionId).catch(() => null) : null;
+        res.json(await this.schedulingPolicy.checkCadence({
+          newProduction: bundle || { strategy: { contentPillars: req.body?.pillars }, visualMode: req.body?.visualMode },
+          windowDays: Number(req.body?.windowDays) || 7
+        }));
+      } catch (error) {
+        res.status(400).json({ error: error.message });
+      }
+    });
+
+    this.app.post('/api/schedule-policy/evergreen', async (_req, res) => {
+      res.json(await this.schedulingPolicy.suggestEvergreenSlot({}));
+    });
+
+    this.app.post('/api/schedule-policy/render-window', async (req, res) => {
+      try {
+        res.json(await this.schedulingPolicy.reserveRenderWindow({
+          publishTime: req.body?.publishTime || new Date(Date.now() + 3600000).toISOString(),
+          engines: req.body?.engines || [],
+          renderDelayMinutes: Number(req.body?.renderDelayMinutes) || 0
+        }));
+      } catch (error) {
+        res.status(400).json({ error: error.message });
+      }
+    });
+
+    this.app.get('/api/schedule-policy/engine-windows', (_req, res) => {
+      res.json({ engineWindows: this.schedulingPolicy.listEngineRenderWindows() });
+    });
+
+    // -- First-24h post-publish monitor (7.4) --
+    this.app.get('/api/content/:productionId/post-publish-report', async (req, res) => {
+      try {
+        res.json(await this.postMonitor.report(req.params.productionId));
+      } catch (error) {
+        res.status(409).json({ error: error.message });
+      }
+    });
+
+    this.app.post('/api/monitor/scan-recent', async (req, res) => {
+      try {
+        res.json(await this.postMonitor.scanRecent({ maxAgeHours: Number(req.body?.maxAgeHours) || 24, limit: 10 }));
+      } catch (error) {
+        res.status(400).json({ error: error.message });
+      }
+    });
+
     this.app.put('/api/settings', protect, async (req, res) => {
       const allowed = ['approval_required', 'notification_enabled', 'channel_timezone', 'max_daily_posts', 'content_buffer_days'];
       for (const key of allowed) {
@@ -2151,7 +2329,8 @@ class YouTubeAutomationAgent {
       await this.db.updateGenerationJob(jobId, { status: 'running', progress: 2, error: null, completedAt: null });
       const result = await this.generateContent(input.topic, input.style, input.length, {
         jobId,
-        strategyContext: input.strategyContext
+        strategyContext: input.strategyContext,
+        visualMode: input.visualMode || null
       });
       await this.db.updateGenerationJob(jobId, {
         status: 'completed',
@@ -2289,7 +2468,10 @@ class YouTubeAutomationAgent {
       // production and record the AI disclosure decision for Review.
       let visualModeContext = null;
       try {
-        visualModeContext = await this.visualModes.resolveForProduction(productionData, {});
+        visualModeContext = await this.visualModes.resolveForProduction(
+          options.visualMode ? { ...productionData, visualMode: options.visualMode } : productionData,
+          {}
+        );
         await this.db.setProductionVisualMode(contentId, {
           visualMode: visualModeContext.primary,
           costMode: (await this.db.getSetting('cost_mode')) || 'standard'

@@ -1200,6 +1200,7 @@ class Database {
     const rows = await this.getAllRows(
       `SELECT p.id, p.status, p.assets, p.timeline, p.scheduled_publish_time,
               p.priority, p.estimated_duration, p.created_at,
+              p.visual_mode, p.cost_mode,
               ps.strategy, ps.script, ps.seo,
               cr.status AS review_status, cr.quality_checks,
               sch.id AS schedule_id, sch.status AS schedule_status,

@@ -331,6 +331,73 @@ const MCP_TOOLS = [
       },
       required: ['topic']
     }
+  },
+  {
+    name: 'transcribe_narration_v2',
+    description: 'Word-level read-back comparison of narration audio vs the script (whisper.cpp when configured; reports not_configured honestly otherwise).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        audioPath: { type: 'string', description: 'Narration audio path' },
+        scriptText: { type: 'string', description: 'Original script text to compare against' }
+      },
+      required: ['audioPath']
+    }
+  },
+  {
+    name: 'match_trend_to_mode',
+    description: 'Match a trend/topic signal to the recommended recipe + visual mode with keyword reasoning and alternates.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        trendText: { type: 'string', description: 'Trend topic, keywords, or brief title' }
+      },
+      required: ['trendText']
+    }
+  },
+  {
+    name: 'plan_music_mood',
+    description: 'Match a recipe/script context to a license-safe music mood with ducking profile and SFX trigger plan.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        visualMode: { type: 'string', description: 'Production visual mode' },
+        scriptHint: { type: 'string', description: 'Optional script/topic hint' }
+      }
+    }
+  },
+  {
+    name: 'suggest_publish_slot',
+    description: 'Suggest the next publish slot from historical best hours, with evergreen (ambient) slot support.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        contentType: { type: 'string', description: 'short or long_form' },
+        evergreen: { type: 'boolean', description: 'Suggest an evergreen far-ahead slot instead' }
+      }
+    }
+  },
+  {
+    name: 'scan_post_publish',
+    description: 'First-24h monitoring scan across recently published videos (drop-off, CTR, comment spikes; graceful with empty analytics).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        maxAgeHours: { type: 'number', description: 'Age window (default 24h)' }
+      }
+    }
+  },
+  {
+    name: 'audit_scene_determinism',
+    description: 'Render a scene spec twice in the sandbox and compare output hashes to prove reproducibility.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        spec: { type: 'string', description: 'Scene JSON spec' },
+        engine: { type: 'string', description: 'Engine ID (default ffmpeg-kinetic)' }
+      },
+      required: ['spec']
+    }
   }
 ];
 
@@ -387,6 +454,12 @@ class YouTubeAutomationMCPServer {
     this.distribution = new DistributionService({ db: this.db });
     this.qualityInsights = new QualityInsightsService({ db: this.db });
     this.observability = new ObservabilityService({ db: this.db, engineRegistry: this.engines });
+    this.sceneSandbox = new (require('../utils/scene-sandbox-service').SceneSandboxService)();
+    this.readback = new (require('../utils/transcription-readback-service').TranscriptionReadbackService)({ costGuardrails: this.costGuardrails });
+    this.trendMatcher = new (require('../utils/trend-mode-matcher').TrendModeMatcher)();
+    this.music = new (require('../utils/music-sfx-service').MusicSFXService)();
+    this.schedulingPolicy = new (require('../utils/scheduling-policy-service').SchedulingPolicyService)({ db: this.db });
+    this.postMonitor = new (require('../utils/post-publish-monitor').PostPublishMonitor)({ db: this.db });
     this.initialized = true;
   }
 
@@ -535,15 +608,13 @@ class YouTubeAutomationMCPServer {
         });
       }
       case 'transcribe_narration': {
+        // Real read-back when a backend is configured; honest not_configured otherwise
         const fs = require('fs').promises;
         const stats = await fs.stat(args.audioPath).catch(() => null);
-        return {
-          audioPath: args.audioPath,
-          exists: Boolean(stats),
-          sizeBytes: stats ? stats.size : null,
-          ready: Boolean(stats),
-          note: 'Word-level transcription requires faster-whisper wiring; this reports readiness and file state without simulating transcription.'
-        };
+        if (!stats) {
+          return { audioPath: args.audioPath, exists: false, ready: false, error: `Narration audio not found: ${args.audioPath}` };
+        }
+        return this.readback.readBack({ audioPath: args.audioPath, scriptText: args.scriptText || '' });
       }
       case 'draft_distribution_pack': {
         const pack = await this.exportPack.buildExportPack(args.productionId, { writeFiles: false }).catch(() => ({}));
@@ -571,6 +642,28 @@ class YouTubeAutomationMCPServer {
           note: 'Idea added to the backlog; generation runs through the dashboard /generate or the operator queue. Human approval still gates publishing.'
         };
       }
+      case 'transcribe_narration_v2': {
+        const readback = this.readback || new (require('../utils/transcription-readback-service').TranscriptionReadbackService)();
+        return readback.readBack({ audioPath: args.audioPath, scriptText: args.scriptText || '' });
+      }
+      case 'match_trend_to_mode':
+        return this.trendMatcher.match(args.trendText, args);
+      case 'plan_music_mood': {
+        const match = this.music.matchMood(args || {});
+        return {
+          ...match,
+          ducking: this.music.duckingProfile(match.mood ? match.mood.id : 'curious_ambient'),
+          sfxPlan: this.music.sfxPlan(args.sceneKind || 'stickman_beat')
+        };
+      }
+      case 'suggest_publish_slot': {
+        if (args.evergreen) return this.schedulingPolicy.suggestEvergreenSlot({});
+        return this.schedulingPolicy.suggestNextSlot({ contentType: args.contentType || 'long_form' });
+      }
+      case 'scan_post_publish':
+        return this.postMonitor.scanRecent({ maxAgeHours: Number(args.maxAgeHours) || 24, limit: 10 });
+      case 'audit_scene_determinism':
+        return this.sceneSandbox.determinismAudit(args.spec, args.engine || 'ffmpeg-kinetic', {});
       default:
         throw new Error(`Unknown MCP tool: ${name}`);
     }

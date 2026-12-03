@@ -22,6 +22,12 @@ const { DistributionService } = require('./distribution-service');
 const { QualityInsightsService } = require('./quality-insights-service');
 const { ProductionTemplatesService } = require('./production-templates-service');
 const { ObservabilityService } = require('./observability-service');
+const { SceneSandboxService } = require('./scene-sandbox-service');
+const { TranscriptionReadbackService } = require('./transcription-readback-service');
+const { TrendModeMatcher } = require('./trend-mode-matcher');
+const { MusicSFXService } = require('./music-sfx-service');
+const { SchedulingPolicyService } = require('./scheduling-policy-service');
+const { PostPublishMonitor } = require('./post-publish-monitor');
 const { listRecipes } = require('./channel-recipes');
 
 class FeatureBacklogTests {
@@ -255,6 +261,92 @@ class FeatureBacklogTests {
     if (!stickman || stickman.visualMode !== 'stickman_code') throw new Error('stickman recipe must use stickman_code mode');
   }
 
+  // ---- Session-2 services ----
+
+  async testSceneSandbox() {
+    const sandbox = new SceneSandboxService({});
+    const spec = JSON.stringify({ kind: 'stickman', durationSeconds: 1, width: 320, height: 180, fps: 12, background: '#101820', accent: '#ffd166', character: { headRadius: 12 }, caption: { text: 'hi', fontSize: 20 } });
+    const compile = await sandbox.compileInSandbox(spec, 'ffmpeg-kinetic', {});
+    if (!compile.syntaxOk) throw new Error('sandbox compile must succeed');
+    if (!compile.determinism.deterministic) throw new Error('sandbox compile must pass the determinism gate');
+    const render = await sandbox.renderInSandbox(spec, 'ffmpeg-kinetic', { sceneId: 't_sb' });
+    const stats = await fs.stat(render.outputPath);
+    if (stats.size < 1000) throw new Error('sandbox render must produce a real MP4');
+    const audit = await sandbox.determinismAudit(spec, 'ffmpeg-kinetic', {});
+    if (!audit.stable) throw new Error('two renders must hash identically (deterministic engine)');
+  }
+
+  async testTranscriptionReadback() {
+    const svc = new TranscriptionReadbackService({});
+    const status = svc.backendStatus();
+    if (status.configured) throw new Error('with no backend env vars, status must be not configured');
+    const stubPath = path.join(this.tmpDir, 'stub-audio.wav');
+    await fs.writeFile(stubPath, 'stub');
+    const result = await svc.readBack({ audioPath: stubPath, scriptText: 'anything' });
+    if (result.status !== 'not_configured') throw new Error('read-back must report not_configured honestly');
+    const cmp = svc.compareTranscriptToScript('the ancient city fell suddennly', 'The ancient city fell suddenly');
+    if (cmp.coverage >= 1) throw new Error('mispronunciation must reduce coverage');
+    if (!cmp.issues.length) throw new Error('near-miss word must be flagged');
+  }
+
+  async testTrendMatcher() {
+    const matcher = new TrendModeMatcher({});
+    const satisfying = matcher.match('pressure washing restoration timelapse satisfying');
+    if (satisfying.visualMode !== 'satisfying_process') throw new Error('restoration keywords must match satisfying_process');
+    if (!satisfying.recipeId) throw new Error('satisfying match must point at a recipe');
+    const paper = matcher.match('new LLM attention mechanism paper explained');
+    if (paper.visualMode !== 'paper_explainer') throw new Error('paper keywords must match paper_explainer');
+    const ambient = matcher.match('sleep rain fireplace ambience loop');
+    if (ambient.visualMode !== 'ambient_loop') throw new Error('sleep/ambience keywords must match ambient_loop');
+    const none = matcher.match('zzz qqq xyz');
+    if (none.matched !== false) throw new Error('no-signal input must report an honest no-match');
+    if (!none.reason) throw new Error('no-match must carry a reason');
+  }
+
+  async testMusicSFX() {
+    const svc = new MusicSFXService({});
+    const moods = svc.listMoods();
+    if (moods.length < 6) throw new Error('expected the curated mood catalog (6 moods)');
+    const sleep = moods.find(m => m.id === 'sleep_ambient');
+    if (!sleep || !sleep.muteByDesign) throw new Error('sleep mood must be muted by design');
+    const ambientMatch = svc.matchMood({ visualMode: 'ambient_loop' });
+    if (!ambientMatch.mood || ambientMatch.mood.id !== 'sleep_ambient') throw new Error('ambient_loop must match the sleep mood');
+    const unconfigured = await svc.resolveTrack('curious_ambient');
+    if (unconfigured.status !== 'unconfigured') throw new Error('missing track env must report unconfigured, not invent a file');
+    const duck = svc.duckingProfile('tense_underscore');
+    if (duck.ratio !== 8) throw new Error('tense underscore must duck hardest');
+    const sfx = svc.sfxPlan('stickman_beat');
+    if (!sfx.length) throw new Error('stickman scenes must have SFX presets');
+  }
+
+  async testSchedulingPolicy() {
+    const policy = new SchedulingPolicyService({ db: this.db });
+    const slot = await policy.suggestNextSlot({ contentType: 'long_form' });
+    if (!slot.publishTime || !slot.basis) throw new Error('slot suggestion must include a basis');
+    const cadence = await policy.checkCadence({ newProduction: { strategy: { contentPillars: ['Restoration'] }, visualMode: 'satisfying_process' }, windowDays: 7 });
+    if (cadence.ok !== true || !Array.isArray(cadence.violations)) throw new Error('cadence check must pass with an empty schedule and report violations structure');
+    const evergreen = await policy.suggestEvergreenSlot({});
+    const twoWeeksOut = Date.now() + 13 * 86400000;
+    if (new Date(evergreen.publishTime).getTime() < twoWeeksOut) throw new Error('evergreen slots must be scheduled far ahead');
+    const window = await policy.reserveRenderWindow({ publishTime: new Date(Date.now() + 3600000).toISOString(), engines: ['blender', 'manim'] });
+    if (window.reservedMinutes !== 40) throw new Error('blender+manim must reserve 40 minutes');
+    const delayed = await policy.reserveRenderWindow({ publishTime: new Date(Date.now() + 300000).toISOString(), engines: ['blender'], renderDelayMinutes: 30 });
+    if (!delayed.recomputedPublishTime) throw new Error('delayed render must recompute a feasible publish time');
+  }
+
+  async testPostPublishMonitor() {
+    const monitor = new PostPublishMonitor({ db: this.db });
+    let refused = false;
+    try {
+      await monitor.report('never_published_prod');
+    } catch (error) {
+      refused = /not published/i.test(error.message);
+    }
+    if (!refused) throw new Error('monitor must refuse to report on unpublished productions');
+    const scan = await monitor.scanRecent({ maxAgeHours: 24, limit: 5 });
+    if (!Array.isArray(scan.reports) || typeof scan.checked !== 'number') throw new Error('scan must return a structured summary');
+  }
+
   list() {
     return [
       { name: 'Visual Mode Spectrum (backlog 0)', test: () => this.testVisualModeSpectrum() },
@@ -267,7 +359,13 @@ class FeatureBacklogTests {
       { name: 'Loop Seam Scoring (backlog 2.8 v2)', test: () => this.testQualityInsights() },
       { name: 'Templates + Batch Production (backlog 4.4/4.5)', test: () => this.testTemplatesAndBatch() },
       { name: 'Observability Health (backlog 10.6)', test: () => this.testObservability() },
-      { name: 'Recipe Visual Modes (backlog 0.2)', test: () => this.testRecipeVisualModes() }
+      { name: 'Recipe Visual Modes (backlog 0.2)', test: () => this.testRecipeVisualModes() },
+      { name: 'Scene Sandbox Boundary (backlog 10.1/10.5)', test: () => this.testSceneSandbox() },
+      { name: 'Transcription Read-Back (backlog 6.2)', test: () => this.testTranscriptionReadback() },
+      { name: 'Trend → Mode Matcher (backlog 3.4)', test: () => this.testTrendMatcher() },
+      { name: 'Music & SFX Mood Library (backlog 2.4)', test: () => this.testMusicSFX() },
+      { name: 'Scheduling Policy (backlog 7.2)', test: () => this.testSchedulingPolicy() },
+      { name: 'First-24h Monitor (backlog 7.4)', test: () => this.testPostPublishMonitor() }
     ];
   }
 }

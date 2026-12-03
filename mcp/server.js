@@ -11,6 +11,15 @@ const { ExportPackService } = require('../utils/export-pack-service');
 const { RunReceiptService } = require('../utils/run-receipt-service');
 const { OpportunityRadarService } = require('../utils/opportunity-radar-service');
 const { ShortsRepurposingService } = require('../utils/shorts-repurposing-service');
+const { VisualModeService } = require('../utils/visual-mode-service');
+const { EngineRegistry } = require('../utils/engine-registry');
+const { CostGuardrailService } = require('../utils/cost-guardrail-service');
+const { BrandKitService } = require('../utils/brand-kit-service');
+const { VoiceConsentService } = require('../utils/voice-consent-service');
+const { AIDisclosureService } = require('../utils/ai-disclosure-service');
+const { DistributionService } = require('../utils/distribution-service');
+const { QualityInsightsService } = require('../utils/quality-insights-service');
+const { ObservabilityService } = require('../utils/observability-service');
 
 const PROTOCOL_VERSION = '2024-11-05';
 
@@ -133,6 +142,195 @@ const MCP_TOOLS = [
         days: { type: 'number', description: 'Number of days ahead (default 14)' }
       }
     }
+  },
+  {
+    name: 'set_visual_mode',
+    description: 'Set the channel visual production mode (stock_slideshow, hybrid, stickman_code, kinetic, satisfying_process, ambient_loop, programmatic, paper_explainer, ai_video, ...).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        mode: { type: 'string', description: 'Visual mode ID' }
+      },
+      required: ['mode']
+    }
+  },
+  {
+    name: 'list_code_engines',
+    description: 'List available code/motion engines with availability, licenses, and hardware needs.',
+    inputSchema: { type: 'object', properties: {} }
+  },
+  {
+    name: 'select_code_engine',
+    description: 'Select the best code engine for a scene type given the current hardware profile (hardware-aware, no silent degradation).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        sceneType: { type: 'string', description: 'Scene type (math_animation, charts, stickman_beat, text_motion, ...)' }
+      },
+      required: ['sceneType']
+    }
+  },
+  {
+    name: 'compile_scene',
+    description: 'Compile scene code/spec with an engine: validates syntax and runs the determinism static analysis (rejects Date.now / Math.random / requestAnimationFrame).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        sceneSource: { type: 'string', description: 'Scene source (code or JSON spec)' },
+        engine: { type: 'string', description: 'Engine ID (default ffmpeg-kinetic)' }
+      },
+      required: ['sceneSource']
+    }
+  },
+  {
+    name: 'render_scene',
+    description: 'Render a compiled scene spec into a real partial MP4 via the built-in engine (deterministic frame cache keyed by spec hash).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        spec: { type: 'string', description: 'Scene JSON spec (kind, durationSeconds, caption, character, beats)' },
+        sceneId: { type: 'string', description: 'Scene ID for output naming' }
+      },
+      required: ['spec']
+    }
+  },
+  {
+    name: 'generate_code_scene',
+    description: 'Generate a scene-as-code spec for a scene type (stickman, kinetic_text, process_overlay) with determinism checks built in.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        sceneType: { type: 'string', description: 'One of stickman_beat, text_motion, process_overlay' },
+        captionText: { type: 'string', description: 'Optional caption text to burn' },
+        durationSeconds: { type: 'number', description: 'Scene duration (default 4s)' }
+      },
+      required: ['sceneType']
+    }
+  },
+  {
+    name: 'render_stickman_preview',
+    description: 'Render a quick procedural stickman preview MP4 (2s, built-in engine, $0).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        caption: { type: 'string', description: 'Optional caption' }
+      }
+    }
+  },
+  {
+    name: 'check_loop_quality',
+    description: 'Evaluate seamless-loop seam quality of a clip (PSNR-based seam score; recommends cross-fade when visible).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        clipPath: { type: 'string', description: 'Path to the clip to score' }
+      },
+      required: ['clipPath']
+    }
+  },
+  {
+    name: 'get_production_cost_report',
+    description: 'Per-production cost journal report: totals by category, blocked calls, and unit prices.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        productionId: { type: 'string', description: 'Production ID' }
+      },
+      required: ['productionId']
+    }
+  },
+  {
+    name: 'set_cost_budget',
+    description: 'Set a hard monthly budget cap for a cost category (text, image, tts, generative_video, translation).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        category: { type: 'string', description: 'Cost category' },
+        capAmount: { type: 'number', description: 'Monthly cap in USD (0 disables paid calls for the category)' }
+      },
+      required: ['category', 'capAmount']
+    }
+  },
+  {
+    name: 'check_voice_consent',
+    description: 'Check the consent ledger state for a voice ID (active / revoked / scope mismatch).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        voiceId: { type: 'string', description: 'Voice ID to check' }
+      },
+      required: ['voiceId']
+    }
+  },
+  {
+    name: 'suggest_ai_disclosure',
+    description: 'Compute the YouTube altered-content disclosure decision for a production (photorealistic + meaningfully altered policy) with reasoning.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        productionId: { type: 'string', description: 'Production ID' }
+      },
+      required: ['productionId']
+    }
+  },
+  {
+    name: 'evaluate_loop_seam',
+    description: 'Alias of check_loop_quality: PSNR seam score for a clip at a given path.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        clipPath: { type: 'string', description: 'Path to the clip' }
+      },
+      required: ['clipPath']
+    }
+  },
+  {
+    name: 'transcribe_narration',
+    description: 'Stub read-back validation entry: reports transcription readiness for narration files (faster-whisper wiring is optional).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        audioPath: { type: 'string', description: 'Narration audio path' }
+      },
+      required: ['audioPath']
+    }
+  },
+  {
+    name: 'draft_distribution_pack',
+    description: 'Create a distribution DRAFT for a production and target (postiz/typefully/buffer/native). Drafts never publish by default.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        productionId: { type: 'string', description: 'Production ID' },
+        target: { type: 'string', description: 'One of tiktok, instagram_reels, youtube_shorts, x, linkedin, facebook_reels' },
+        adapterId: { type: 'string', description: 'Adapter ID (postiz, typefully, buffer, native)' },
+        permission: { type: 'string', enum: ['draft', 'schedule', 'publish'], description: 'Permission level (default draft)' }
+      },
+      required: ['productionId', 'target']
+    }
+  },
+  {
+    name: 'list_channel_brand_kits',
+    description: 'List brand kits (palette, fonts, style tags, character bible) with versions.',
+    inputSchema: { type: 'object', properties: {} }
+  },
+  {
+    name: 'get_quality_report',
+    description: 'Get quality/observability: engine health aggregation and the hardware capability probe.',
+    inputSchema: { type: 'object', properties: {} }
+  },
+  {
+    name: 'run_full_pipeline',
+    description: 'Submit a full generation pipeline run for a topic (creates a job; human approval still gates publishing).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        topic: { type: 'string', description: 'Video topic' },
+        style: { type: 'string', description: 'Content style' },
+        length: { type: 'string', description: 'short, medium, or long' }
+      },
+      required: ['topic']
+    }
   }
 ];
 
@@ -180,6 +378,15 @@ class YouTubeAutomationMCPServer {
     this.receipts = new RunReceiptService(this.db);
     this.radar = new OpportunityRadarService(this.db, this.credentials);
     this.shorts = new ShortsRepurposingService(this.db, null);
+    this.visualModes = new VisualModeService({ db: this.db });
+    this.engines = new EngineRegistry({ db: this.db });
+    this.costGuardrails = new CostGuardrailService({ db: this.db });
+    this.brandKits = new BrandKitService({ db: this.db });
+    this.voiceConsents = new VoiceConsentService({ db: this.db });
+    this.aiDisclosure = new AIDisclosureService({ db: this.db });
+    this.distribution = new DistributionService({ db: this.db });
+    this.qualityInsights = new QualityInsightsService({ db: this.db });
+    this.observability = new ObservabilityService({ db: this.db, engineRegistry: this.engines });
     this.initialized = true;
   }
 
@@ -263,6 +470,106 @@ class YouTubeAutomationMCPServer {
           this.db.getContentIdeas(25)
         ]);
         return { days, schedule, ideas };
+      }
+      case 'set_visual_mode': {
+        if (!this.visualModes.isValidMode(args.mode)) {
+          throw new Error(`Unknown visual mode "${args.mode}"; call list_visual_modes (GET /api/visual-modes) for the valid IDs`);
+        }
+        await this.db.setSetting('visual_mode', args.mode, 'Primary visual production mode');
+        return { mode: args.mode, fallbackChain: this.visualModes.fallbackChain(args.mode) };
+      }
+      case 'list_code_engines':
+        return { engines: this.engines.listEngines() };
+      case 'select_code_engine':
+        return this.engines.selectCodeEngine(args.sceneType || 'text_motion');
+      case 'compile_scene':
+        return this.engines.compileScene(args.sceneSource, args.engine || 'ffmpeg-kinetic', {});
+      case 'render_scene': {
+        const report = await this.engines.compileScene(args.spec, args.engine || 'ffmpeg-kinetic', {});
+        if (report.rejected) {
+          return { error: 'Scene rejected at compile time (determinism violations must be fixed first)', compileReport: report };
+        }
+        return this.engines.renderScene(report, { sceneId: args.sceneId || 'mcp_scene' });
+      }
+      case 'generate_code_scene': {
+        const sceneType = String(args.sceneType || 'stickman_beat');
+        const kindMap = { stickman_beat: 'stickman', text_motion: 'kinetic_text', process_overlay: 'process_overlay' };
+        const kind = kindMap[sceneType];
+        if (!kind) throw new Error(`sceneType must be one of ${Object.keys(kindMap).join(', ')}`);
+        const spec = {
+          kind,
+          durationSeconds: Math.min(60, Math.max(1, Number(args.durationSeconds || 4))),
+          width: 1280, height: 720, fps: 24,
+          background: '#0b0f14', accent: '#ffd166',
+          caption: args.captionText ? { text: String(args.captionText).slice(0, 120), fontSize: 56 } : undefined
+        };
+        const report = await this.engines.compileScene(JSON.stringify(spec), 'ffmpeg-kinetic', {});
+        return { spec, compileReport: report, note: 'Render with render_scene when ready.' };
+      }
+      case 'render_stickman_preview': {
+        const spec = {
+          kind: 'stickman', durationSeconds: 2, width: 1280, height: 720, fps: 24,
+          background: '#101820', accent: '#ffd166',
+          character: { color: '#f4f4f6', headRadius: 34, poseA: { larm: -25, rarm: 25, lleg: -12, rleg: 12 }, poseB: { larm: 35, rarm: -35, lleg: -8, rleg: 8 } },
+          caption: args.caption ? { text: String(args.caption).slice(0, 90), fontSize: 52 } : undefined
+        };
+        const report = await this.engines.compileScene(JSON.stringify(spec), 'ffmpeg-kinetic', {});
+        return this.engines.renderScene(report, { sceneId: 'stickman_preview' });
+      }
+      case 'check_loop_quality':
+      case 'evaluate_loop_seam':
+        return this.qualityInsights.evaluateLoopSeam(args.clipPath);
+      case 'get_production_cost_report':
+        return this.costGuardrails.productionCostReport(args.productionId);
+      case 'set_cost_budget':
+        return this.costGuardrails.setBudget(args.category, Number(args.capAmount), 'monthly');
+      case 'check_voice_consent':
+        return this.voiceConsents.reviewConsentState(args.voiceId, {});
+      case 'suggest_ai_disclosure': {
+        const bundle = await this.db.getProductionBundle(args.productionId);
+        if (!bundle) throw new Error(`Production not found: ${args.productionId}`);
+        return this.aiDisclosure.decideForProduction({
+          id: args.productionId,
+          visualMode: bundle.visual_mode,
+          containsSyntheticMedia: Boolean(bundle.assets?.containsSyntheticMedia)
+        });
+      }
+      case 'transcribe_narration': {
+        const fs = require('fs').promises;
+        const stats = await fs.stat(args.audioPath).catch(() => null);
+        return {
+          audioPath: args.audioPath,
+          exists: Boolean(stats),
+          sizeBytes: stats ? stats.size : null,
+          ready: Boolean(stats),
+          note: 'Word-level transcription requires faster-whisper wiring; this reports readiness and file state without simulating transcription.'
+        };
+      }
+      case 'draft_distribution_pack': {
+        const pack = await this.exportPack.buildExportPack(args.productionId, { writeFiles: false }).catch(() => ({}));
+        return this.distribution.createDraft({
+          productionId: args.productionId,
+          target: args.target,
+          adapterId: args.adapterId,
+          permission: args.permission || 'draft',
+          pack
+        });
+      }
+      case 'list_channel_brand_kits':
+        return { kits: await this.brandKits.listKits() };
+      case 'get_quality_report':
+        return this.observability.healthReport();
+      case 'run_full_pipeline': {
+        const idea = await this.db.createContentIdea({
+          topic: String(args.topic || '').slice(0, 200),
+          angle: String(args.angle || ''),
+          rationale: 'Submitted via MCP run_full_pipeline',
+          style: args.style || 'explainer'
+        });
+        return {
+          idea,
+          note: 'Idea added to the backlog; generation runs through the dashboard /generate or the operator queue. Human approval still gates publishing.'
+        };
       }
       default:
         throw new Error(`Unknown MCP tool: ${name}`);

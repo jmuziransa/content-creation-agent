@@ -845,6 +845,43 @@ function populateSettings(profile = {}, settings = {}, providers = []) {
     ? `${providers.filter(provider => provider.available && provider.id !== 'slideshow').length} paid provider(s) available; local slideshow remains the final fallback.`
     : videoMapping.videoProvider === 'slideshow' ? 'Local FFmpeg slideshow is selected; no external video credentials are required.'
       : selected?.available ? `${label(selected.id)} is configured (${selected.model}).` : `${label(videoMapping.videoProvider)} credentials are not configured.`;
+
+  // Feature backlog v2: visual mode, cost mode, generative video gate
+  const visualModeSelect = $('#visual-mode-select');
+  const costModeSelect = $('#cost-mode-select');
+  if (visualModeSelect && document.activeElement !== visualModeSelect) {
+    visualModeSelect.value = settings.visual_mode || 'hybrid';
+  }
+  if (costModeSelect && document.activeElement !== costModeSelect) {
+    costModeSelect.value = settings.cost_mode || 'standard';
+  }
+  const generativeToggle = $('#generative-video-enabled');
+  if (generativeToggle) generativeToggle.checked = settings.generative_video_enabled === 'true';
+  renderCostOverview();
+}
+
+async function renderCostOverview() {
+  const container = $('#cost-overview');
+  if (!container) return;
+  try {
+    const overview = await api('/api/cost/overview');
+    if (!overview || !Array.isArray(overview.categories)) return;
+    container.innerHTML = overview.categories.map(category => {
+      const cap = category.capAmount !== null
+        ? `$${Number(category.spent).toFixed(2)} / $${Number(category.capAmount).toFixed(2)}`
+        : `$${Number(category.spent).toFixed(2)} · no cap set`;
+      const pct = category.capAmount > 0 ? Math.min(100, (category.spent / category.capAmount) * 100) : 0;
+      return `<div class="cost-category">
+        <span class="cost-category-name">${escapeHTML(category.category.replace(/_/g, ' '))}</span>
+        <span class="cost-category-value">${cap} · ${category.calls} calls</span>
+        <div class="cost-bar"><div class="cost-bar-fill" style="width:${pct}%"></div></div>
+      </div>`;
+    }).join('') + (overview.zeroMode
+      ? '<p class="cost-zero-mode">● $0 mode is ON — every paid call is refused at runtime with a hard intercept.</p>'
+      : '');
+  } catch (error) {
+    container.innerHTML = '<p class="muted">Cost guardrails unavailable in this mode.</p>';
+  }
 }
 
 function switchView(view) {
@@ -2276,8 +2313,12 @@ $('#profile-form').addEventListener('submit', async event => {
       video_provider: values.videoProvider,
       video_generation_mode: values.videoGenerationMode,
       video_clip_duration: Number(values.videoClipDuration),
-      video_max_generated_seconds: Number(values.videoMaxGeneratedSeconds)
+      video_max_generated_seconds: Number(values.videoMaxGeneratedSeconds),
+      visual_mode: values.visualMode,
+      cost_mode: values.costMode,
+      generative_video_enabled: $('#generative-video-enabled').checked
     }, 'Operator settings saved.');
+    renderCostOverview();
   } catch (_error) { /* toast already shown */ }
 });
 

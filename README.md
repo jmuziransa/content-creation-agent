@@ -13,6 +13,15 @@ It spots outlier topics, ingests URLs or GitHub repos, writes scripts, generates
 
 ### Latest Patch Notes
 
+- **Feature Backlog v2: Visual Modes, Scene-as-Code, Cost Guardrails & Compliance**
+  - Added the **full visual mode spectrum** (12 modes: stock, AI-image, hybrid, AI video, kinetic, screen demo, stickman code/hybrid, satisfying process, ambient loop, programmatic, paper explainer) with per-recipe defaults, fallback chains that always terminate at the free stock path, and $0-mode resolution (`GET /api/visual-modes`).
+  - Added the **scene-as-code engine registry**: hardware-aware engine selection (Remotion, HyperFrames, Motion Canvas, Revideo, Manim, Blender, MoviePy + built-in FFmpeg kinetic engine), a determinism compile gate that rejects `Date.now`/`Math.random`/`requestAnimationFrame` in agent-generated scenes, frame caching, and a **$0 built-in stickman/kinetic/process renderer** producing real MP4s with ASS kinetic captions.
+  - Added **cost guardrails with hard pre-call intercepts**: per-category budgets, a per-production cost journal, per-video caps, and a runtime-enforced **$0 mode** that refuses paid calls instead of silently falling back.
+  - Added **brand kits** (palette/fonts/safe zones/character bible, versioned, snapshot per production, compliance scoring), a **voice-cloning consent ledger** (scope checks, revocation, watermark flags, `supports_cloning` registry), **YouTube-2026 AI disclosure automation** (photorealistic + meaningfully altered; overrides logged), and **pluggable distribution adapters** (Postiz/Typefully/Buffer/native) with draft|schedule|publish permissions and capability validation.
+  - Added **loop seam scoring** (PSNR-based, cross-fade recommendation), **pre-publish retention heatmaps**, **format performance intelligence**, **channel templates + batch production**, **observability** (per-engine health aggregation + hardware probe), **18 new MCP tools** (29 total), 4 new recipes (stickman explainer, satisfying process, ambient loop, paper explainer), and **golden samples** via `npm run samples` (real MP4s + reproducible manifest, $0 mode enforced).
+
+### Previous release notes
+
 - **Kinetic Captions, Ken Burns Motion, Stock B-Roll & Auto-Ducked Music**
   - Added animated word-by-word `.ass` captions (`kinetic-pop`, `karaoke-bold`, `clean-bottom`, `classic-srt`) with active-word highlighting for Shorts and videos, paired with standard `.srt` tracks.
   - Upgraded free local video rendering with FFmpeg `zoompan` Ken Burns motion and varied `xfade` transitions (`VIDEO_MOTION_EFFECT=kenburns`).

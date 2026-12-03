@@ -36,6 +36,16 @@ const { FeedSimulatorService } = require('./utils/feed-simulator-service');
 const { OpportunityRadarService } = require('./utils/opportunity-radar-service');
 const { LocalizationDubbingService, SUPPORTED_LANGUAGES } = require('./utils/localization-dubbing-service');
 const { DemoSeedService } = require('./utils/demo-seed-service');
+const { VisualModeService } = require('./utils/visual-mode-service');
+const { EngineRegistry } = require('./utils/engine-registry');
+const { CostGuardrailService } = require('./utils/cost-guardrail-service');
+const { BrandKitService } = require('./utils/brand-kit-service');
+const { VoiceConsentService } = require('./utils/voice-consent-service');
+const { AIDisclosureService } = require('./utils/ai-disclosure-service');
+const { DistributionService } = require('./utils/distribution-service');
+const { QualityInsightsService } = require('./utils/quality-insights-service');
+const { ProductionTemplatesService } = require('./utils/production-templates-service');
+const { ObservabilityService } = require('./utils/observability-service');
 const { version } = require('./package.json');
 const chalk = require('chalk');
 
@@ -70,6 +80,16 @@ class YouTubeAutomationAgent {
     this.feedSimulator = null;
     this.radar = null;
     this.localization = null;
+    this.visualModes = null;
+    this.engines = null;
+    this.costGuardrails = null;
+    this.brandKits = null;
+    this.voiceConsents = null;
+    this.aiDisclosure = null;
+    this.distribution = null;
+    this.qualityInsights = null;
+    this.templates = null;
+    this.observability = null;
     this.setupRequired = false;
     this.localOnlyMode = false;
     this.demoMode = Boolean(options.demoMode || process.env.DEMO_MODE === '1' || process.argv.includes('--demo'));
@@ -100,6 +120,16 @@ class YouTubeAutomationAgent {
         this.feedSimulator = new FeedSimulatorService(this.db, null, { logger: this.logger });
         this.radar = new OpportunityRadarService(this.db, null, { logger: this.logger });
         this.localization = new LocalizationDubbingService(this.db, null, null, null, { logger: this.logger, dataRoot: path.join(demoDir, 'localizations') });
+        this.visualModes = new VisualModeService({ db: this.db, logger: this.logger });
+        this.engines = new EngineRegistry({ db: this.db, logger: this.logger });
+        this.costGuardrails = new CostGuardrailService({ db: this.db, logger: this.logger });
+        this.brandKits = new BrandKitService({ db: this.db, logger: this.logger });
+        this.voiceConsents = new VoiceConsentService({ db: this.db, logger: this.logger });
+        this.aiDisclosure = new AIDisclosureService({ db: this.db, logger: this.logger });
+        this.distribution = new DistributionService({ db: this.db, logger: this.logger });
+        this.qualityInsights = new QualityInsightsService({ db: this.db, logger: this.logger });
+        this.templates = new ProductionTemplatesService({ db: this.db, visualModes: this.visualModes, logger: this.logger });
+        this.observability = new ObservabilityService({ db: this.db, engineRegistry: this.engines, logger: this.logger });
         this.setupRequired = false;
         this.setupAPI();
         this.isInitialized = true;
@@ -187,6 +217,21 @@ class YouTubeAutomationAgent {
         this.credentials,
         { logger: this.logger }
       );
+
+      // Feature backlog v2 services: visual modes, code engines, cost
+      // guardrails, brand kits, consent ledger, disclosure, distribution,
+      // quality insights, templates, observability.
+      this.visualModes = new VisualModeService({ db: this.db, logger: this.logger });
+      this.engines = new EngineRegistry({ db: this.db, logger: this.logger });
+      this.costGuardrails = new CostGuardrailService({ db: this.db, logger: this.logger });
+      this.brandKits = new BrandKitService({ db: this.db, logger: this.logger });
+      this.voiceConsents = new VoiceConsentService({ db: this.db, logger: this.logger });
+      this.aiDisclosure = new AIDisclosureService({ db: this.db, logger: this.logger });
+      this.distribution = new DistributionService({ db: this.db, logger: this.logger });
+      this.qualityInsights = new QualityInsightsService({ db: this.db, logger: this.logger });
+      this.templates = new ProductionTemplatesService({ db: this.db, visualModes: this.visualModes, logger: this.logger });
+      this.observability = new ObservabilityService({ db: this.db, engineRegistry: this.engines, logger: this.logger });
+      await this.templates.ensureSeeded().catch(error => this.logger.warn?.(`template seeding skipped: ${error.message}`));
 
       // Show which pipeline stages will run for real vs. be simulated
       const capabilities = await this.logCapabilitySummary();
@@ -1366,6 +1411,361 @@ class YouTubeAutomationAgent {
       return res.json({ success: true, paused: !this.scheduler.isEnabled });
     });
 
+    // ===== Feature backlog v2: visual modes, engines, cost, brand, consent, disclosure, distribution =====
+
+    // -- Visual modes (section 0) --
+    this.app.get('/api/visual-modes', (_req, res) => {
+      res.json({ modes: this.visualModes.listModes() });
+    });
+
+    this.app.get('/api/visual-modes/:modeId', (req, res) => {
+      const mode = this.visualModes.getMode(req.params.modeId);
+      if (!mode) return res.status(404).json({ error: 'Unknown visual mode' });
+      return res.json({ mode });
+    });
+
+    this.app.get('/api/visual-modes/:modeId/review', (req, res) => {
+      const desc = this.visualModes.describeForReview(req.params.modeId);
+      if (!desc) return res.status(404).json({ error: 'Unknown visual mode' });
+      return res.json(desc);
+    });
+
+    // -- Code engines (sections 0.2-0.3, 10.2, 10.5) --
+    this.app.get('/api/engines', (_req, res) => {
+      res.json({ engines: this.engines.listEngines() });
+    });
+
+    this.app.get('/api/engines/hardware', async (_req, res) => {
+      res.json({ hardware: await this.engines.probeHardware({ force: true }) });
+    });
+
+    this.app.post('/api/engines/select', async (req, res) => {
+      try {
+        res.json(await this.engines.selectCodeEngine(req.body?.sceneType || 'text_motion'));
+      } catch (error) {
+        res.status(400).json({ error: error.message });
+      }
+    });
+
+    this.app.post('/api/content/:productionId/scenes/:sceneId/compile', protect, async (req, res) => {
+      try {
+        const report = await this.engines.compileScene(req.body?.source || '', req.body?.engine || 'ffmpeg-kinetic', {
+          productionId: req.params.productionId,
+          sceneId: req.params.sceneId,
+          requireDeterminism: req.body?.requireDeterminism !== false
+        });
+        res.json({ compileReport: report });
+      } catch (error) {
+        res.status(400).json({ error: error.message });
+      }
+    });
+
+    this.app.post('/api/content/:productionId/scenes/:sceneId/render', protect, async (req, res) => {
+      try {
+        const { source, engine, spec } = req.body || {};
+        const compileReport = await this.engines.compileScene(spec ?? source ?? '', engine || 'ffmpeg-kinetic', {
+          productionId: req.params.productionId,
+          sceneId: req.params.sceneId
+        });
+        if (compileReport.rejected) {
+          return res.status(422).json({ error: 'Scene rejected at compile time', compileReport });
+        }
+        const result = await this.engines.renderScene(compileReport, {
+          productionId: req.params.productionId,
+          sceneId: req.params.sceneId
+        });
+        return res.json(result);
+      } catch (error) {
+        return res.status(400).json({ error: error.message });
+      }
+    });
+
+    this.app.get('/api/content/:productionId/scenes/:sceneId/code', async (req, res) => {
+      const revisions = await this.db.listSceneCodeRevisions({ productionId: req.params.productionId, sceneId: req.params.sceneId });
+      res.json({ revisions });
+    });
+
+    // -- Cost guardrails (sections 4.3, 10.4) --
+    this.app.get('/api/cost/overview', async (_req, res) => {
+      res.json(await this.costGuardrails.overview());
+    });
+
+    this.app.get('/api/cost/budgets', async (_req, res) => {
+      res.json({ budgets: await this.costGuardrails.listBudgets() });
+    });
+
+    this.app.put('/api/cost/budgets/:category', protect, async (req, res) => {
+      try {
+        const cap = Number(req.body?.capAmount);
+        if (!Number.isFinite(cap) || cap < 0) return res.status(400).json({ error: 'capAmount must be a non-negative number' });
+        return res.json({ budget: await this.costGuardrails.setBudget(req.params.category, cap, req.body?.period || 'monthly') });
+      } catch (error) {
+        return res.status(400).json({ error: error.message });
+      }
+    });
+
+    this.app.get('/api/content/:productionId/cost-report', async (req, res) => {
+      try {
+        res.json(await this.costGuardrails.productionCostReport(req.params.productionId));
+      } catch (error) {
+        res.status(400).json({ error: error.message });
+      }
+    });
+
+    this.app.post('/api/cost/authorize', protect, async (req, res) => {
+      try {
+        res.json(await this.costGuardrails.authorizeCall(req.body || {}));
+      } catch (error) {
+        res.status(402).json({ error: error.message });
+      }
+    });
+
+    // -- Brand kits (section 2.2) --
+    this.app.get('/api/brand-kits', async (_req, res) => {
+      res.json({ kits: await this.brandKits.listKits() });
+    });
+
+    this.app.get('/api/brand-kits/active', async (_req, res) => {
+      res.json({ kit: await this.db.getActiveBrandKit() });
+    });
+
+    this.app.post('/api/brand-kits', protect, async (req, res) => {
+      try {
+        res.status(201).json({ kit: await this.brandKits.createKit(req.body || {}) });
+      } catch (error) {
+        res.status(400).json({ error: error.message });
+      }
+    });
+
+    this.app.put('/api/brand-kits/:kitId', protect, async (req, res) => {
+      try {
+        res.json({ kit: await this.brandKits.updateKit(req.params.kitId, req.body || {}) });
+      } catch (error) {
+        res.status(400).json({ error: error.message });
+      }
+    });
+
+    this.app.get('/api/brand-kits/:kitId', async (req, res) => {
+      const kit = await this.brandKits.getKit(req.params.kitId);
+      if (!kit) return res.status(404).json({ error: 'Brand kit not found' });
+      return res.json({ kit });
+    });
+
+    this.app.post('/api/brand-kits/check-compliance', (req, res) => {
+      // Synchronous check; kit may be passed inline or by id
+      try {
+        const { asset, kitId, kit: inlineKit, context } = req.body || {};
+        const kit = inlineKit || (kitId ? null : null);
+        return res.json(this.brandKits.checkAssetCompliance(asset || {}, kit, context || {}));
+      } catch (error) {
+        return res.status(400).json({ error: error.message });
+      }
+    });
+
+    // -- Voice consent ledger (section 2.3 v2) --
+    this.app.get('/api/voice-consents', async (req, res) => {
+      res.json({ consents: await this.voiceConsents.listConsents(req.query?.status || 'all') });
+    });
+
+    this.app.get('/api/voice-consents/engines', (_req, res) => {
+      res.json({ engines: this.voiceConsents.listEngineCapabilities() });
+    });
+
+    this.app.post('/api/voice-consents', protect, async (req, res) => {
+      try {
+        res.status(201).json({ consent: await this.voiceConsents.grantConsent(req.body || {}) });
+      } catch (error) {
+        res.status(400).json({ error: error.message });
+      }
+    });
+
+    this.app.post('/api/voice-consents/:voiceId/revoke', protect, async (req, res) => {
+      try {
+        res.json({ consent: await this.voiceConsents.revokeConsent(req.params.voiceId, req.body?.reason) });
+      } catch (error) {
+        res.status(400).json({ error: error.message });
+      }
+    });
+
+    this.app.get('/api/voice-consents/:voiceId/state', async (req, res) => {
+      res.json(await this.voiceConsents.reviewConsentState(req.params.voiceId, {}));
+    });
+
+    // -- AI disclosure (section 7.1 v2) --
+    this.app.get('/api/content/:productionId/ai-disclosure', async (req, res) => {
+      const decision = await this.aiDisclosure.getDecision(req.params.productionId);
+      if (!decision) return res.status(404).json({ error: 'No disclosure decision recorded yet' });
+      return res.json(decision);
+    });
+
+    this.app.post('/api/content/:productionId/ai-disclosure/decide', protect, async (req, res) => {
+      try {
+        const bundle = await this.db.getProductionBundle(req.params.productionId);
+        if (!bundle) return res.status(404).json({ error: 'Production not found' });
+        const decision = await this.aiDisclosure.decideForProduction({
+          id: req.params.productionId,
+          visualMode: req.body?.visualMode || bundle.visual_mode,
+          containsSyntheticMedia: Boolean(bundle.assets?.containsSyntheticMedia)
+        });
+        return res.json(decision);
+      } catch (error) {
+        return res.status(400).json({ error: error.message });
+      }
+    });
+
+    this.app.post('/api/content/:productionId/ai-disclosure/override', protect, async (req, res) => {
+      try {
+        res.json({ decision: await this.aiDisclosure.overrideDecision(req.params.productionId, {
+          required: req.body?.required,
+          reason: req.body?.reason,
+          overriddenBy: req.body?.overriddenBy || 'operator'
+        }) });
+      } catch (error) {
+        res.status(400).json({ error: error.message });
+      }
+    });
+
+    // -- Distribution (section 1.3) --
+    this.app.get('/api/distribution/adapters', (_req, res) => {
+      res.json({ adapters: this.distribution.listAdapters(), targets: this.distribution.listTargets() });
+    });
+
+    this.app.get('/api/distribution/records', async (req, res) => {
+      res.json({ records: await this.distribution.listRecords({ productionId: req.query?.productionId, target: req.query?.target }) });
+    });
+
+    this.app.post('/api/distribution/drafts', protect, async (req, res) => {
+      try {
+        const { productionId, target, adapterId, permission, pack } = req.body || {};
+        res.status(201).json({ record: await this.distribution.createDraft({ productionId, target, adapterId, permission, pack }) });
+      } catch (error) {
+        res.status(400).json({ error: error.message });
+      }
+    });
+
+    this.app.post('/api/distribution/records/:recordId/approve', protect, async (req, res) => {
+      try {
+        res.json({ record: await this.distribution.approve(req.params.recordId) });
+      } catch (error) {
+        res.status(400).json({ error: error.message });
+      }
+    });
+
+    this.app.post('/api/distribution/records/:recordId/push', protect, async (req, res) => {
+      try {
+        res.json({ record: await this.distribution.push(req.params.recordId, { approved: Boolean(req.body?.approved) }) });
+      } catch (error) {
+        res.status(409).json({ error: error.message });
+      }
+    });
+
+    // -- Quality insights: loop seam, retention heatmap, format intelligence (sections 2.5, 2.8, 3.5) --
+    this.app.post('/api/quality/loop-seam', async (req, res) => {
+      try {
+        res.json(await this.qualityInsights.evaluateLoopSeam(req.body?.clipPath));
+      } catch (error) {
+        res.status(400).json({ error: error.message });
+      }
+    });
+
+    this.app.get('/api/content/:productionId/retention-heatmap', async (req, res) => {
+      const heatmap = await this.db.getRetentionHeatmap(req.params.productionId);
+      if (!heatmap) return res.status(404).json({ error: 'No heatmap recorded yet; POST to /generate to build one' });
+      return res.json(heatmap);
+    });
+
+    this.app.post('/api/content/:productionId/retention-heatmap/generate', protect, async (req, res) => {
+      try {
+        res.json(await this.qualityInsights.buildRetentionHeatmap(req.params.productionId, req.body || {}));
+      } catch (error) {
+        res.status(400).json({ error: error.message });
+      }
+    });
+
+    this.app.get('/api/insights/format-performance', async (_req, res) => {
+      try {
+        res.json(await this.qualityInsights.formatPerformance());
+      } catch (error) {
+        res.status(400).json({ error: error.message });
+      }
+    });
+
+    // -- Channel templates & batch (sections 4.4, 4.5) --
+    this.app.get('/api/templates', async (_req, res) => {
+      res.json({ templates: await this.templates.listTemplates() });
+    });
+
+    this.app.post('/api/templates/:templateId/apply', protect, async (req, res) => {
+      try {
+        res.json(await this.templates.applyTemplate(req.params.templateId));
+      } catch (error) {
+        res.status(400).json({ error: error.message });
+      }
+    });
+
+    this.app.post('/api/batch', protect, async (req, res) => {
+      try {
+        res.status(201).json({ batch: await this.templates.createBatch({
+          name: req.body?.name,
+          count: req.body?.count,
+          sampleReview: Boolean(req.body?.sampleReview)
+        }) });
+      } catch (error) {
+        res.status(400).json({ error: error.message });
+      }
+    });
+
+    this.app.get('/api/batch', async (_req, res) => {
+      res.json({ batches: await this.templates.listBatches(10) });
+    });
+
+    this.app.get('/api/batch/:batchId', async (req, res) => {
+      const batch = await this.templates.getBatch(req.params.batchId);
+      if (!batch) return res.status(404).json({ error: 'Batch not found' });
+      return res.json({ batch });
+    });
+
+    this.app.post('/api/batch/:batchId/produce', protect, async (req, res) => {
+      // Produce the next N calendar items as a single batch (section 4.4):
+      // the operator queues scheduled content for each slot, tracked here.
+      try {
+        const batch = await this.templates.getBatch(req.params.batchId);
+        if (!batch) return res.status(404).json({ error: 'Batch not found' });
+        if (batch.status !== 'pending') return res.status(409).json({ error: `Batch is ${batch.status}` });
+        const count = batch.requestedCount || 3;
+        const productionIds = [];
+        let failure = null;
+        for (let i = 0; i < count; i++) {
+          try {
+            const input = await this.queueScheduledContent({ count: 1, source: `batch:${batch.id}` });
+            const jobId = input?.jobId || input?.job?.id;
+            if (jobId) productionIds.push(jobId);
+          } catch (error) {
+            failure = error.message;
+            break;
+          }
+        }
+        await this.templates.attachProductions(batch.id, productionIds);
+        const completed = await this.templates.completeBatch(batch.id, { error: failure });
+        return res.json({ batch: completed, productionIds, failure });
+      } catch (error) {
+        return res.status(400).json({ error: error.message });
+      }
+    });
+
+    // -- Observability (section 10.6) --
+    this.app.get('/api/health/engines', async (_req, res) => {
+      res.json(await this.observability.engineHealth());
+    });
+
+    this.app.get('/api/health/report', async (_req, res) => {
+      res.json(await this.observability.healthReport());
+    });
+
+    this.app.get('/api/content/:productionId/telemetry', async (req, res) => {
+      res.json(await this.observability.productionTelemetry(req.params.productionId));
+    });
+
     this.app.put('/api/settings', protect, async (req, res) => {
       const allowed = ['approval_required', 'notification_enabled', 'channel_timezone', 'max_daily_posts', 'content_buffer_days'];
       for (const key of allowed) {
@@ -1391,6 +1791,20 @@ class YouTubeAutomationAgent {
         const value = Number(req.body.video_max_generated_seconds);
         if (!Number.isInteger(value) || value < 0 || value > 600) return res.status(400).json({ error: 'Generated seconds cap must be between 0 and 600' });
         await this.db.setSetting('video_max_generated_seconds', String(value));
+      }
+      const visualMode = req.body?.visual_mode;
+      if (visualMode !== undefined) {
+        if (!this.visualModes.isValidMode(visualMode)) return res.status(400).json({ error: `Unsupported visual mode: ${visualMode}` });
+        await this.db.setSetting('visual_mode', visualMode);
+      }
+      const costMode = req.body?.cost_mode;
+      if (costMode !== undefined) {
+        if (!['standard', '$0'].includes(costMode)) return res.status(400).json({ error: 'cost_mode must be standard or $0' });
+        await this.db.setSetting('cost_mode', costMode);
+      }
+      const generativeVideo = req.body?.generative_video_enabled;
+      if (generativeVideo !== undefined) {
+        await this.db.setSetting('generative_video_enabled', String(Boolean(generativeVideo)));
       }
       return res.json({ success: true, result: await this.db.getAllSettings() });
     });
@@ -1870,6 +2284,36 @@ class YouTubeAutomationAgent {
         ? await this.preparePackagingExperiment(thumbnail, productionData, seoData, script)
         : null;
       const quality = await this.operator.runQualityChecks(productionData, profile);
+
+      // Feature backlog v2: resolve the effective visual mode for this
+      // production and record the AI disclosure decision for Review.
+      let visualModeContext = null;
+      try {
+        visualModeContext = await this.visualModes.resolveForProduction(productionData, {});
+        await this.db.setProductionVisualMode(contentId, {
+          visualMode: visualModeContext.primary,
+          costMode: (await this.db.getSetting('cost_mode')) || 'standard'
+        });
+      } catch (error) {
+        this.logger.warn?.(`visual mode resolution skipped: ${error.message}`);
+      }
+      let disclosureDecision = null;
+      try {
+        disclosureDecision = await this.aiDisclosure.decideForProduction({
+          id: contentId,
+          visualMode: visualModeContext?.primary,
+          containsSyntheticMedia: Boolean(productionData.containsSyntheticMedia)
+        });
+      } catch (error) {
+        this.logger.warn?.(`AI disclosure decision skipped: ${error.message}`);
+      }
+      let retentionHeatmap = null;
+      try {
+        retentionHeatmap = await this.qualityInsights.buildRetentionHeatmap(contentId, {});
+      } catch (error) {
+        this.logger.warn?.(`retention heatmap skipped: ${error.message}`);
+      }
+
       const reviewStatus = quality.passed
         ? (approvalRequired ? 'needs_review' : 'approved')
         : 'needs_attention';
@@ -1906,7 +2350,10 @@ class YouTubeAutomationAgent {
         status: productionData.status,
         reviewStatus,
         qualityScore: quality.score,
-        scheduledFor: scheduleEntry ? scheduleEntry.publishTime : null
+        scheduledFor: scheduleEntry ? scheduleEntry.publishTime : null,
+        visualMode: visualModeContext ? { primary: visualModeContext.primary, chain: visualModeContext.chain, reasoning: visualModeContext.reasoning } : null,
+        aiDisclosure: disclosureDecision ? { required: disclosureDecision.disclosureRequired, note: disclosureDecision.suggestedDescriptionNote } : null,
+        retentionHeatmap: retentionHeatmap ? { hookStrength: retentionHeatmap.hookStrength, dropoffs: retentionHeatmap.predictedDropoffs.length } : null
       };
     });
   }

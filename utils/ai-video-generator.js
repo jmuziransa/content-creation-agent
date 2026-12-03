@@ -802,7 +802,10 @@ class AIVideoGenerator {
     } else {
       zoompan = `zoompan=z='1.06':x='(iw-iw/zoom)*(on/${safeFrames})':y='ih/2-(ih/zoom/2)':d=${safeFrames}:s=${width}x${height}:fps=30`;
     }
-    return `[${inputIndex}:v]scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},${zoompan},setpts=PTS-STARTPTS,setsar=1,format=yuv420p[s${inputIndex}]`;
+    // No setpts=PTS-STARTPTS after zoompan: zoompan already emits clean
+    // fps-based timestamps, and resetting them breaks xfade offset math on
+    // some FFmpeg builds (streams then receive no packets).
+    return `[${inputIndex}:v]scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},${zoompan},setsar=1,format=yuv420p[s${inputIndex}]`;
   }
 
   async renderSlidesToVideo(stills, totalDuration, videoPath, options = {}) {

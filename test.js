@@ -7,17 +7,23 @@ const chalk = require('chalk');
 const path = require('path');
 const { ProductionReadinessService } = require('./utils/production-readiness-service');
 const { normalizeTags, validateYouTubeMetadata } = require('./utils/youtube-metadata-validator');
+const { FeatureBacklogTests } = require('./utils/feature-backlog-tests');
 
 class SystemTest {
   constructor() {
     this.logger = new Logger('SystemTest');
     this.testResults = {};
+    this.backlogTests = new FeatureBacklogTests();
+    this.backlogTestsReady = false;
   }
 
   async runAllTests() {
     console.log(chalk.cyan.bold('\n🧪 YouTube Automation Agent - System Test'));
     console.log(chalk.gray('═'.repeat(60)));
-    
+
+    await this.backlogTests.setup();
+    this.backlogTestsReady = true;
+
     const tests = [
       { name: 'Database Connection', test: () => this.testDatabase() },
       { name: 'Production Persistence', test: () => this.testProductionPersistence() },
@@ -75,7 +81,8 @@ class SystemTest {
       { name: 'MCP Server Protocol & Tools', test: () => this.testMCPServer() },
       { name: 'Content Opportunity Radar (Outlier Finder)', test: () => this.testOpportunityRadar() },
       { name: 'Localization & Dubbing Studio', test: () => this.testLocalizationDubbingStudio() },
-      { name: 'Feed Simulator, Run Receipts, CLI & Demo Mode', test: () => this.testFeedSimulatorReceiptsAndDemo() }
+      { name: 'Feed Simulator, Run Receipts, CLI & Demo Mode', test: () => this.testFeedSimulatorReceiptsAndDemo() },
+      ...this.backlogTests.list().map(({ name, test }) => ({ name, test }))
     ];
 
     let passed = 0;
@@ -111,6 +118,7 @@ class SystemTest {
       console.log(chalk.cyan('Run: npm run setup (to reconfigure)'));
     }
 
+    await this.backlogTests.teardown().catch(() => {});
     return failed === 0;
   }
 

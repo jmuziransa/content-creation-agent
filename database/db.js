@@ -685,6 +685,184 @@ class Database {
        ON content_opportunities(status, overall_score DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_production_localizations_prod
        ON production_localizations(production_id, language_code)`,
+            // Brand Kits (backlog 2.2)
+      `CREATE TABLE IF NOT EXISTS brand_kits (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        palette TEXT NOT NULL DEFAULT '{}',
+        fonts TEXT NOT NULL DEFAULT '{}',
+        logo_assets TEXT NOT NULL DEFAULT '[]',
+        safe_zones TEXT NOT NULL DEFAULT '{}',
+        caption_presets TEXT NOT NULL DEFAULT '{}',
+        music_mood TEXT,
+        style_tags TEXT NOT NULL DEFAULT '[]',
+        character_bible TEXT NOT NULL DEFAULT '{}',
+        version INTEGER NOT NULL DEFAULT 1,
+        is_active INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+      )`,
+      `CREATE TABLE IF NOT EXISTS brand_kit_snapshots (
+        id TEXT PRIMARY KEY,
+        brand_kit_id TEXT NOT NULL,
+        production_id TEXT NOT NULL,
+        kit_version INTEGER NOT NULL,
+        snapshot TEXT NOT NULL,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (brand_kit_id) REFERENCES brand_kits(id),
+        FOREIGN KEY (production_id) REFERENCES productions(id)
+      )`,
+      // Voice cloning consent ledger (backlog 2.3 v2)
+      `CREATE TABLE IF NOT EXISTS voice_consents (
+        id TEXT PRIMARY KEY,
+        voice_id TEXT NOT NULL,
+        owner_name TEXT NOT NULL,
+        contract_reference TEXT,
+        reference_recording_path TEXT,
+        reference_recording_hash TEXT,
+        scope_channels TEXT NOT NULL DEFAULT '[]',
+        scope_content_types TEXT NOT NULL DEFAULT '[]',
+        watermark_required INTEGER NOT NULL DEFAULT 1,
+        watermark_method TEXT,
+        status TEXT NOT NULL DEFAULT 'active',
+        granted_at TEXT,
+        revoked_at TEXT,
+        revocation_reason TEXT,
+        notes TEXT,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE (voice_id)
+      )`,
+      // Cost telemetry journal (backlog 4.3 v2)
+      `CREATE TABLE IF NOT EXISTS cost_journal (
+        id TEXT PRIMARY KEY,
+        production_id TEXT,
+        job_id TEXT,
+        category TEXT NOT NULL,
+        provider TEXT NOT NULL,
+        model TEXT,
+        operation TEXT NOT NULL,
+        units REAL NOT NULL DEFAULT 0,
+        unit_type TEXT,
+        unit_price REAL NOT NULL DEFAULT 0,
+        currency TEXT NOT NULL DEFAULT 'USD',
+        cost REAL NOT NULL DEFAULT 0,
+        simulated INTEGER NOT NULL DEFAULT 0,
+        blocked INTEGER NOT NULL DEFAULT 0,
+        metadata TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP
+      )`,
+      `CREATE TABLE IF NOT EXISTS cost_budgets (
+        category TEXT NOT NULL,
+        period TEXT NOT NULL DEFAULT 'monthly',
+        cap_amount REAL NOT NULL DEFAULT 0,
+        currency TEXT NOT NULL DEFAULT 'USD',
+        updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (category, period)
+      )`,
+      // Distribution records (backlog 1.3)
+      `CREATE TABLE IF NOT EXISTS distribution_records (
+        id TEXT PRIMARY KEY,
+        production_id TEXT NOT NULL,
+        target TEXT NOT NULL,
+        adapter TEXT NOT NULL,
+        permission TEXT NOT NULL DEFAULT 'draft',
+        status TEXT NOT NULL DEFAULT 'draft',
+        external_id TEXT,
+        external_url TEXT,
+        payload TEXT NOT NULL DEFAULT '{}',
+        error TEXT,
+        approved_at TEXT,
+        pushed_at TEXT,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (production_id) REFERENCES productions(id)
+      )`,
+      // Scene-as-code revisions (backlog 2.6 / 10.5)
+      `CREATE TABLE IF NOT EXISTS scene_code_revisions (
+        id TEXT PRIMARY KEY,
+        production_id TEXT NOT NULL,
+        scene_id TEXT NOT NULL,
+        engine TEXT NOT NULL,
+        language TEXT NOT NULL DEFAULT 'javascript',
+        source TEXT NOT NULL,
+        compile_report TEXT NOT NULL DEFAULT '{}',
+        determinism_status TEXT,
+        frame_hash TEXT,
+        revision INTEGER NOT NULL DEFAULT 1,
+        parent_revision_id TEXT,
+        render_time_ms INTEGER,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (production_id) REFERENCES productions(id)
+      )`,
+      // Per-engine health aggregation (backlog 10.6)
+      `CREATE TABLE IF NOT EXISTS engine_stats (
+        id TEXT PRIMARY KEY,
+        engine TEXT NOT NULL,
+        scene_type TEXT,
+        success INTEGER NOT NULL DEFAULT 1,
+        render_time_ms INTEGER,
+        hardware_profile TEXT,
+        error TEXT,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_engine_stats_engine
+       ON engine_stats(engine, created_at)`,
+      // Channel templates (backlog 4.5)
+      `CREATE TABLE IF NOT EXISTS channel_templates (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        archetype TEXT NOT NULL,
+        description TEXT,
+        visual_mode TEXT NOT NULL DEFAULT 'stock_slideshow',
+        brand_kit_skeleton TEXT NOT NULL DEFAULT '{}',
+        default_recipes TEXT NOT NULL DEFAULT '[]',
+        code_engine TEXT NOT NULL DEFAULT '{}',
+        cost_mode TEXT NOT NULL DEFAULT 'standard',
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP
+      )`,
+      // Batch production runs (backlog 4.4)
+      `CREATE TABLE IF NOT EXISTS batch_runs (
+        id TEXT PRIMARY KEY,
+        name TEXT,
+        calendar_count INTEGER NOT NULL DEFAULT 0,
+        requested_count INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'pending',
+        production_ids TEXT NOT NULL DEFAULT '[]',
+        sample_review INTEGER NOT NULL DEFAULT 0,
+        created_by TEXT DEFAULT 'operator',
+        error TEXT,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+      )`,
+      // AI disclosure decisions (backlog 7.1 v2)
+      `CREATE TABLE IF NOT EXISTS ai_disclosure_decisions (
+        id TEXT PRIMARY KEY,
+        production_id TEXT NOT NULL,
+        visual_mode TEXT,
+        photorealistic INTEGER NOT NULL DEFAULT 0,
+        meaningfully_altered INTEGER NOT NULL DEFAULT 0,
+        disclosure_required INTEGER NOT NULL DEFAULT 0,
+        reasoning TEXT NOT NULL DEFAULT '[]',
+        suggested_description_note TEXT,
+        override_reason TEXT,
+        overridden_by TEXT,
+        decided_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (production_id) REFERENCES productions(id)
+      )`,
+      // Retention heatmaps (backlog 2.5)
+      `CREATE TABLE IF NOT EXISTS retention_heatmaps (
+        id TEXT PRIMARY KEY,
+        production_id TEXT NOT NULL,
+        estimated INTEGER NOT NULL DEFAULT 1,
+        hook_strength REAL,
+        pacing_score REAL,
+        predicted_dropoffs TEXT NOT NULL DEFAULT '[]',
+        suggestions TEXT NOT NULL DEFAULT '[]',
+        per_scene TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (production_id) REFERENCES productions(id)
+      )`,
             // System Settings
       `CREATE TABLE IF NOT EXISTS settings (
         key TEXT PRIMARY KEY,
@@ -719,13 +897,28 @@ class Database {
     await this.ensureColumns('shorts_clips', {
       caption_style: "TEXT NOT NULL DEFAULT 'kinetic-pop'"
     });
+    await this.ensureColumns('production_scenes', {
+      visual_mode: "TEXT",
+      code_engine: "TEXT",
+      scene_kind: "TEXT",
+      engine: "TEXT",
+      scene_tags: "TEXT NOT NULL DEFAULT '[]'"
+    });
+    await this.ensureColumns('productions', {
+      visual_mode: "TEXT",
+      brand_kit_id: "TEXT",
+      cost_mode: "TEXT"
+    });
+    await this.ensureColumns('productions', {
+      loop_quality: "TEXT"
+    });
 
     // Insert default settings
     await this.insertDefaultSettings();
   }
 
   async ensureColumns(tableName, columns) {
-    const allowedTables = new Set(['production_scenes', 'channel_strategies', 'discoverability_audits', 'shorts_clips']);
+    const allowedTables = new Set(['production_scenes', 'channel_strategies', 'discoverability_audits', 'shorts_clips', 'productions']);
     if (!allowedTables.has(tableName)) throw new Error(`Unsupported migration table: ${tableName}`);
     const existing = new Set((await this.getAllRows(`PRAGMA table_info(${tableName})`)).map(column => column.name));
     for (const [columnName, definition] of Object.entries(columns)) {
@@ -756,7 +949,17 @@ class Database {
       ['video_clip_duration', '8', 'Requested duration for each generated provider clip'],
       ['video_max_generated_seconds', '60', 'Maximum paid provider seconds per production'],
       ['video_resolution', '720p', 'Requested generated clip resolution'],
-      ['video_aspect_ratio', '16:9', 'Requested generated clip aspect ratio']
+      ['video_aspect_ratio', '16:9', 'Requested generated clip aspect ratio'],
+      ['visual_mode', 'hybrid', 'Primary visual production mode (stock_slideshow, ai_image_slideshow, hybrid, ai_video, kinetic, screen_demo, stickman_code, stickman_hybrid, satisfying_process, ambient_loop, programmatic, paper_explainer)'],
+      ['visual_mode_fallback', 'stock_slideshow', 'Fallback visual mode when the primary engine fails (always free)'],
+      ['generative_video_enabled', 'false', 'Opt-in gate for paid generative video providers'],
+      ['generative_video_max_paid_seconds', '15', 'Hard cap of paid generative video seconds per production'],
+      ['cost_mode', 'standard', 'Cost mode: standard or $0 (forces all free/local backends at runtime)'],
+      ['cost_telemetry_enabled', 'true', 'Log every paid call to the per-production cost journal'],
+      ['voice_cloning_enabled', 'false', 'Opt-in gate for the voice cloning capability path'],
+      ['ai_disclosure_auto_suggest', 'true', 'Auto-suggest YouTube altered-content disclosure based on visual mode'],
+      ['distribution_agent_permission', 'draft', 'Default agent permission for distribution targets: draft, schedule, or publish'],
+      ['auto_cross_post_after_youtube', 'false', 'Automatically push approved export packs to distribution targets after YouTube publish']
     ];
 
     for (const [key, value, description] of defaultSettings) {
@@ -3203,6 +3406,16 @@ class Database {
     }
   }
 
+  async getDatabaseSize() {
+    try {
+      const fs = require('fs').promises;
+      const stats = await fs.stat(this.dbPath);
+      return `${(stats.size / 1024 / 1024).toFixed(2)} MB`;
+    } catch (error) {
+      return 'Unknown';
+    }
+  }
+
   async getStats() {
     const [
       strategiesCount,
@@ -3228,14 +3441,638 @@ class Database {
     };
   }
 
-  async getDatabaseSize() {
-    try {
-      const fs = require('fs').promises;
-      const stats = await fs.stat(this.dbPath);
-      return `${(stats.size / 1024 / 1024).toFixed(2)} MB`;
-    } catch (error) {
-      return 'Unknown';
+  // ===== Visual Mode & Production Extensions (feature backlog v2) =====
+
+  async getProductionVisualMode(productionId) {
+    const row = await this.getRow('SELECT visual_mode, brand_kit_id, cost_mode, loop_quality FROM productions WHERE id = ?', [productionId]);
+    return row || null;
+  }
+
+  async setProductionVisualMode(productionId, { visualMode, brandKitId, costMode, loopQuality }) {
+    await this.executeQuery(
+      'UPDATE productions SET visual_mode = ?, brand_kit_id = ?, cost_mode = ?, loop_quality = ? WHERE id = ?',
+      [visualMode ?? null, brandKitId ?? null, costMode ?? null, loopQuality ?? null, productionId]
+    );
+  }
+
+  async updateSceneVisualFields(sceneId, fields) {
+    const allowed = ['visual_mode', 'code_engine', 'scene_kind', 'engine', 'scene_tags'];
+    const updates = [];
+    const params = [];
+    for (const [key, value] of Object.entries(fields || {})) {
+      if (!allowed.includes(key)) continue;
+      updates.push(`${key} = ?`);
+      params.push(typeof value === 'object' && value !== null ? JSON.stringify(value) : value);
     }
+    if (!updates.length) return;
+    params.push(sceneId);
+    await this.executeQuery(`UPDATE production_scenes SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, params);
+  }
+
+  // ===== Brand Kits =====
+
+  async listBrandKits({ includeInactive = false } = {}) {
+    const rows = await this.getAllRows(
+      includeInactive
+        ? 'SELECT * FROM brand_kits ORDER BY updated_at DESC'
+        : 'SELECT * FROM brand_kits WHERE is_active = 1 ORDER BY updated_at DESC'
+    );
+    return rows.map(row => this._mapBrandKitRow(row));
+  }
+
+  async getBrandKit(brandKitId) {
+    const row = await this.getRow('SELECT * FROM brand_kits WHERE id = ?', [brandKitId]);
+    return row ? this._mapBrandKitRow(row) : null;
+  }
+
+  async getActiveBrandKit() {
+    const row = await this.getRow('SELECT * FROM brand_kits WHERE is_active = 1 ORDER BY updated_at DESC LIMIT 1');
+    return row ? this._mapBrandKitRow(row) : null;
+  }
+
+  _mapBrandKitRow(row) {
+    return {
+      id: row.id,
+      name: row.name,
+      palette: JSON.parse(row.palette || '{}'),
+      fonts: JSON.parse(row.fonts || '{}'),
+      logoAssets: JSON.parse(row.logo_assets || '[]'),
+      safeZones: JSON.parse(row.safe_zones || '{}'),
+      captionPresets: JSON.parse(row.caption_presets || '{}'),
+      musicMood: row.music_mood,
+      styleTags: JSON.parse(row.style_tags || '[]'),
+      characterBible: JSON.parse(row.character_bible || '{}'),
+      version: row.version,
+      isActive: Boolean(row.is_active),
+      createdAt: row.created_at,
+      updatedAt: row.updated_at
+    };
+  }
+
+  async saveBrandKit(kit) {
+    const id = kit.id || this.generateId('brandkit');
+    const current = kit.id ? await this.getBrandKit(kit.id) : null;
+    const existing = await this.getRow('SELECT version FROM brand_kits WHERE id = ?', [id]);
+    const version = existing ? (existing.version || 1) + 1 : 1;
+    await this.executeQuery(
+      `INSERT OR REPLACE INTO brand_kits (
+        id, name, palette, fonts, logo_assets, safe_zones, caption_presets,
+        music_mood, style_tags, character_bible, version, is_active, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), datetime('now'))`,
+      [
+        id,
+        kit.name || 'Untitled Kit',
+        JSON.stringify(kit.palette ?? current?.palette ?? {}),
+        JSON.stringify(kit.fonts ?? current?.fonts ?? {}),
+        JSON.stringify(kit.logoAssets ?? current?.logoAssets ?? []),
+        JSON.stringify(kit.safeZones ?? current?.safeZones ?? {}),
+        JSON.stringify(kit.captionPresets ?? current?.captionPresets ?? {}),
+        kit.musicMood ?? current?.musicMood ?? null,
+        JSON.stringify(kit.styleTags ?? current?.styleTags ?? []),
+        JSON.stringify(kit.characterBible ?? current?.characterBible ?? {}),
+        version,
+        kit.isActive === false ? 0 : 1,
+        existing?.created_at ?? current?.createdAt ?? null
+      ]
+    );
+    return this.getBrandKit(id);
+  }
+
+  async snapshotBrandKitForProduction(brandKitId, productionId) {
+    const kit = await this.getBrandKit(brandKitId);
+    if (!kit) throw new Error(`Brand kit not found: ${brandKitId}`);
+    const id = this.generateId('brandsnap');
+    await this.executeQuery(
+      `INSERT INTO brand_kit_snapshots (id, brand_kit_id, production_id, kit_version, snapshot)
+       VALUES (?, ?, ?, ?, ?)`,
+      [id, brandKitId, productionId, kit.version, JSON.stringify(kit)]
+    );
+    return { id, brandKitId, productionId, kitVersion: kit.version, kit };
+  }
+
+  async getBrandKitSnapshot(productionId) {
+    const row = await this.getRow(
+      'SELECT * FROM brand_kit_snapshots WHERE production_id = ? ORDER BY created_at DESC LIMIT 1',
+      [productionId]
+    );
+    if (!row) return null;
+    return { id: row.id, brandKitId: row.brand_kit_id, productionId: row.production_id, kitVersion: row.kit_version, kit: JSON.parse(row.snapshot || '{}') };
+  }
+
+  // ===== Voice Consent Ledger =====
+
+  async listVoiceConsents({ status = 'all' } = {}) {
+    const rows = status === 'all'
+      ? await this.getAllRows('SELECT * FROM voice_consents ORDER BY created_at DESC')
+      : await this.getAllRows('SELECT * FROM voice_consents WHERE status = ? ORDER BY created_at DESC', [status]);
+    return rows.map(row => this._mapVoiceConsentRow(row));
+  }
+
+  async getVoiceConsent(voiceId) {
+    const row = await this.getRow('SELECT * FROM voice_consents WHERE voice_id = ?', [voiceId]);
+    return row ? this._mapVoiceConsentRow(row) : null;
+  }
+
+  _mapVoiceConsentRow(row) {
+    return {
+      id: row.id,
+      voiceId: row.voice_id,
+      ownerName: row.owner_name,
+      contractReference: row.contract_reference,
+      referenceRecordingPath: row.reference_recording_path,
+      referenceRecordingHash: row.reference_recording_hash,
+      scopeChannels: JSON.parse(row.scope_channels || '[]'),
+      scopeContentTypes: JSON.parse(row.scope_content_types || '[]'),
+      watermarkRequired: Boolean(row.watermark_required),
+      watermarkMethod: row.watermark_method,
+      status: row.status,
+      grantedAt: row.granted_at,
+      revokedAt: row.revoked_at,
+      revocationReason: row.revocation_reason,
+      notes: row.notes,
+      createdAt: row.created_at
+    };
+  }
+
+  async saveVoiceConsent(consent) {
+    const existing = await this.getVoiceConsent(consent.voiceId);
+    const id = existing?.id || this.generateId('consent');
+    await this.executeQuery(
+      `INSERT OR REPLACE INTO voice_consents (
+        id, voice_id, owner_name, contract_reference, reference_recording_path,
+        reference_recording_hash, scope_channels, scope_content_types,
+        watermark_required, watermark_method, status, granted_at, revoked_at,
+        revocation_reason, notes, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), datetime('now'))`,
+      [
+        id,
+        consent.voiceId,
+        consent.ownerName || 'Unknown owner',
+        consent.contractReference ?? existing?.contractReference ?? null,
+        consent.referenceRecordingPath ?? existing?.referenceRecordingPath ?? null,
+        consent.referenceRecordingHash ?? existing?.referenceRecordingHash ?? null,
+        JSON.stringify(consent.scopeChannels ?? existing?.scopeChannels ?? []),
+        JSON.stringify(consent.scopeContentTypes ?? existing?.scopeContentTypes ?? []),
+        consent.watermarkRequired === false ? 0 : 1,
+        consent.watermarkMethod ?? existing?.watermarkMethod ?? null,
+        consent.status ?? existing?.status ?? 'active',
+        consent.grantedAt ?? existing?.grantedAt ?? new Date().toISOString(),
+        consent.revokedAt ?? existing?.revokedAt ?? null,
+        consent.revocationReason ?? existing?.revocationReason ?? null,
+        consent.notes ?? existing?.notes ?? null,
+        existing?.createdAt ?? null
+      ]
+    );
+    return this.getVoiceConsent(consent.voiceId);
+  }
+
+  async revokeVoiceConsent(voiceId, reason) {
+    const consent = await this.getVoiceConsent(voiceId);
+    if (!consent) throw new Error(`Voice consent not found: ${voiceId}`);
+    await this.executeQuery(
+      `UPDATE voice_consents SET status = 'revoked', revoked_at = ?, revocation_reason = ?, updated_at = datetime('now') WHERE voice_id = ?`,
+      [new Date().toISOString(), reason || 'Revoked by owner', voiceId]
+    );
+    return this.getVoiceConsent(voiceId);
+  }
+
+  // ===== Cost Telemetry =====
+
+  async logCostEntry(entry) {
+    const id = entry.id || this.generateId('cost');
+    await this.executeQuery(
+      `INSERT INTO cost_journal (
+        id, production_id, job_id, category, provider, model, operation,
+        units, unit_type, unit_price, currency, cost, simulated, blocked, metadata, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        id,
+        entry.productionId ?? null,
+        entry.jobId ?? null,
+        entry.category,
+        entry.provider,
+        entry.model ?? null,
+        entry.operation,
+        entry.units ?? 0,
+        entry.unitType ?? null,
+        entry.unitPrice ?? 0,
+        entry.currency ?? 'USD',
+        entry.cost ?? 0,
+        entry.simulated ? 1 : 0,
+        entry.blocked ? 1 : 0,
+        JSON.stringify(entry.metadata ?? {}),
+        entry.createdAt ?? new Date().toISOString()
+      ]
+    );
+    return { id, ...entry };
+  }
+
+  async listCostEntries({ productionId, category, limit = 200 } = {}) {
+    const clauses = [];
+    const params = [];
+    if (productionId) { clauses.push('production_id = ?'); params.push(productionId); }
+    if (category) { clauses.push('category = ?'); params.push(category); }
+    const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+    const rows = await this.getAllRows(
+      `SELECT * FROM cost_journal ${where} ORDER BY created_at DESC LIMIT ?`,
+      [...params, limit]
+    );
+    return rows.map(row => ({
+      id: row.id,
+      productionId: row.production_id,
+      jobId: row.job_id,
+      category: row.category,
+      provider: row.provider,
+      model: row.model,
+      operation: row.operation,
+      units: row.units,
+      unitType: row.unit_type,
+      unitPrice: row.unit_price,
+      currency: row.currency,
+      cost: row.cost,
+      simulated: Boolean(row.simulated),
+      blocked: Boolean(row.blocked),
+      metadata: JSON.parse(row.metadata || '{}'),
+      createdAt: row.created_at
+    }));
+  }
+
+  async sumCostByCategory({ productionId, since } = {}) {
+    const clauses = ['blocked = 0'];
+    const params = [];
+    if (productionId) { clauses.push('production_id = ?'); params.push(productionId); }
+    if (since) { clauses.push('created_at >= ?'); params.push(since); }
+    const rows = await this.getAllRows(
+      `SELECT category, SUM(cost) as total, COUNT(*) as calls FROM cost_journal WHERE ${clauses.join(' AND ')} GROUP BY category`,
+      params
+    );
+    return rows.map(row => ({ category: row.category, total: row.total || 0, calls: row.calls }));
+  }
+
+  async getCostBudget(category, period = 'monthly') {
+    const row = await this.getRow('SELECT * FROM cost_budgets WHERE category = ? AND period = ?', [category, period]);
+    if (!row) return null;
+    return { category: row.category, period: row.period, capAmount: row.cap_amount, currency: row.currency, updatedAt: row.updated_at };
+  }
+
+  async setCostBudget(category, capAmount, period = 'monthly') {
+    await this.executeQuery(
+      `INSERT OR REPLACE INTO cost_budgets (category, period, cap_amount, currency, updated_at)
+       VALUES (?, ?, ?, 'USD', datetime('now'))`,
+      [category, period, capAmount]
+    );
+    return this.getCostBudget(category, period);
+  }
+
+  async listCostBudgets() {
+    const rows = await this.getAllRows('SELECT * FROM cost_budgets ORDER BY category');
+    return rows.map(row => ({ category: row.category, period: row.period, capAmount: row.cap_amount, currency: row.currency, updatedAt: row.updated_at }));
+  }
+
+  // ===== Distribution Records =====
+
+  async saveDistributionRecord(record) {
+    const id = record.id || this.generateId('dist');
+    await this.executeQuery(
+      `INSERT INTO distribution_records (
+        id, production_id, target, adapter, permission, status, external_id,
+        external_url, payload, error, approved_at, pushed_at, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
+      ON CONFLICT(id) DO UPDATE SET
+        status = excluded.status,
+        external_id = excluded.external_id,
+        external_url = excluded.external_url,
+        payload = excluded.payload,
+        error = excluded.error,
+        approved_at = excluded.approved_at,
+        pushed_at = excluded.pushed_at,
+        updated_at = datetime('now')`,
+      [
+        id,
+        record.productionId,
+        record.target,
+        record.adapter,
+        record.permission || 'draft',
+        record.status || 'draft',
+        record.externalId ?? null,
+        record.externalUrl ?? null,
+        JSON.stringify(record.payload ?? {}),
+        record.error ?? null,
+        record.approvedAt ?? null,
+        record.pushedAt ?? null
+      ]
+    );
+    const row = await this.getRow('SELECT * FROM distribution_records WHERE id = ?', [id]);
+    return this._mapDistributionRow(row);
+  }
+
+  async listDistributionRecords({ productionId, target, limit = 100 } = {}) {
+    const clauses = [];
+    const params = [];
+    if (productionId) { clauses.push('production_id = ?'); params.push(productionId); }
+    if (target) { clauses.push('target = ?'); params.push(target); }
+    const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+    const rows = await this.getAllRows(`SELECT * FROM distribution_records ${where} ORDER BY created_at DESC LIMIT ?`, [...params, limit]);
+    return rows.map(row => this._mapDistributionRow(row));
+  }
+
+  _mapDistributionRow(row) {
+    return {
+      id: row.id,
+      productionId: row.production_id,
+      target: row.target,
+      adapter: row.adapter,
+      permission: row.permission,
+      status: row.status,
+      externalId: row.external_id,
+      externalUrl: row.external_url,
+      payload: JSON.parse(row.payload || '{}'),
+      error: row.error,
+      approvedAt: row.approved_at,
+      pushedAt: row.pushed_at,
+      createdAt: row.created_at
+    };
+  }
+
+  // ===== Scene-as-code revisions =====
+
+  async saveSceneCodeRevision(revision) {
+    const id = revision.id || this.generateId('scenecode');
+    await this.executeQuery(
+      `INSERT INTO scene_code_revisions (
+        id, production_id, scene_id, engine, language, source, compile_report,
+        determinism_status, frame_hash, revision, parent_revision_id, render_time_ms, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        id,
+        revision.productionId,
+        revision.sceneId,
+        revision.engine,
+        revision.language || 'javascript',
+        revision.source,
+        JSON.stringify(revision.compileReport ?? {}),
+        revision.determinismStatus ?? null,
+        revision.frameHash ?? null,
+        revision.revision ?? 1,
+        revision.parentRevisionId ?? null,
+        revision.renderTimeMs ?? null,
+        revision.createdAt ?? new Date().toISOString()
+      ]
+    );
+    return { id, ...revision };
+  }
+
+  async listSceneCodeRevisions({ productionId, sceneId, limit = 50 } = {}) {
+    const clauses = [];
+    const params = [];
+    if (productionId) { clauses.push('production_id = ?'); params.push(productionId); }
+    if (sceneId) { clauses.push('scene_id = ?'); params.push(sceneId); }
+    const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+    const rows = await this.getAllRows(`SELECT * FROM scene_code_revisions ${where} ORDER BY created_at DESC LIMIT ?`, [...params, limit]);
+    return rows.map(row => ({
+      id: row.id,
+      productionId: row.production_id,
+      sceneId: row.scene_id,
+      engine: row.engine,
+      language: row.language,
+      source: row.source,
+      compileReport: JSON.parse(row.compile_report || '{}'),
+      determinismStatus: row.determinism_status,
+      frameHash: row.frame_hash,
+      revision: row.revision,
+      parentRevisionId: row.parent_revision_id,
+      renderTimeMs: row.render_time_ms,
+      createdAt: row.created_at
+    }));
+  }
+
+  // ===== Engine stats =====
+
+  async recordEngineStat(stat) {
+    const id = stat.id || this.generateId('engstat');
+    await this.executeQuery(
+      `INSERT INTO engine_stats (id, engine, scene_type, success, render_time_ms, hardware_profile, error, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        id,
+        stat.engine,
+        stat.sceneType ?? null,
+        stat.success === false ? 0 : 1,
+        stat.renderTimeMs ?? null,
+        stat.hardwareProfile ?? null,
+        stat.error ?? null,
+        stat.createdAt ?? new Date().toISOString()
+      ]
+    );
+    return { id, ...stat };
+  }
+
+  async getEngineStatsSummary() {
+    const rows = await this.getAllRows(
+      `SELECT engine,
+              COUNT(*) as renders,
+              SUM(success) as successes,
+              AVG(render_time_ms) as avg_render_ms,
+              MAX(render_time_ms) as max_render_ms
+       FROM engine_stats GROUP BY engine ORDER BY engine`
+    );
+    return rows.map(row => ({
+      engine: row.engine,
+      renders: row.renders,
+      successes: row.successes || 0,
+      failureRate: row.renders ? (row.renders - (row.successes || 0)) / row.renders : 0,
+      avgRenderMs: row.avg_render_ms ? Math.round(row.avg_render_ms) : null,
+      maxRenderMs: row.max_render_ms
+    }));
+  }
+
+  // ===== Channel templates =====
+
+  async listChannelTemplates() {
+    const rows = await this.getAllRows('SELECT * FROM channel_templates ORDER BY name');
+    return rows.map(row => this._mapChannelTemplateRow(row));
+  }
+
+  async getChannelTemplate(templateId) {
+    const row = await this.getRow('SELECT * FROM channel_templates WHERE id = ?', [templateId]);
+    return row ? this._mapChannelTemplateRow(row) : null;
+  }
+
+  _mapChannelTemplateRow(row) {
+    return {
+      id: row.id,
+      name: row.name,
+      archetype: row.archetype,
+      description: row.description,
+      visualMode: row.visual_mode,
+      brandKitSkeleton: JSON.parse(row.brand_kit_skeleton || '{}'),
+      defaultRecipes: JSON.parse(row.default_recipes || '[]'),
+      codeEngine: JSON.parse(row.code_engine || '{}'),
+      costMode: row.cost_mode
+    };
+  }
+
+  async saveChannelTemplate(template) {
+    const id = template.id || this.generateId('template');
+    await this.executeQuery(
+      `INSERT OR REPLACE INTO channel_templates (
+        id, name, archetype, description, visual_mode, brand_kit_skeleton,
+        default_recipes, code_engine, cost_mode, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT created_at FROM channel_templates WHERE id = ?), datetime('now')))`,
+      [
+        id,
+        template.name,
+        template.archetype || 'stock_slideshow',
+        template.description ?? null,
+        template.visualMode || 'stock_slideshow',
+        JSON.stringify(template.brandKitSkeleton ?? {}),
+        JSON.stringify(template.defaultRecipes ?? []),
+        JSON.stringify(template.codeEngine ?? {}),
+        template.costMode || 'standard',
+        id
+      ]
+    );
+    return this.getChannelTemplate(id);
+  }
+
+  // ===== Batch runs =====
+
+  async createBatchRun({ name, requestedCount, sampleReview }) {
+    const id = this.generateId('batch');
+    await this.executeQuery(
+      `INSERT INTO batch_runs (id, name, requested_count, sample_review, status)
+       VALUES (?, ?, ?, ?, 'pending')`,
+      [id, name ?? `Batch ${new Date().toISOString().slice(0, 10)}`, requestedCount, sampleReview ? 1 : 0]
+    );
+    return this.getBatchRun(id);
+  }
+
+  async getBatchRun(batchId) {
+    const row = await this.getRow('SELECT * FROM batch_runs WHERE id = ?', [batchId]);
+    return row ? this._mapBatchRunRow(row) : null;
+  }
+
+  async updateBatchRun(batchId, updates) {
+    const allowed = ['name', 'calendar_count', 'requested_count', 'status', 'production_ids', 'sample_review', 'error'];
+    const sets = [];
+    const params = [];
+    for (const [key, value] of Object.entries(updates || {})) {
+      if (!allowed.includes(key)) continue;
+      sets.push(`${key} = ?`);
+      params.push(key === 'production_ids' || key === 'sample_review' ? (typeof value === 'object' ? JSON.stringify(value) : value) : value);
+    }
+    if (!sets.length) return this.getBatchRun(batchId);
+    sets.push('updated_at = datetime(\'now\')');
+    params.push(batchId);
+    await this.executeQuery(`UPDATE batch_runs SET ${sets.join(', ')} WHERE id = ?`, params);
+    return this.getBatchRun(batchId);
+  }
+
+  async listBatchRuns({ limit = 20 } = {}) {
+    const rows = await this.getAllRows('SELECT * FROM batch_runs ORDER BY created_at DESC LIMIT ?', [limit]);
+    return rows.map(row => this._mapBatchRunRow(row));
+  }
+
+  _mapBatchRunRow(row) {
+    return {
+      id: row.id,
+      name: row.name,
+      calendarCount: row.calendar_count,
+      requestedCount: row.requested_count,
+      status: row.status,
+      productionIds: JSON.parse(row.production_ids || '[]'),
+      sampleReview: Boolean(row.sample_review),
+      createdBy: row.created_by,
+      error: row.error,
+      createdAt: row.created_at
+    };
+  }
+
+  // ===== AI Disclosure decisions =====
+
+  async saveAIDisclosureDecision(decision) {
+    const existing = await this.getRow('SELECT id FROM ai_disclosure_decisions WHERE production_id = ?', [decision.productionId]);
+    const id = existing?.id || this.generateId('disclosure');
+    await this.executeQuery(
+      `INSERT OR REPLACE INTO ai_disclosure_decisions (
+        id, production_id, visual_mode, photorealistic, meaningfully_altered,
+        disclosure_required, reasoning, suggested_description_note,
+        override_reason, overridden_by, decided_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        id,
+        decision.productionId,
+        decision.visualMode ?? null,
+        decision.photorealistic ? 1 : 0,
+        decision.meaningfullyAltered ? 1 : 0,
+        decision.disclosureRequired ? 1 : 0,
+        JSON.stringify(decision.reasoning ?? []),
+        decision.suggestedDescriptionNote ?? null,
+        decision.overrideReason ?? null,
+        decision.overriddenBy ?? null,
+        new Date().toISOString()
+      ]
+    );
+    return this.getAIDisclosureDecision(decision.productionId);
+  }
+
+  async getAIDisclosureDecision(productionId) {
+    const row = await this.getRow('SELECT * FROM ai_disclosure_decisions WHERE production_id = ? ORDER BY decided_at DESC LIMIT 1', [productionId]);
+    if (!row) return null;
+    return {
+      id: row.id,
+      productionId: row.production_id,
+      visualMode: row.visual_mode,
+      photorealistic: Boolean(row.photorealistic),
+      meaningfullyAltered: Boolean(row.meaningfully_altered),
+      disclosureRequired: Boolean(row.disclosure_required),
+      reasoning: JSON.parse(row.reasoning || '[]'),
+      suggestedDescriptionNote: row.suggested_description_note,
+      overrideReason: row.override_reason,
+      overriddenBy: row.overridden_by,
+      decidedAt: row.decided_at
+    };
+  }
+
+  // ===== Retention heatmaps =====
+
+  async saveRetentionHeatmap(heatmap) {
+    const existing = await this.getRow('SELECT id FROM retention_heatmaps WHERE production_id = ? ORDER BY created_at DESC LIMIT 1', [heatmap.productionId]);
+    const id = existing?.id || this.generateId('heatmap');
+    await this.executeQuery(
+      `INSERT OR REPLACE INTO retention_heatmaps (
+        id, production_id, estimated, hook_strength, pacing_score,
+        predicted_dropoffs, suggestions, per_scene, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        id,
+        heatmap.productionId,
+        heatmap.estimated ? 1 : 0,
+        heatmap.hookStrength ?? null,
+        heatmap.pacingScore ?? null,
+        JSON.stringify(heatmap.predictedDropoffs ?? []),
+        JSON.stringify(heatmap.suggestions ?? []),
+        JSON.stringify(heatmap.perScene ?? []),
+        heatmap.createdAt ?? new Date().toISOString()
+      ]
+    );
+    return this.getRetentionHeatmap(heatmap.productionId);
+  }
+
+  async getRetentionHeatmap(productionId) {
+    const row = await this.getRow('SELECT * FROM retention_heatmaps WHERE production_id = ? ORDER BY created_at DESC LIMIT 1', [productionId]);
+    if (!row) return null;
+    return {
+      id: row.id,
+      productionId: row.production_id,
+      estimated: Boolean(row.estimated),
+      hookStrength: row.hook_strength,
+      pacingScore: row.pacing_score,
+      predictedDropoffs: JSON.parse(row.predicted_dropoffs || '[]'),
+      suggestions: JSON.parse(row.suggestions || '[]'),
+      perScene: JSON.parse(row.per_scene || '[]'),
+      createdAt: row.created_at
+    };
   }
 }
 

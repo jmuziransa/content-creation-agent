@@ -188,3 +188,43 @@ Recommendations require at least two real measurements, and format or style comp
 The dashboard calculates setup, first-real-MP4, approval, publication, and repeat-generation milestones locally from SQLite and files on disk. A video counts only when a non-simulated `.mp4` with an MP4 container signature still exists.
 
 Anonymous milestone reporting is disabled by default and has no built-in collector. It activates only when you explicitly set both `ANONYMOUS_TELEMETRY_ENABLED` and `ANONYMOUS_TELEMETRY_ENDPOINT`. The allowlisted payload contains the milestone name and time, YouTube Automation Agent version, OS family, Node major version, and a random installation ID. It never includes credentials, channel data, prompts, topics, titles, filenames, or video contents.
+
+## Visual mode spectrum (backlog v2)
+
+Every recipe and the channel settings now carry a **Visual mode** covering the full faceless-format spectrum: `stock_slideshow`, `ai_image_slideshow`, `hybrid`, `ai_video` (opt-in only, spend-capped), `kinetic`, `screen_demo`, `stickman_code`, `stickman_hybrid`, `satisfying_process`, `ambient_loop`, `programmatic`, and `paper_explainer`. Generative video is never the default; `$0` mode downgrades paid modes at resolution time and the fallback chain always terminates at the free stock path. The Review stage shows which backend was used, estimated cost class, loopability, and narrative weight via `GET /api/visual-modes/:id/review`.
+
+## Scene-as-code engine registry
+
+`GET /api/engines` lists the programmatic engines (Remotion, HyperFrames, Motion Canvas, Revideo, Manim, Blender, MoviePy, and the built-in `ffmpeg-kinetic`). Selection is hardware-aware: `POST /api/engines/select` reports mismatches (e.g. ManimGX without GPU) instead of silently degrading. Scene specs compile with a **determinism gate** — `Date.now`, `new Date`, `requestAnimationFrame`, `performance.now`, unseeded `Math.random`, and `process.env` are statically rejected with fix suggestions before any render. The built-in engine renders stickman, kinetic-text, and process-overlay scenes to real MP4s with an ASS caption burn and a deterministic frame cache keyed by spec hash; re-renders of unchanged specs hit the cache at zero cost.
+
+## Cost guardrails and $0 mode
+
+Every paid call category (text, image, tts, generative_video, translation) has a journal (`cost_journal`), and budgets are enforced with a **hard intercept before the call**: when a call would exceed the remaining budget, it is refused with a clear error and a blocked-entry is logged. `$0` mode is enforced at runtime — any attempt to call a paid provider while it is on throws instead of falling back. Per-production cost reports (`GET /api/content/:id/cost-report`) and the dashboard cost panel surface spend vs caps. Pricing is configuration-driven via `COST_PRICE_TABLE`.
+
+## Brand kits
+
+Brand kits (palette, fonts, safe zones, caption presets, style tags, and a character bible for stickman channels) are versioned; every update bumps the version and productions snapshot the kit they were approved under. `checkAssetCompliance` scores generated assets (off-palette colors, wrong fonts, safe-zone violations, thumbnail text density, character deviations) before Review, and `buildPromptTokens` injects brand tokens into generation prompts.
+
+## Voice consent ledger
+
+Voice cloning is a separate, consent-governed path. Engines declare `supports_cloning` (ElevenLabs/OpenAI/Azure: yes; Kokoro/Piper/Edge: no). Every cloned voice requires a ledger record with contract reference, hashed reference recording, scope channels/content types, and watermark flags; synthesis of a cloned voice calls `authorizeVoice` first — revoked or out-of-scope consent blocks approval in Review. Consent is revocable at any time.
+
+## AI disclosure automation
+
+Disclosure follows YouTube's 2026 altered-content policy: it is required only for **photorealistic AND meaningfully altered/generated** content. `ai_video` and photorealistic AI-image modes auto-suggest the label; stickman/kinetic/programmatic modes default to no pre-upload label (with a transparent description note instead). Reasoning is stored and shown in Review; operator overrides require a logged reason.
+
+## Distribution adapters
+
+Postiz (self-hostable, 30+ networks), Typefully (X/LinkedIn text packs), Buffer (free-tier fallback), and a native adapter are registered behind one `DistributionTarget` interface. Agents hold **draft** permission by default — `draft | schedule | publish` — and publish permission requires explicit human approval. Pushes are validated against target capabilities first (aspect ratio, duration, caption limits), so 16:9 long-form never lands on a vertical-only platform without conversion.
+
+## Loop seam quality, retention heatmaps, format intelligence
+
+Seam scoring compares first/last frames via PSNR (identical frames pass; visible seams fail and recommend the cross-fade tail-to-head path — "identical first and last frame" is not a reliable loop strategy). Pre-publish retention heatmaps estimate drop-offs from hook strength and pacing, persist per scene, and surface suggestions in Review. Format intelligence aggregates retention by visual mode over time ("stickman explainers retain X% better than AI-image slideshows").
+
+## Channel templates and batch production
+
+Six one-click channel templates (classic stock history, stickman explainer, satisfying process Shorts, ambient/lo-fi, kinetic quiz, paper-to-explainer) apply visual mode, cost mode, brand kit skeleton, and default recipes in one call. Batch runs produce the next N calendar items as a single tracked batch with optional sample review.
+
+## Observability
+
+`GET /api/health/report` aggregates DB health, per-engine failure rates (with demotion recommendations above 50% failure), and the hardware capability probe (CPU cores, GPU/VRAM, FFmpeg version, free disk). Per-production telemetry joins the cost journal with scene-code render times.

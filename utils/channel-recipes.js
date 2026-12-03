@@ -8,6 +8,7 @@ const CHANNEL_RECIPES = [
     length: 'medium',
     captionStyle: 'clean-bottom',
     motionEffect: 'kenburns',
+    visualMode: 'hybrid',
     suggestedTopics: [
       'Why the Concorde Was Retired Even Though Passengers Loved It',
       'The Forgotten Subway Tunnel Built Beneath New York in Secret',
@@ -42,6 +43,7 @@ const CHANNEL_RECIPES = [
     length: 'short',
     captionStyle: 'kinetic-pop',
     motionEffect: 'kenburns',
+    visualMode: 'hybrid',
     suggestedTopics: [
       'Local AI Models That Actually Run on a Laptop Without Cloud APIs',
       'What Changed in Open-Source Coding Agents This Week',
@@ -76,6 +78,7 @@ const CHANNEL_RECIPES = [
     length: 'short',
     captionStyle: 'kinetic-pop',
     motionEffect: 'kenburns',
+    visualMode: 'ai_image_slideshow',
     suggestedTopics: [
       'The 3-Second Mistake That Cost a Startup Its Biggest Enterprise Deal',
       'Why Almost Everyone Misreads the First 10 Seconds of a Pitch',
@@ -110,6 +113,7 @@ const CHANNEL_RECIPES = [
     length: 'short',
     captionStyle: 'karaoke-bold',
     motionEffect: 'kenburns',
+    visualMode: 'screen_demo',
     suggestedTopics: [
       'How This Open-Source Agent Automates an Entire Content Pipeline Locally',
       'Inside the Architecture of a Self-Hosted Local-First Tool',
@@ -144,6 +148,7 @@ const CHANNEL_RECIPES = [
     length: 'short',
     captionStyle: 'kinetic-pop',
     motionEffect: 'kenburns',
+    visualMode: 'kinetic',
     suggestedTopics: [
       '3 Everyday Physics Puzzles 90% of People Get Wrong',
       'Can You Spot the Real Historical Fact Among These 3 Myths?',
@@ -167,6 +172,146 @@ const CHANNEL_RECIPES = [
       brandVoice: 'Playful, energetic host who sets up a 3-second pause before revealing the answer',
       visualStyle: 'Vibrant high-contrast editorial illustrations, bold studio lighting, crisp focal subjects',
       callToAction: 'How many did you get right? Comment your score before checking the pinned answer.'
+    }
+  },
+  {
+    id: 'stickman-explainer',
+    name: 'Stickman Psychology & History Explainer',
+    tagline: 'Procedural stickman characters explaining psychology, history, and science — 100% code-rendered, $0 cost.',
+    badge: '$0 / code-first',
+    style: 'explainer',
+    length: 'medium',
+    captionStyle: 'kinetic-pop',
+    motionEffect: 'ffmpeg-kinetic',
+    visualMode: 'stickman_code',
+    suggestedTopics: [
+      'Why Your Brain Rewrites Memories Every Time You Recall Them',
+      'The Trick Ancient Diplomats Used to Win Negotiations',
+      'How Sleep Deprivation Quietly Sabotages Every Decision You Make'
+    ],
+    strategy: {
+      objective: 'Explain psychology, history, and science with a consistent stickman cast rendered entirely by code.',
+      audience: 'Curious Shorts and long-form viewers who love clean animated explainers.',
+      valueProposition: 'One consistent character, zero generative video spend, deterministic scenes that can be repaired by editing code.',
+      contentPillars: ['Cognitive biases', 'Historical decisions', 'Everyday psychology', 'How-it-works science'],
+      cadencePerWeek: 3,
+      videosPerRun: 1,
+      defaultFormat: 'explainer',
+      defaultLength: 'medium',
+      primaryKpi: 'watch_hours',
+      targetWindowDays: 28,
+      successMetric: 'Hold 50%+ average view duration with character-driven storytelling.',
+      constraints: 'Character bible consistency required across scenes; stickman renders must be deterministic.'
+    },
+    profileDefaults: {
+      brandVoice: 'Friendly narrator explaining one surprising idea with a light running joke',
+      visualStyle: 'Stickman classic: bean-head narrator, bold outlines, flat accent colors',
+      callToAction: 'Subscribe and comment the next question the stickman should answer.'
+    }
+  },
+  {
+    id: 'satisfying-process',
+    name: 'Satisfying Process & Restoration Shorts',
+    tagline: 'Non-narrative process footage with loop detection and peak-moment Shorts cutting.',
+    badge: 'Watch-time machine',
+    style: 'list',
+    length: 'short',
+    captionStyle: 'clean-bottom',
+    motionEffect: 'kenburns',
+    visualMode: 'satisfying_process',
+    suggestedTopics: [
+      'Restoring a Rusted 100-Year-Old Hand Plane in 60 Seconds',
+      'Pressure-Washing a Decade of Grime Off a Backyard Patio',
+      'Epoxy River Table Pour From Start to Mirror Finish'
+    ],
+    strategy: {
+      objective: 'Capture long watch sessions with hypnotic process and restoration footage.',
+      audience: 'ASMR-adjacent and oddly-satisfying viewers watching on loop.',
+      valueProposition: 'Honest transformation arcs with seamless loops and minimal text overlay.',
+      contentPillars: ['Restoration', 'Cleaning reveals', 'Craftsmanship pours', 'Timelapse builds'],
+      cadencePerWeek: 4,
+      videosPerRun: 3,
+      defaultFormat: 'list',
+      defaultLength: 'short',
+      primaryKpi: 'watch_hours',
+      targetWindowDays: 28,
+      successMetric: 'Drive average view duration above 80% via loop-friendly pacing.',
+      constraints: 'Loop seam quality must pass the PSNR seam check; captions minimal; no fabricated before/after states.'
+    },
+    profileDefaults: {
+      brandVoice: 'Sparse, calm captions; let the process speak',
+      visualStyle: 'Satisfying clean: bright workshop lighting, high-contrast transformations',
+      callToAction: 'Loop it again — and subscribe for the next restoration.'
+    }
+  },
+  {
+    id: 'ambient-loop',
+    name: 'Ambient / Lo-fi Sleep & Study Channel',
+    tagline: 'Seamless looping ambient visuals with audio beds for sleep, study, and focus.',
+    badge: 'Long sessions',
+    style: 'list',
+    length: 'long',
+    captionStyle: 'classic-srt',
+    motionEffect: 'kenburns',
+    visualMode: 'ambient_loop',
+    suggestedTopics: [
+      'Rain on a Cabin Porch — 3-Hour Seamless Loop for Sleep',
+      'Cozy Fireplace Ambience With Distant Thunder',
+      'Lo-fi Study Rooftop at Dusk, Endless Loop'
+    ],
+    strategy: {
+      objective: 'Monetize via long watch sessions with high-quality seamless loop content.',
+      audience: 'Students, remote workers, and sleep-focused viewers.',
+      valueProposition: 'Truly seamless loops (cross-fade + seam-score validated), no mid-loop flashes.',
+      contentPillars: ['Rain and storm loops', 'Fireplace and cozy scenes', 'Study beats', 'Nature ambience'],
+      cadencePerWeek: 2,
+      videosPerRun: 1,
+      defaultFormat: 'list',
+      defaultLength: 'long',
+      primaryKpi: 'watch_hours',
+      targetWindowDays: 28,
+      successMetric: 'Sustain multi-hour average watch sessions per viewer.',
+      constraints: 'Loop seam must pass validation before publish; no voice narration by default; disclose loop length honestly.'
+    },
+    profileDefaults: {
+      brandVoice: 'No narration; optional gentle title cards',
+      visualStyle: 'Calm, muted palettes; slow or static camera; zero harsh cuts',
+      callToAction: 'Leave it playing — subscribe for more loops.'
+    }
+  },
+  {
+    id: 'paper-explainer',
+    name: 'Paper-to-Explainer Research Digest',
+    tagline: '3Blue1Brown-style math and paper explainers rendered with programmatic animation and local TTS.',
+    badge: '$0 academic',
+    style: 'explainer',
+    length: 'medium',
+    captionStyle: 'clean-bottom',
+    motionEffect: 'kenburns',
+    visualMode: 'paper_explainer',
+    suggestedTopics: [
+      'The One-Line Proof of the AM-GM Inequality',
+      'What a New Attention Mechanism Actually Changes',
+      'Why Gradient Descent Follows the Negative Gradient: A Visual Walkthrough'
+    ],
+    strategy: {
+      objective: 'Turn papers and mathematical concepts into trustworthy visual explainers.',
+      audience: 'Students, researchers, and curious technical viewers.',
+      valueProposition: 'Precise programmatic animation with honest derivations and local narration.',
+      contentPillars: ['Classic proofs visualized', 'ML paper walkthroughs', 'Algorithm intuitions', 'Statistical pitfalls'],
+      cadencePerWeek: 1,
+      videosPerRun: 1,
+      defaultFormat: 'explainer',
+      defaultLength: 'medium',
+      primaryKpi: 'watch_hours',
+      targetWindowDays: 28,
+      successMetric: 'Build a durable back-catalog of evergreen explainers with high per-video watch time.',
+      constraints: 'Every derivation step must be on-screen and correct; cite the paper or theorem for each claim; scenes are deterministic code.'
+    },
+    profileDefaults: {
+      brandVoice: 'Measured, precise educator walking through each step',
+      visualStyle: 'Academic clean: dark background, accent highlights, formula-centered framing',
+      callToAction: 'Subscribe for the next visual walkthrough; suggest a paper in the comments.'
     }
   }
 ];

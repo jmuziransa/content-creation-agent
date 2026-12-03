@@ -1,0 +1,134 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-03T05:54:39.724Z",
+  "zeroMode": true,
+  "hardware": {
+    "cpuModel": "Intel(R) Xeon(R) Processor",
+    "cpuCores": 2,
+    "totalMemoryGB": 3.9,
+    "freeMemoryGB": 2.9,
+    "gpu": null,
+    "vramGB": null,
+    "ffmpegVersion": "7.0.2-static",
+    "freeDiskGB": 7.4,
+    "checkedAt": "2026-12-03T05:54:39.718Z"
+  },
+  "samples": [
+    {
+      "id": "stickman_code_sample",
+      "kind": "stickman",
+      "description": "Long-form stickman explainer sample: procedural character, ASS kinetic captions.",
+      "engine": "ffmpeg-kinetic",
+      "engineVersion": "7.0.2-static",
+      "renderTimeMs": 396,
+      "cached": false,
+      "path": "/home/z/my-project/content-creation-agent/samples/stickman_code_sample.mp4",
+      "sizeBytes": 26768,
+      "isRealMp4": true,
+      "spec": {
+        "kind": "stickman",
+        "durationSeconds": 4,
+        "width": 1280,
+        "height": 720,
+        "fps": 24,
+        "background": "#101820",
+        "accent": "#ffd166",
+        "character": {
+          "color": "#f4f4f6",
+          "headRadius": 34,
+          "poseA": {
+            "larm": -25,
+            "rarm": 25,
+            "lleg": -12,
+            "rleg": 12
+          },
+          "poseB": {
+            "larm": 35,
+            "rarm": -35,
+            "lleg": -8,
+            "rleg": 8
+          }
+        },
+        "caption": {
+          "text": "Why did ancient cities fall? The stickman explains",
+          "startSeconds": 0.3,
+          "endSeconds": 4,
+          "fontSize": 48,
+          "color": "#ffffff"
+        },
+        "beats": [
+          {
+            "at": 0,
+            "pose": "A"
+          },
+          {
+            "at": 1,
+            "pose": "B"
+          },
+          {
+            "at": 2,
+            "pose": "A"
+          }
+        ]
+      },
+      "hardwareAssumptions": "2 CPU cores, no GPU required, FFmpeg 7.0.2-static"
+    },
+    {
+      "id": "kinetic_text_sample",
+      "kind": "kinetic_text",
+      "description": "Kinetic-text Short sample: word-pop captions on a branded band, $0 engine.",
+      "engine": "ffmpeg-kinetic",
+      "engineVersion": "7.0.2-static",
+      "renderTimeMs": 637,
+      "cached": false,
+      "path": "/home/z/my-project/content-creation-agent/samples/kinetic_text_sample.mp4",
+      "sizeBytes": 22569,
+      "isRealMp4": true,
+      "spec": {
+        "kind": "kinetic_text",
+        "durationSeconds": 3,
+        "width": 1080,
+        "height": 1920,
+        "fps": 24,
+        "background": "#0b0f14",
+        "accent": "#ffd166",
+        "caption": {
+          "text": "THIS blew my mind — did you know it?",
+          "fontSize": 64,
+          "color": "#ffffff",
+          "bandY": 0.42
+        }
+      },
+      "hardwareAssumptions": "2 CPU cores, no GPU required, FFmpeg 7.0.2-static"
+    },
+    {
+      "id": "process_overlay_sample",
+      "kind": "process_overlay",
+      "description": "Satisfying/process overlay sample: animated progress bar, minimal text.",
+      "engine": "ffmpeg-kinetic",
+      "engineVersion": "7.0.2-static",
+      "renderTimeMs": 499,
+      "cached": false,
+      "path": "/home/z/my-project/content-creation-agent/samples/process_overlay_sample.mp4",
+      "sizeBytes": 12480,
+      "isRealMp4": true,
+      "spec": {
+        "kind": "process_overlay",
+        "durationSeconds": 3,
+        "width": 1080,
+        "height": 1920,
+        "fps": 24,
+        "background": "#0d1117",
+        "accent": "#7ee787",
+        "caption": {
+          "text": "restoring the edge...",
+          "startSeconds": 0.4,
+          "endSeconds": 2.6,
+          "fontSize": 40,
+          "color": "#ffffff"
+        }
+      },
+      "hardwareAssumptions": "2 CPU cores, no GPU required, FFmpeg 7.0.2-static"
+    }
+  ]
+}

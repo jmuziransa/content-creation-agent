@@ -307,6 +307,15 @@
             <label><span>Clip duration</span><input name="videoClipDuration" type="number" min="3" max="30" step="1"></label>
             <label><span>Paid seconds cap</span><input name="videoMaxGeneratedSeconds" type="number" min="0" max="600" step="1"><small>Maximum provider-generated seconds per production.</small></label>
           </div>
+          <div class="form-grid visual-mode-settings">
+            <label><span>Visual mode</span><select name="visualMode" id="visual-mode-select"><option value="stock_slideshow">Stock + Motion · free</option><option value="ai_image_slideshow">AI Image Slideshow</option><option value="hybrid" selected>Hybrid Stock + AI · recommended</option><option value="ai_video">AI Video Clips · opt-in, spend capped</option><option value="kinetic">Motion Graphics / Kinetic</option><option value="screen_demo">Screen / Software Demo</option><option value="stickman_code">Stickman / 2D Explainer · code, $0</option><option value="stickman_hybrid">Stickman + AI Backgrounds</option><option value="satisfying_process">Satisfying / Process</option><option value="ambient_loop">Ambient / Lo-fi Loop</option><option value="programmatic">Programmatic / Code-First</option><option value="paper_explainer">Paper-to-Explainer · $0</option></select><small>Full faceless-format spectrum; generative video is never the default.</small></label>
+            <label><span>Cost mode</span><select name="costMode" id="cost-mode-select"><option value="standard">Standard · paid providers allowed</option><option value="$0">$0 · all free/local backends, runtime-enforced</option></select><small>$0 mode blocks any paid call at runtime with a hard intercept.</small></label>
+            <label class="toggle"><input id="generative-video-enabled" type="checkbox"><span></span> Enable paid generative video (opt-in)</label>
+          </div>
+          <div class="cost-overview-panel" id="cost-overview-panel" style="margin:12px 0;">
+            <p class="field-caption">Cost guardrails — spend this month</p>
+            <div id="cost-overview" class="cost-categories"></div>
+          </div>
           <div class="form-actions"><button type="submit" class="button primary">Save channel setup</button><button id="api-key-button" type="button" class="button secondary">Set dashboard API key</button></div>
         </form>
       </section>

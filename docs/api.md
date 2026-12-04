@@ -100,8 +100,6 @@ curl -X POST http://localhost:3456/api/content/:contentId/approve \
 | GET | `/api/readiness` | Latest production-readiness result |
 | POST | `/api/readiness/run` | Run the readiness check |
 | PUT | `/api/settings` | Update settings |
-| GET | `/api/storage` | Storage guardrails: live media usage, effective settings, last cleanup |
-| POST | `/api/storage/cleanup` | Trigger a storage cleanup pass (retention + allocation) |
 | PUT | `/api/profile` | Update the channel profile |
 | POST | `/api/automation/:action` | `pause` or `resume` scheduled automation |
 | POST | `/api/notifications/:notificationId/read` | Mark a notification as read |

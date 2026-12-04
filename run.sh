@@ -34,6 +34,12 @@ if [ ! -d node_modules ]; then
   npm install
 fi
 
+# Production mode (same as the Docker runtime, which sets NODE_ENV=production).
+# This is a plain Express server, so there is no dev-mode "compiling pages"
+# step — NODE_ENV=production just tells Express and its dependencies to run
+# with production behavior (cached views, terse error pages).
+export NODE_ENV=production
+
 if [ -n "$DEMO_FLAG" ]; then
   exec npm run demo
 else

@@ -5,6 +5,7 @@ import { executePublishTarget } from '../domain/publishing/planner.mjs';
 import { recordDailyMetrics } from '../domain/analytics/service.mjs';
 import { notify } from '../domain/notifications/service.mjs';
 import { nextSlot } from '../domain/publishing/planner.mjs';
+import { webhookTick } from '../domain/webhooks/service.mjs';
 import { config } from '../config.mjs';
 
 // Workers (plan §13): jobs table as the queue with atomic leases.
@@ -137,7 +138,6 @@ export async function schedulerTick() {
 
   // 3) maintenance housekeeping (fast, every tick)
   await reclaimExpiredLeases();
-  await query({ text: `DELETE FROM notifications WHERE created_at < now() - interval '30 days'` });
   await query({ text: `DELETE FROM sessions WHERE expires_at < now()` });
 }
 
@@ -187,36 +187,102 @@ export async function analyticsTick() {
   return { synced: 0, note: 'live analytics adapters are per-platform opt-in; none ran this tick' };
 }
 
+// ── Data retention (plan §20.9): policy-driven pruning, hourly ──────────
+// Final videos and thumbnails are NEVER auto-deleted; only intermediate
+// artifacts, old notifications/audit rows, done jobs and stale deliveries.
+export async function retentionTick({ logger = console } = {}) {
+  const settings = Object.fromEntries(
+    (await many({ text: `SELECT key, value FROM app_settings WHERE key LIKE 'retention.%'` })).map(r => [r.key, Number(r.value)])
+  );
+  const days = (key, fallback) => (Number.isFinite(settings[key]) && settings[key] > 0 ? settings[key] : fallback);
+  const pruned = {};
+
+  pruned.notifications = await prune(`DELETE FROM notifications WHERE created_at < now() - ($1 || ' days')::interval`, days('retention.notifications_days', 30));
+  pruned.audit = await prune(`DELETE FROM audit_log WHERE created_at < now() - ($1 || ' days')::interval`, days('retention.audit_days', 180));
+  pruned.webhook_deliveries = await prune(
+    `DELETE FROM webhook_deliveries WHERE status IN ('delivered','dead') AND created_at < now() - ($1 || ' days')::interval`,
+    days('retention.webhook_deliveries_days', 14)
+  );
+  pruned.jobs = await prune(`DELETE FROM jobs WHERE status IN ('done','dead') AND run_at < now() - ($1 || ' days')::interval`, days('retention.jobs_days', 30));
+
+  // Intermediate artifacts (captions/srt/narration) — finals excluded
+  const artifactDays = days('retention.intermediate_artifacts_days', 14);
+  const stale = await many({
+    text: `SELECT id, path FROM artifacts
+           WHERE kind NOT IN ('video','thumbnail') AND created_at < now() - ($1 || ' days')::interval
+           LIMIT 500`,
+    values: [artifactDays]
+  });
+  let files = 0;
+  for (const a of stale) {
+    try {
+      const fs = await import('node:fs');
+      const path = await import('node:path');
+      const abs = path.join(config.dataDir, a.path);
+      if (fs.existsSync(abs)) { fs.rmSync(abs, { force: true }); files++; }
+    } catch { /* file already gone */ }
+  }
+  if (stale.length) await query({ text: `DELETE FROM artifacts WHERE id = ANY($1::text[])`, values: [stale.map(a => a.id)] });
+  pruned.intermediate_artifacts = stale.length;
+
+  // Run dirs hold scene clips and mux temps; finals are copied out to media/
+  try {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const runsDir = path.join(config.dataDir, 'runs');
+    if (fs.existsSync(runsDir)) {
+      const cutoff = Date.now() - artifactDays * 86400_000;
+      let dirs = 0;
+      for (const entry of fs.readdirSync(runsDir)) {
+        const dir = path.join(runsDir, entry);
+        try { if (fs.statSync(dir).mtimeMs < cutoff) { fs.rmSync(dir, { recursive: true, force: true }); dirs++; } } catch { }
+      }
+      pruned.run_dirs = dirs;
+    }
+  } catch { /* runs dir missing — nothing to prune */ }
+
+  pruned.files_deleted = files;
+  if (Object.values(pruned).some(n => n > 0)) {
+    logger.log?.('[retention]', JSON.stringify(pruned));
+  }
+  await query({
+    text: `INSERT INTO app_settings (key, value, description) VALUES ('retention.last_run', to_jsonb(now())::text, 'last retention worker run (iso timestamp)')
+           ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=now()`
+  }).catch(() => {});
+  return pruned;
+}
+
+async function prune(text, d) {
+  const res = await query({ text, values: [d] });
+  return res.rowCount || 0;
+}
+
 // ── Main worker loop ───────────────────────────────────────────────────
 export function startWorkers({ logger = console } = {}) {
-  let schedulerBusy = false;
-  let genBusy = false;
-  let pubBusy = false;
-
-  const runLoop = (name, fn, interval) => setInterval(async () => {
-    if (name === 'gen' && genBusy) return;
-    if (name === 'pub' && pubBusy) return;
-    if (name === 'sch' && schedulerBusy) return;
-    if (name === 'gen') genBusy = true;
-    else if (name === 'pub') pubBusy = true;
-    else schedulerBusy = true;
-    try {
-      await fn();
-    } catch (err) {
-      logger.error?.(`[worker:${name}]`, err.message);
-    } finally {
-      if (name === 'gen') genBusy = false;
-      else if (name === 'pub') pubBusy = false;
-      else schedulerBusy = false;
-    }
-  }, interval);
+  const runLoop = (name, fn, interval, busyRef) => {
+    const busy = { v: false };
+    const timer = setInterval(async () => {
+      if (busyRef ? busyRef.v : busy.v) return;
+      if (busyRef) busyRef.v = true; else busy.v = true;
+      try {
+        await fn();
+      } catch (err) {
+        logger.error?.(`[worker:${name}]`, err.message);
+      } finally {
+        if (busyRef) busyRef.v = false; else busy.v = false;
+      }
+    }, interval);
+    return timer;
+  };
 
   const timers = [
     runLoop('sch', schedulerTick, config.schedulerIntervalMs),
     runLoop('gen', generationTick, Math.max(5_000, Math.round(config.workerIntervalMs / 3))),
     runLoop('pub', publishTick, Math.max(5_000, Math.round(config.workerIntervalMs / 3))),
-    runLoop('ana', analyticsTick, 15 * 60_000)
+    runLoop('ana', analyticsTick, 15 * 60_000),
+    runLoop('whk', webhookTick, 15_000),
+    runLoop('ret', () => retentionTick({ logger }), 60 * 60_000)
   ];
-  logger.log?.(`[workers] scheduler + generation + publish + analytics loops started (${WORKER_ID})`);
+  logger.log?.(`[workers] scheduler + generation + publish + analytics + webhooks + retention loops started (${WORKER_ID})`);
   return { stop: () => timers.forEach(t => clearInterval(t)) };
 }

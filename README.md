@@ -78,10 +78,19 @@ Mode switch is explicit: pause → validate requirements → archive revision �
 - **Idempotent publishing** — one target per (production, platform), never twice.
 - **Audit log** — every sensitive action recorded.
 - **Honest unavailability** — missing engines/providers say so and fail closed.
+- **Data retention** — policy-driven pruning (notifications, audit, webhook deliveries, done jobs, intermediate artifacts) in `retention.*` settings; final videos are never auto-deleted.
+
+## Ops features
+
+- **Webhooks** — external tools react to `publish.succeeded`, `review.required`, `ping`, … Deliveries are HMAC-SHA256-signed (`x-cca-signature: sha256=<hex>` over `<timestamp>.<body>`) and retried with backoff; managed in Settings → Webhooks or via `/api/webhooks*`.
+- **Prompt registry** — versioned prompts per mode×stage (Settings → Prompt registry). The active version drives script generation; golden samples regression-check a template with zero model calls.
+- **Per-channel feature flags** — `PUT /api/channels/:id/flags`, toggle in channel Settings.
+- **Channel config export/import** — one JSON bundle clones a working channel (formats, targets, settings, flags, provider bindings; never secrets). UI: channel Settings → Clone this channel. CLI: `cca channel export <id>` / `cca channel import <file>`.
+- **Backup/restore** — `POST /api/admin/backup` dumps every table to one JSON file under `data/backups/`; `POST /api/admin/restore` is transactional. CLI: `cca backup`, `cca backups`, `cca restore <file> --confirm`.
 
 ## API, MCP, CLI
 
-- REST: `/api/auth/*`, `/api/channels*`, `/api/providers*`, `/api/analytics/global`, `/api/notifications*` (+SSE), `/api/users*`, `/api/tokens*`, `/api/audit`, `/api/settings*`.
+- REST: `/api/auth/*`, `/api/channels*` (incl. `/flags`, `/export`, `/import`), `/api/providers*`, `/api/analytics/global`, `/api/notifications*` (+SSE), `/api/users*`, `/api/tokens*`, `/api/audit`, `/api/settings*`, `/api/webhooks*`, `/api/prompts*`, `/api/admin/{backup,backups,restore}`.
 - MCP (HTTP client mode):
   ```json
   { "mcpServers": { "content-creation-agent": {
@@ -89,13 +98,15 @@ Mode switch is explicit: pause → validate requirements → archive revision �
       "env": { "CCA_API_URL": "http://127.0.0.1:4000", "CCA_API_TOKEN": "cca_…" } } } }
   ```
   Tools: list/create/get channels, set mode, analytics, pipeline status, generate, approve, publish_now.
-- CLI: `npx cca auth login <url> <token>` then `cca channel list`, `cca channel mode <id> --mode kinetic --confirm`, `cca publish <id>`.
+- CLI: `npx cca auth login <url> <token>` then `cca channel list`, `cca channel mode <id> --mode kinetic --confirm`, `cca publish <id>`, `cca backup` / `cca restore`, `cca channel export/import`, `cca retention`, `cca webhook list|test`.
 
 ## Tests
 
 ```bash
 node --test apps/api/test/contract.test.mjs      # 15: crypto, mode lock, harness contract, routing, analytics
 node --test apps/api/test/integration.test.mjs   # 6: tenancy, auth, mode switch, leases (embedded PGlite)
+node --test apps/api/test/features.test.mjs      # 12: webhooks (HMAC + retry), prompt registry + golden samples,
+                                                 #     channel clone roundtrip, retention, backup/restore
 ```
 
 ## License

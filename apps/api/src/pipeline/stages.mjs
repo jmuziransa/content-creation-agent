@@ -60,19 +60,39 @@ export async function stageScript(ctx) {
   const adapter = createTextAdapter({
     providerId: p.providerId, secret: p.secret, model: p.model, baseUrl: p.baseUrl, extra: p.extra
   });
-  const system = 'You are a short-form video scriptwriter. Return strict JSON.';
-  const user = JSON.stringify({
+  // Prompt registry (plan §20.6): the active (mode, stage) template drives
+  // generation; falls back to the bundled default when nothing is registered.
+  const { getActivePrompt, renderPrompt } = await import('../domain/prompts/service.mjs');
+  const prompt = await getActivePrompt(ctx.channel.mode_id, 'script').catch(() => null) || {
+    system: 'You are a short-form video scriptwriter. Return strict JSON.',
+    user: defaultScriptPrompt()
+  };
+  const vars = {
     topic: ctx.topic,
     format: ctx.formatRow.format,
     durationSeconds: ctx.formatRow.max_duration_seconds,
-    channel: ctx.channel.name,
+    channelName: ctx.channel.name,
     niche: ctx.channel.niche_custom || ctx.channel.niche_id || null,
-    instruction: 'Write a video script. JSON shape: {"title": string, "hook": string, "scenes": [{"idx": number, "kind": "hook|scene|cta", "narration": string (max 2 sentences), "on_screen": string (2-5 words), "duration_seconds": number}], "claims": [{"claim": string, "type": "fact|context|interpretation"}], "cta": string}. Keep narration actable and concrete. No emojis.'
-  });
+    mode: ctx.channel.mode_id
+  };
+  const system = prompt.system || 'You are a short-form video scriptwriter. Return strict JSON.';
+  const user = renderPrompt(prompt.user, vars);
   const res = await adapter.complete({ messages: [{ role: 'system', content: system }, { role: 'user', content: user }] });
   ctx.script = parseScript(res.text);
+  ctx.promptVersion = prompt.source === 'registry' ? prompt.version : 0;
   if (p.configId) recordCost(ctx, { capability: 'text', providerId: p.providerId, units: (res.usage?.out || 0) + (res.usage?.in || 0), amount: estimateTextCost(p.providerId, res.usage), note: 'script generation' });
   return ctx;
+}
+
+function defaultScriptPrompt() {
+  return JSON.stringify({
+    topic: '{{topic}}',
+    format: '{{format}}',
+    durationSeconds: '{{durationSeconds}}',
+    channel: '{{channelName}}',
+    niche: '{{niche}}',
+    instruction: 'Write a video script. JSON shape: {"title": string, "hook": string, "scenes": [{"idx": number, "kind": "hook|scene|cta", "narration": string (max 2 sentences), "on_screen": string (2-5 words), "duration_seconds": number}], "claims": [{"claim": string, "type": "fact|context|interpretation"}], "cta": string}. Keep narration actable and concrete. No emojis.'
+  });
 }
 
 function parseScript(raw) {

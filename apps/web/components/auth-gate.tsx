@@ -18,12 +18,10 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     else if (me.csrfToken) setCsrf(me.csrfToken);
   }, [me, router]);
 
-  if (error) {
-    // /api/auth/me 401 → login
-    if (String(error).includes("authentication")) {
-      router.replace("/login");
-    }
-  }
+  // 401 from /api/auth/me → login (in an effect, never during render)
+  useEffect(() => {
+    if (error && String(error).includes("authentication")) router.replace("/login");
+  }, [error, router]);
   if (!me) {
     return (
       <main className="min-h-screen bg-[#110e08] grid place-items-center">

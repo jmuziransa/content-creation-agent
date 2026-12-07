@@ -3,6 +3,7 @@ import { id as genId } from '../../db/ids.mjs';
 import { getPublishAdapter, publishIdempotencyKey } from './adapters.mjs';
 import { notify } from '../notifications/service.mjs';
 import { audit } from '../audit/service.mjs';
+import { emitEvent } from '../webhooks/service.mjs';
 import { PLATFORM_RULES } from '../channels/service.mjs';
 
 // Publishing planner (plan §8.3 + §9.3-9.4): platform routing from
@@ -76,6 +77,7 @@ export async function executePublishTarget(targetId, { dryRun = false } = {}) {
   if (production.simulated) {
     await failTarget(target, 'production is simulated and failed QA — publishing is blocked');
     await notify({ channelId: target.channel_id, type: 'publish_failed', level: 'error', title: 'Publish blocked', message: `"${production.title}" is simulated; it can never be published.` });
+    await emitEvent({ channelId: target.channel_id, event: 'publish.failed', payload: { publish_target_id: targetId, platform: target.platform, production_id: production.id, title: production.title, error: 'simulated production blocked' } });
     return;
   }
   if (!production.video_path) {
@@ -120,6 +122,7 @@ export async function executePublishTarget(targetId, { dryRun = false } = {}) {
         values: [`dryrun_${Date.now()}`, null, JSON.stringify({ dryRun: true, adapter: adapter.platform }), targetId]
       });
       await notify({ channelId: target.channel_id, type: 'publish_succeeded', level: 'info', title: 'Dry-run publish completed', message: `"${production.title}" passed the publish gate in dry-run mode (no platform call).` });
+      await emitEvent({ channelId: target.channel_id, event: 'publish.succeeded', payload: { publish_target_id: targetId, platform: target.platform, production_id: production.id, title: production.title, dry_run: true } });
       return;
     }
 
@@ -138,6 +141,7 @@ export async function executePublishTarget(targetId, { dryRun = false } = {}) {
     });
     await query({ text: `UPDATE productions SET status='published', published_at=now() WHERE id=$1`, values: [production.id] });
     await notify({ channelId: target.channel_id, type: 'publish_succeeded', level: 'success', title: 'Published', message: `"${production.title}" is live on ${adapter.label}: ${result.externalUrl}` });
+    await emitEvent({ channelId: target.channel_id, event: 'publish.succeeded', payload: { publish_target_id: targetId, platform: target.platform, production_id: production.id, title: production.title, external_url: result.externalUrl, external_video_id: result.externalVideoId } });
   } catch (err) {
     const attempt = target.attempt + 1;
     if (attempt >= 3) {
@@ -146,6 +150,7 @@ export async function executePublishTarget(targetId, { dryRun = false } = {}) {
         values: [String(err.message).slice(0, 400), targetId]
       });
       await notify({ channelId: target.channel_id, type: 'job_dead', level: 'error', title: 'Publish dead-lettered', message: `"${production.title}" → ${target.platform}: ${err.message}` });
+      await emitEvent({ channelId: target.channel_id, event: 'publish.dead', payload: { publish_target_id: targetId, platform: target.platform, production_id: production.id, title: production.title, error: String(err.message).slice(0, 300) } });
     } else {
       const backoffMs = Math.min(2 ** attempt * 30_000, 3_600_000);
       await query({
@@ -153,6 +158,7 @@ export async function executePublishTarget(targetId, { dryRun = false } = {}) {
         values: [backoffMs, String(err.message).slice(0, 400), targetId]
       });
       await notify({ channelId: target.channel_id, type: 'publish_failed', level: 'warn', title: 'Publish retry scheduled', message: `"${production.title}" → ${target.platform} failed (attempt ${attempt}): retry in ${Math.round(backoffMs / 60000)} min.` });
+      await emitEvent({ channelId: target.channel_id, event: 'publish.failed', payload: { publish_target_id: targetId, platform: target.platform, production_id: production.id, title: production.title, attempt, retry_in_ms: backoffMs, error: String(err.message).slice(0, 300) } });
     }
   }
 }
@@ -191,11 +197,16 @@ export async function approveProduction(productionId, { userId, ip, notes = '' }
     channelId: production.channel_id, type: 'review_required', level: 'info',
     title: 'Video approved', message: `"${production.title}" was approved and ${targets.length} publish target(s) were created.`
   });
+  await emitEvent({
+    channelId: production.channel_id, event: 'review.approved',
+    payload: { production_id: productionId, title: production.title, publish_targets: targets.map(t => t.platform), approved_by: userId }
+  });
   await audit({ userId, channelId: production.channel_id, action: 'publish.approve', targetType: 'production', targetId: productionId, detail: { notes, targets: targets.map(t => t.platform) }, ip });
   return { productionId, targets };
 }
 
 export async function rejectProduction(productionId, { userId, ip, notes = '' }) {
+  const channel = await one({ text: `SELECT channel_id, title FROM productions WHERE id=$1`, values: [productionId] });
   await withTransaction(async tx => {
     await tx.query({
       text: `UPDATE productions SET status='rejected', review_status='rejected' WHERE id=$1`,
@@ -206,6 +217,12 @@ export async function rejectProduction(productionId, { userId, ip, notes = '' })
       values: [genId('rev'), productionId, userId, notes]
     });
   });
-  await audit({ userId, channelId: (await one({ text: `SELECT channel_id FROM productions WHERE id=$1`, values: [productionId] })).channel_id, action: 'publish.reject', targetType: 'production', targetId: productionId, detail: { notes }, ip });
+  if (channel) {
+    await emitEvent({
+      channelId: channel.channel_id, event: 'review.rejected',
+      payload: { production_id: productionId, title: channel.title, rejected_by: userId }
+    });
+  }
+  await audit({ userId, channelId: channel?.channel_id || null, action: 'publish.reject', targetType: 'production', targetId: productionId, detail: { notes }, ip });
   return { productionId, decision: 'rejected' };
 }

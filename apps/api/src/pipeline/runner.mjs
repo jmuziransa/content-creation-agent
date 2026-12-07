@@ -137,6 +137,14 @@ export async function runGenerationJob({ job }) {
       : `"${ctx.packaging?.title || job.topic}" is waiting for your review and approval.`
   });
 
+  // Webhook events (plan §20.10): external tools react to the review gate
+  const { emitEvent } = await import('../domain/webhooks/service.mjs');
+  await emitEvent({
+    channelId: channel.id,
+    event: production.simulated ? 'job.dead' : 'review.required',
+    payload: { production_id: production.id, title: ctx.packaging?.title || job.topic, format: job.format, simulated: production.simulated }
+  });
+
   return { productionId: production.id, status: production.status };
 }
 

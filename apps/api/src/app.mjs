@@ -7,6 +7,9 @@ import { channelsRouter } from './http/routes/channels.mjs';
 import { providersRouter } from './http/routes/providers.mjs';
 import { notificationsRouter, SseHub } from './http/routes/notifications.mjs';
 import { usersRouter, tokensRouter, auditRouter, settingsRouter } from './http/routes/users.mjs';
+import { webhooksRouter } from './http/routes/webhooks.mjs';
+import { promptsRouter } from './http/routes/prompts.mjs';
+import { adminRouter } from './http/routes/admin.mjs';
 import { registerMediaRoute } from './media/storage.mjs';
 import { globalAnalytics } from './domain/analytics/service.mjs';
 import { startWorkers } from './workers/index.mjs';
@@ -45,6 +48,9 @@ export async function createApp() {
   app.use('/api/tokens', tokensRouter());
   app.use('/api/audit', auditRouter());
   app.use('/api/settings', settingsRouter());
+  app.use('/api/webhooks', webhooksRouter());
+  app.use('/api/prompts', promptsRouter());
+  app.use('/api/admin', adminRouter());
 
   app.get('/api/analytics/global', h(async (req, res) => {
     res.json(await globalAnalytics({

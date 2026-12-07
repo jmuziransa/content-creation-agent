@@ -43,14 +43,12 @@ await new Promise(r => setTimeout(r, 2500)); // PGlite socket needs a beat
 process.env.DATABASE_URL = 'postgres://postgres:postgres@localhost:5433/postgres';
 const { runMigrations } = await import(path.join(root, 'apps/api/src/db/migrate.mjs'));
 await runMigrations({ auto: true });
-const { one, pool } = await import(path.join(root, 'apps/api/src/db/pool.mjs'));
+const { one } = await import(path.join(root, 'apps/api/src/db/pool.mjs'));
 const userCount = await one({ text: `SELECT COUNT(*)::int AS n FROM users` }).catch(() => null);
 if (userCount?.n === 0) {
   console.log('[dev] first run detected — seeding demo data…');
-  await pool.end().catch(() => {});
-  await import(path.join(root, 'apps/api/scripts/seed.mjs')).catch(err => console.error('[dev] seed import failed:', err.message));
-} else {
-  await pool.end().catch(() => {});
+  const { main: seedMain } = await import(path.join(root, 'apps/api/scripts/seed.mjs'));
+  await seedMain().catch(err => console.error('[dev] seed failed:', err.message));
 }
 
 // 3) API + 4) web

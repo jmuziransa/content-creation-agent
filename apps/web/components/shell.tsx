@@ -70,6 +70,8 @@ export function TopNav({ channelId, channels }: { channelId?: string; channels?:
               </div>
               <div className="h-px bg-[#35322d] my-1" />
               <Link href="/settings/providers" onClick={() => setUserMenuOpen(false)} className="block px-3 py-2 rounded-lg hover:bg-[#1c180d] t-body-md text-[#d9d9d9]">Providers</Link>
+              <Link href="/settings/prompts" onClick={() => setUserMenuOpen(false)} className="block px-3 py-2 rounded-lg hover:bg-[#1c180d] t-body-md text-[#d9d9d9]">Prompt registry</Link>
+              <Link href="/settings/webhooks" onClick={() => setUserMenuOpen(false)} className="block px-3 py-2 rounded-lg hover:bg-[#1c180d] t-body-md text-[#d9d9d9]">Webhooks</Link>
               <Link href="/settings/users" onClick={() => setUserMenuOpen(false)} className="block px-3 py-2 rounded-lg hover:bg-[#1c180d] t-body-md text-[#d9d9d9]">Users & access</Link>
               <Link href="/settings/audit" onClick={() => setUserMenuOpen(false)} className="block px-3 py-2 rounded-lg hover:bg-[#1c180d] t-body-md text-[#d9d9d9]">Audit log</Link>
               <div className="h-px bg-[#35322d] my-1" />

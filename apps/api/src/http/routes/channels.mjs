@@ -14,6 +14,7 @@ import { runGenerationJob } from '../../pipeline/runner.mjs';
 import { enqueue } from '../../workers/index.mjs';
 import { mediaUrl, decorateProduction } from '../../media/storage.mjs';
 import { notify } from '../../domain/notifications/service.mjs';
+import { audit } from '../../domain/audit/service.mjs';
 import { h } from '../middleware.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -449,6 +450,131 @@ export function channelsRouter() {
     });
     await notify({ channelId: req.params.channelId, type: 'provider_failing', level: 'success', title: 'YouTube connected', message: `Connected ${channelInfo.displayName} — publishing is live.` });
     res.send('YouTube account connected. You can close this tab and return to the studio.');
+  }));
+
+  // ── Per-channel feature flags (plan §20.5) ────────────────────────────
+  router.get('/:channelId/flags', h(async (req, res) => {
+    res.json({
+      flags: await many({
+        text: `SELECT flag, enabled, updated_at FROM channel_feature_flags WHERE channel_id=$1 ORDER BY flag`,
+        values: [req.params.channelId]
+      })
+    });
+  }));
+
+  router.put('/:channelId/flags', h(async (req, res) => {
+    const { flag, enabled } = req.body || {};
+    if (!flag || !/^[a-z0-9_.:-]{2,40}$/.test(String(flag))) {
+      return res.status(400).json({ error: 'flag must be 2-40 chars of a-z 0-9 . _ : -' });
+    }
+    await query({
+      text: `INSERT INTO channel_feature_flags (channel_id, flag, enabled) VALUES ($1,$2,$3)
+             ON CONFLICT (channel_id, flag) DO UPDATE SET enabled=$3, updated_at=now()`,
+      values: [req.params.channelId, String(flag), Boolean(enabled)]
+    });
+    await audit({ userId: req.user.id, channelId: req.params.channelId, action: 'channel.flag', targetType: 'channel', targetId: req.params.channelId, detail: { flag, enabled: Boolean(enabled) }, ip: req.ip });
+    res.json({ ok: true, flag, enabled: Boolean(enabled) });
+  }));
+
+  router.delete('/:channelId/flags/:flag', h(async (req, res) => {
+    await query({ text: `DELETE FROM channel_feature_flags WHERE channel_id=$1 AND flag=$2`, values: [req.params.channelId, req.params.flag] });
+    await audit({ userId: req.user.id, channelId: req.params.channelId, action: 'channel.flag.delete', targetType: 'channel', targetId: req.params.channelId, detail: { flag: req.params.flag }, ip: req.ip });
+    res.json({ ok: true });
+  }));
+
+  // ── Channel config export/import (plan §20.7) ────────────────────────
+  // Bundle everything needed to clone a working channel setup. Never
+  // secrets: provider bindings carry ids/names, not encrypted keys.
+  router.get('/:channelId/export', h(async (req, res) => {
+    const ch = await getChannel(req.params.channelId);
+    if (!ch) return res.status(404).json({ error: 'channel not found' });
+    const bundle = {
+      format: 'cca-channel-config',
+      version: 1,
+      exported_at: new Date().toISOString(),
+      channel: {
+        name: ch.name, mode_id: ch.mode_id, harness_id: ch.harness_id, engine_id: ch.engine_id,
+        niche_id: ch.niche_id, niche_custom: ch.niche_custom, description: ch.description || '',
+        language: ch.language, timezone: ch.timezone, dry_run: ch.dry_run === true
+      },
+      formats: await many({
+        text: `SELECT format, max_duration_seconds, aspect_ratio, caption_style, videos_per_week, publish_windows, enabled
+               FROM channel_formats WHERE channel_id=$1 ORDER BY format`,
+        values: [ch.id]
+      }),
+      format_targets: await many({
+        text: `SELECT format, platform, enabled FROM channel_format_targets WHERE channel_id=$1 ORDER BY format, platform`,
+        values: [ch.id]
+      }),
+      settings: await many({ text: `SELECT key, value FROM channel_settings WHERE channel_id=$1 ORDER BY key`, values: [ch.id] }),
+      feature_flags: await many({ text: `SELECT flag, enabled FROM channel_feature_flags WHERE channel_id=$1`, values: [ch.id] }),
+      provider_bindings: await many({
+        text: `SELECT b.capability, b.priority, b.provider_config_id, pc.provider_id, pc.label
+               FROM channel_provider_bindings b JOIN provider_configs pc ON pc.id = b.provider_config_id
+               WHERE b.channel_id=$1 ORDER BY b.capability, b.priority`,
+        values: [ch.id]
+      })
+    };
+    res.setHeader('content-disposition', `attachment; filename="cca-channel-${ch.slug}.json"`);
+    res.json(bundle);
+  }));
+
+  // POST /api/channels/import — creates a NEW channel from an export bundle.
+  // The create path runs the full wizard validation; bindings re-attach by
+  // provider_config_id only when that config still exists in this database.
+  router.post('/import', h(async (req, res) => {
+    const bundle = req.body || {};
+    if (bundle.format !== 'cca-channel-config' || !bundle.channel) {
+      return res.status(400).json({ error: 'not a cca-channel-config bundle (use the export endpoint output)' });
+    }
+    const suffix = String(req.body.name_suffix || ` ${new Date().toISOString().slice(0, 10)}`).slice(0, 40);
+    const targetsByFormat = {};
+    for (const t of bundle.format_targets || []) {
+      (targetsByFormat[t.format] ||= []).push(t.platform);
+    }
+    const channel = await createChannel({
+      name: `${bundle.channel.name}${suffix}`,
+      mode_id: bundle.channel.mode_id,
+      harness_id: bundle.channel.harness_id,
+      engine_id: bundle.channel.engine_id,
+      niche_id: bundle.channel.niche_id || null,
+      niche_custom: bundle.channel.niche_custom || null,
+      description: bundle.channel.description || '',
+      language: bundle.channel.language || 'en',
+      timezone: bundle.channel.timezone || 'UTC',
+      dry_run: bundle.channel.dry_run === true,
+      formats: (bundle.formats || []).map(f => ({
+        format: f.format,
+        max_duration_seconds: f.max_duration_seconds,
+        aspect_ratio: f.aspect_ratio,
+        caption_style: f.caption_style,
+        videos_per_week: f.videos_per_week,
+        publish_windows: f.publish_windows,
+        targets: targetsByFormat[f.format] || []
+      })),
+      settings: Object.fromEntries((bundle.settings || []).map(s => [s.key, s.value]))
+    }, { userId: req.user.id, ip: req.ip });
+
+    for (const f of bundle.feature_flags || []) {
+      await query({
+        text: `INSERT INTO channel_feature_flags (channel_id, flag, enabled) VALUES ($1,$2,$3)
+               ON CONFLICT (channel_id, flag) DO UPDATE SET enabled=EXCLUDED.enabled`,
+        values: [channel.id, String(f.flag).slice(0, 40), Boolean(f.enabled)]
+      });
+    }
+    const bound = [], missing = [];
+    for (const b of bundle.provider_bindings || []) {
+      const exists = await one({ text: `SELECT id FROM provider_configs WHERE id=$1`, values: [b.provider_config_id] });
+      if (!exists) { missing.push(b.label || b.provider_config_id); continue; }
+      await query({
+        text: `INSERT INTO channel_provider_bindings (channel_id, capability, provider_config_id, priority)
+               VALUES ($1,$2,$3,$4) ON CONFLICT (channel_id, capability, provider_config_id) DO NOTHING`,
+        values: [channel.id, b.capability, b.provider_config_id, b.priority || 100]
+      });
+      bound.push(b.label || b.provider_config_id);
+    }
+    await audit({ userId: req.user.id, channelId: channel.id, action: 'channel.import', targetType: 'channel', targetId: channel.id, detail: { from: bundle.channel.name, bound, missing }, ip: req.ip });
+    res.status(201).json({ id: channel.id, name: channel.name, bound_providers: bound, missing_providers: missing });
   }));
 
   return router;

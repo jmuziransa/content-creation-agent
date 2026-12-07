@@ -7,7 +7,7 @@ import { id as genId } from '../src/db/ids.mjs';
 import { hashPassword } from '../src/security/password.mjs';
 import { runMigrations } from '../src/db/migrate.mjs';
 
-async function main() {
+export async function main() {
   await runMigrations({ auto: true });
 
   const existingUsers = await one({ text: `SELECT COUNT(*)::int AS n FROM users` });
@@ -36,11 +36,13 @@ async function main() {
     });
   }
 
-  // Free global providers (template text + edge tts + procedural music)
+  // Free global providers (template text + edge tts + procedural music +
+  // built-in render engines)
   const providers = [
     ['template', 'text', 'Local Script Templates', null, null, 10],
     ['edge_tts', 'tts', 'Edge-TTS (free neural voices)', null, null, 10],
-    ['local_procedural', 'music', 'Local procedural music', null, null, 10]
+    ['local_procedural', 'music', 'Local procedural music', null, null, 10],
+    ['ffmpeg', 'render', 'FFmpeg (built-in render engine)', null, null, 10]
   ];
   for (const [providerId, capability, label, model, baseUrl, priority] of providers) {
     const existing = await one({ text: `SELECT id FROM provider_configs WHERE provider_id=$1 AND scope='global'`, values: [providerId] });
@@ -119,7 +121,9 @@ async function main() {
   for (const [cid, list] of Object.entries(ideas)) {
     for (const [title, angle, format] of list) {
       await query({
-        text: `INSERT INTO content_ideas (id, channel_id, title, angle, format, source) VALUES ($1,$2,$3,$4,$5,'manual')`,
+        text: `INSERT INTO content_ideas (id, channel_id, title, angle, format, source)
+               SELECT $1,$2,$3,$4,$5,'manual'
+               WHERE NOT EXISTS (SELECT 1 FROM content_ideas WHERE channel_id=$2 AND title=$3)`,
         values: [genId('idea'), cid, title, angle, format]
       });
     }
@@ -148,11 +152,43 @@ async function main() {
   }
 
   await query({
-    text: `INSERT INTO notifications (id, type, level, title, message) VALUES ($1,'info','info','Welcome to the studio','Three demo channels are preloaded with free providers. Generate your first video from any channel Pipeline view.')`,
+    text: `INSERT INTO notifications (id, type, level, title, message)
+           SELECT $1,'info','info','Welcome to the studio','Three demo channels are preloaded with free providers. Generate your first video from any channel Pipeline view.'
+           WHERE NOT EXISTS (SELECT 1 FROM notifications WHERE title='Welcome to the studio')`,
     values: [genId('ntf')]
   });
 
-  console.log('[seed] demo data ready (owner user, providers, 3 channels, ideas, 30 days analytics)');
+  // Prompt registry defaults + one golden sample per key stage (plan §20.6)
+  const { seedDefaults, createGoldenSample } = await import('../src/domain/prompts/service.mjs');
+  const seeded = await seedDefaults();
+  const { renderPrompt, defaultTemplate } = await import('../src/domain/prompts/service.mjs');
+  const gs = [
+    {
+      modeId: 'kinetic', stage: 'script', name: 'kinetic script golden 1',
+      input: { topic: 'why the sky is blue', format: 'short', durationSeconds: 60, channelName: 'Demo Kinetic', niche: 'science' },
+      expected: renderPrompt(defaultTemplate('kinetic', 'script').user,
+        { topic: 'why the sky is blue', format: 'short', durationSeconds: 60, channelName: 'Demo Kinetic', niche: 'science' }),
+      notes: 'default kinetic script prompt rendering for the demo topic'
+    },
+    {
+      modeId: 'stock_slideshow', stage: 'script', name: 'stock slideshow script golden 1',
+      input: { topic: '5 productivity habits', format: 'short', durationSeconds: 45, channelName: 'Demo Facts', niche: 'listicle' },
+      expected: renderPrompt(defaultTemplate('stock_slideshow', 'script').user,
+        { topic: '5 productivity habits', format: 'short', durationSeconds: 45, channelName: 'Demo Facts', niche: 'listicle' }),
+      notes: 'default stock slideshow prompt rendering'
+    }
+  ];
+  for (const s of gs) {
+    const exists = await one({ text: `SELECT id FROM golden_samples WHERE mode_id=$1 AND stage=$2 LIMIT 1`, values: [s.modeId, s.stage] });
+    if (!exists) await createGoldenSample(s);
+  }
+
+  console.log(`[seed] demo data ready (owner user, providers, 3 channels, ideas, 30 days analytics, ${seeded} prompt templates, ${gs.length} golden samples)`);
 }
 
-main().then(() => process.exit(0)).catch(err => { console.error('[seed]', err); process.exit(1); });
+// Run directly (node scripts/seed.mjs): exit when done. When imported by
+// dev.mjs, main() is awaited and no process.exit happens.
+const isDirectRun = process.argv[1] && process.argv[1].endsWith('seed.mjs');
+if (isDirectRun) {
+  main().then(() => process.exit(0)).catch(err => { console.error('[seed]', err); process.exit(1); });
+}

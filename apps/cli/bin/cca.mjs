@@ -35,7 +35,18 @@ async function api(pathname, method = 'GET', body) {
 }
 
 const [,, cmd, sub, ...rest] = process.argv;
-const args = Object.fromEntries(rest.map(a => a.startsWith('--') ? [a.slice(2), true] : ['positional', a]));
+// --key value | --flag | positional (first bare token)
+const args = { positional: undefined };
+for (let i = 0; i < rest.length; i++) {
+  const a = rest[i];
+  if (a.startsWith('--')) {
+    const next = rest[i + 1];
+    if (next !== undefined && !next.startsWith('--')) { args[a.slice(2)] = next; i++; }
+    else args[a.slice(2)] = true;
+  } else if (args.positional === undefined) {
+    args.positional = a;
+  }
+}
 
 switch (`${cmd || 'help'} ${sub || ''}`.trim()) {
   case 'auth login': {
@@ -86,6 +97,25 @@ switch (`${cmd || 'help'} ${sub || ''}`.trim()) {
     console.log(`✓ switched to ${res.channel.mode_id}/${res.channel.harness_id}`);
     break;
   }
+  case 'channel export': {
+    const channelId = rest[0] || die('usage: cca channel export <id> [--out file.json]');
+    const bundle = await api(`/api/channels/${channelId}/export`);
+    const out = args.out || `cca-channel-${Date.now()}.json`;
+    fs.writeFileSync(out, JSON.stringify(bundle, null, 2));
+    console.log(`✓ exported "${bundle.channel.name}" (mode ${bundle.channel.mode_id}, ${bundle.formats.length} format(s), ${bundle.provider_bindings.length} provider binding(s)) → ${out}`);
+    console.log('  secrets are never included — reconnect provider keys after import if the target instance differs');
+    break;
+  }
+  case 'channel import': {
+    const file = rest[0] || die('usage: cca channel import <file.json> [--name-suffix " copy"]');
+    let bundle;
+    try { bundle = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { die(`cannot read bundle: ${file}`); }
+    const res = await api('/api/channels/import', 'POST', { ...bundle, name_suffix: args['name-suffix'] || undefined });
+    console.log(`✓ imported as ${res.id} (${res.name})`);
+    if (res.bound_providers?.length) console.log(`  providers bound: ${res.bound_providers.join(', ')}`);
+    if (res.missing_providers?.length) console.log(`  ⚠ provider configs not found on this instance: ${res.missing_providers.join(', ')}`);
+    break;
+  }
   case 'provider test': {
     const { providers } = await api('/api/providers');
     const target = providers.find(p => p.id === (rest[0] || ''));
@@ -108,6 +138,60 @@ switch (`${cmd || 'help'} ${sub || ''}`.trim()) {
     console.log(`  channels: ${channels.length}  ·  30d views: ${analytics?.totals?.views ?? '—'}`);
     break;
   }
+  case 'backup': {
+    const res = await api('/api/admin/backup', 'POST');
+    const rows = Object.values(res.rows || {});
+    const total = rows.reduce((a, b) => a + b, 0);
+    if (args.download) {
+      const out = args.out === true ? path.basename(res.file) : args.out;
+      fs.writeFileSync(out, JSON.stringify(res, null, 2));
+      console.log(`✓ metadata → ${out}`);
+    }
+    console.log(`✓ backup written on the server: ${res.file}`);
+    console.log(`  ${total} rows across ${Object.keys(res.rows || {}).length} tables (db only — copy the data/ directory for media)`);
+    break;
+  }
+  case 'backups': {
+    const { backups } = await api('/api/admin/backups');
+    if (!backups.length) { console.log('  no backups yet — run: cca backup'); break; }
+    for (const b of backups) console.log(`  ${b.name.padEnd(52)} ${(b.bytes / 1024).toFixed(1).padStart(9)} KB  ${b.created_at}`);
+    break;
+  }
+  case 'restore': {
+    const file = rest[0] || die('usage: cca restore <file.json> (path relative to the server data/backups dir)');
+    if (!args.confirm) die('restore REPLACES the whole database — add --confirm');
+    const res = await api('/api/admin/restore', 'POST', { file });
+    const rows = Object.values(res.restored || {});
+    console.log(`✓ restored ${rows.reduce((a, b) => a + b, 0)} rows across ${Object.keys(res.restored || {}).length} tables`);
+    break;
+  }
+  case 'retention': {
+    const { settings } = await api('/api/settings');
+    const keys = Object.entries(settings).filter(([k]) => k.startsWith('retention.'));
+    for (const [k, v] of keys) console.log(`  ${k.padEnd(44)} ${v.value} days`);
+    const last = settings['retention.last_run'];
+    if (last) console.log(`  last run: ${last.value}`);
+    break;
+  }
+  case 'webhook': {
+    if (sub !== 'list' && sub !== 'test') {
+      console.log(`usage: cca webhook list | cca webhook test <id>`);
+      break;
+    }
+    if (sub === 'list') {
+      const { webhooks, events } = await api('/api/webhooks');
+      if (!webhooks.length) { console.log('  no webhooks — add one in Settings → Webhooks'); break; }
+      for (const w of webhooks) {
+        console.log(`  ${w.id}  ${String(w.url).slice(0, 52).padEnd(54)} ${w.events.join(',')} ${w.active ? '' : '(paused)'}`);
+      }
+      console.log(`  available events: ${events.join(', ')}`);
+    } else {
+      const id = rest[0] || die('usage: cca webhook test <webhookId>');
+      const res = await api(`/api/webhooks/${id}/test`, 'POST');
+      console.log(res.queued ? `✓ test ping queued (${res.queued} delivery)` : '⚠ no delivery queued — webhook inactive or event filtered');
+    }
+    break;
+  }
   default:
     console.log(`cca — Content Creation Agent CLI
 
@@ -117,7 +201,14 @@ switch (`${cmd || 'help'} ${sub || ''}`.trim()) {
   channel create --name "…" --mode stickman_code [--harness stickman_svg]
   channel use <id>             set the active channel
   channel mode <id> --mode kinetic --confirm   validated mode switch
+  channel export <id> [--out f]   channel config bundle (no secrets)
+  channel import <f.json>         clone a channel from a bundle
   provider test <configId>     run a provider connection test
   publish <productionId>       approve → publish targets (needs publish-scope token)
-  status                       studio summary`);
+  status                       studio summary
+  backup                       write a full DB backup on the server (admin)
+  backups                      list server backups
+  restore <file> --confirm     replace the DB from a backup (admin, destructive)
+  retention                    show data retention policy
+  webhook list | test <id>     manage webhooks`);
 }

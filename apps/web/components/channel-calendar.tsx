@@ -22,7 +22,7 @@ export function CalendarBody({ channelId, channel }: { channelId: string; channe
       <div className="card p-6">
         <h2 className="t-body-lg">Next 7 days</h2>
         <div className="grid grid-cols-7 gap-2 mt-5">
-          {days.map(d => {
+          {days.map((d, i) => {
             const iso = d.toISOString().slice(0, 10);
             const items = scheduled.filter((s: any) => (s.scheduled_for || "").slice(0, 10) === iso);
             const isToday = i === 0;
@@ -35,7 +35,9 @@ export function CalendarBody({ channelId, channel }: { channelId: string; channe
                       {s.platform} · {(s.scheduled_for || "").slice(11, 16)}
                     </div>
                   ))}
-                  {windows.short && i > 0 && windows.short.map((w: string) => null)}
+                  {i > 0 && !items.length && (windows.short || []).map((w: string) => (
+                    <span key={w} className="mono text-[11px] text-[#57534a]">{w} window</span>
+                  ))}
                 </div>
               </div>
             );

@@ -91,7 +91,7 @@ function Webhooks() {
         <p className="t-caption mt-6">No webhooks registered yet.</p>
       ) : (
         <div className="flex flex-col gap-4 mt-6">
-          {hooks.map(w => (
+          {hooks.map((w: any) => (
             <WebhookRow key={w.id} w={w} openDeliveries={openDeliveries === w.id}
               onToggle={() => toggle(w)} onRemove={() => remove(w)} onTest={() => test(w)}
               onOpenDeliveries={() => setOpenDeliveries(openDeliveries === w.id ? null : w.id)} />

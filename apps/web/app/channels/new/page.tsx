@@ -374,7 +374,7 @@ function StepPlatforms({ draft, set }: any) {
           <div className="grid sm:grid-cols-2 gap-3 mt-4">
             {PLATFORMS.map(([id, label, note]) => {
               const needs = id === "tiktok" || id === "instagram" ? ["9:16"] : id === "x" ? ["16:9", "9:16"] : [];
-              const incompatible = needs.length && !needs.includes(f.aspect_ratio);
+              const incompatible = needs.length > 0 && !needs.includes(f.aspect_ratio);
               return (
                 <label key={id} className={`flex items-start gap-3 card p-4 ${incompatible ? "opacity-40" : "cursor-pointer"}`}>
                   <input type="checkbox" disabled={incompatible} checked={f.targets.includes(id)} onChange={() => toggle(f.format, id)} />

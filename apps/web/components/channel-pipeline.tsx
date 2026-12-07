@@ -46,8 +46,8 @@ export function PipelineBody({ channelId, channel, initialProduction }: { channe
   const jobs = jobsData?.jobs || [];
   const productions = prodData?.productions || [];
   const ideas = ideasData?.ideas || [];
-  const inReview = productions.filter(p => ["needs_review", "needs_attention"].includes(p.status));
-  const done = productions.filter(p => !["needs_review", "needs_attention"].includes(p.status));
+  const inReview = productions.filter((p: any) => ["needs_review", "needs_attention"].includes(p.status));
+  const done = productions.filter((p: any) => !["needs_review", "needs_attention"].includes(p.status));
 
   return (
     <div className="flex flex-col gap-8">
@@ -126,7 +126,7 @@ export function PipelineBody({ channelId, channel, initialProduction }: { channe
           <p className="t-caption mt-3">Nothing waiting. Approvals land here with facts, rights and disclosure checks.</p>
         ) : (
           <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-5 mt-4">
-            {inReview.map(p => (
+            {inReview.map((p: any) => (
               <ProductionCard key={p.id} p={p} onReview={() => setReviewId(p.id)} />
             ))}
           </div>
@@ -138,7 +138,7 @@ export function PipelineBody({ channelId, channel, initialProduction }: { channe
         <section>
           <h2 className="t-heading-md">Produced</h2>
           <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-5 mt-4">
-            {done.slice(0, 9).map(p => <ProductionCard key={p.id} p={p} onReview={() => setReviewId(p.id)} />)}
+            {done.slice(0, 9).map((p: any) => <ProductionCard key={p.id} p={p} onReview={() => setReviewId(p.id)} />)}
           </div>
         </section>
       )}

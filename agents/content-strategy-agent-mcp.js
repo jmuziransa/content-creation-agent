@@ -2,7 +2,7 @@
 'use strict';
 
 // Backwards-compatible entrypoint referenced by mcp/content-strategy-agent.mcp.json.
-// Delegates directly to the unified YouTube Automation Agent MCP server.
+// Delegates directly to the unified Content Creation Agent MCP server.
 const { startMCPServer } = require('../mcp/server');
 
 if (require.main === module) {

@@ -2,7 +2,7 @@ const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
-const REPOSITORY = process.env.GITHUB_REPOSITORY || 'darkzOGx/youtube-automation-agent';
+const REPOSITORY = process.env.GITHUB_REPOSITORY || 'jmuziransa/content-creation-agent';
 const REPORT_ROOT = path.join(__dirname, '..', '..', 'reports', 'growth');
 const now = new Date();
 const snapshotDate = now.toISOString().slice(0, 10);
@@ -96,7 +96,7 @@ function selectForkCandidates(forks) {
 
 function markdownBaseline(snapshot) {
   const lines = [
-    `# YouTube Automation Agent growth baseline — ${snapshot.snapshotDate}`,
+    `# Content Creation Agent growth baseline — ${snapshot.snapshotDate}`,
     '',
     `Captured at ${snapshot.capturedAt}. GitHub traffic and clone figures are rolling aggregates and are not cohort-aligned.`,
     '',
@@ -141,7 +141,7 @@ function markdownBaseline(snapshot) {
 
 function markdownForks(census) {
   const lines = [
-    `# YouTube Automation Agent public fork census — ${census.snapshotDate}`,
+    `# Content Creation Agent public fork census — ${census.snapshotDate}`,
     '',
     `GitHub's repository summary reported ${census.repositoryForkCount.toLocaleString()} forks. The paginated REST census returned ${census.totalForks.toLocaleString()} unique public fork records and compared ${census.comparedCandidates} high-signal candidates with upstream.`,
     '',

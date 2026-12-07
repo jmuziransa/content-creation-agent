@@ -33,7 +33,7 @@ red()   { printf '\033[1;31m%s\033[0m\n' "$*"; }
 
 usage() {
   cat <<EOF
-cloudflare-tunnel.sh — expose the local YouTube Automation Agent dashboard
+cloudflare-tunnel.sh — expose the local Content Creation Agent dashboard
 through a free, temporary public Cloudflare URL (no account required).
 
 Usage:

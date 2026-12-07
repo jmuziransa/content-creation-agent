@@ -708,7 +708,7 @@ class YouTubeAutomationMCPServer {
               resources: { subscribe: false, listChanged: false }
             },
             serverInfo: {
-              name: 'youtube-automation-agent',
+              name: 'content-creation-agent',
               version
             }
           }

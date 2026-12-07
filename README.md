@@ -1,13 +1,13 @@
-# YouTube Automation Agent
+# Content Creation Agent
 
 **The open-source AI agent that runs a YouTube channel end to end, with you approving every video before it goes out.**
 
 It runs one channel—or an isolated portfolio of channels—end to end: spots outlier topics, ingests URLs or GitHub repos, writes scripts, generates narration and visuals, masters real MP4s to `-14 LUFS` broadcast loudness with kinetic captions and motion, dubs into 10 languages, exports multi-platform distribution packs, schedules approved videos, and learns from analytics and comments. It runs on your own machine with your own API keys—or 100% locally with Ollama and local TTS.
 
-[![CI](https://github.com/darkzOGx/youtube-automation-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/darkzOGx/youtube-automation-agent/actions/workflows/ci.yml)
+[![CI](https://github.com/jmuziransa/content-creation-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/jmuziransa/content-creation-agent/actions/workflows/ci.yml)
 [![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node.js 18.17+](https://img.shields.io/badge/node-18.17%2B-43853d.svg)](package.json)
-[![Releases](https://img.shields.io/github/v/release/darkzOGx/youtube-automation-agent?label=release)](https://github.com/darkzOGx/youtube-automation-agent/releases)
+[![Releases](https://img.shields.io/github/v/release/jmuziransa/content-creation-agent?label=release)](https://github.com/jmuziransa/content-creation-agent/releases)
 
 ## What's New
 
@@ -26,12 +26,12 @@ It runs one channel—or an isolated portfolio of channels—end to end: spots o
   - Added **Ollama** (`OLLAMA_MODEL`, `OLLAMA_BASE_URL`) and **LM Studio / vLLM** (`LOCAL_LLM_BASE_URL`) local LLMs plus zero-key local narration via **Kokoro / OpenAI-compatible TTS** (`KOKORO_TTS_URL`), **Edge-TTS** (`EDGE_TTS_VOICE`), and **Piper** (`PIPER_MODEL_PATH`).
   - Added **Local Studio Mode** so you can generate real MP4s, Shorts, export packs, and dubs immediately without setting up Google Cloud Console OAuth first.
   - Added `npm run demo` — an isolated temporary SQLite sandbox pre-populated across every studio (publishing hard-blocked) so anyone can explore the dashboard in 5 seconds with zero API keys.
-  - Added official `Dockerfile`, `docker-compose.yml` (with an optional `--profile local` Ollama service), `render.yaml`, and a full `npx youtube-automation-agent` CLI (`create`, `demo`, `recipes`, `export-pack`, `receipt`, `mcp`).
+  - Added official `Dockerfile`, `docker-compose.yml` (with an optional `--profile local` Ollama service), `render.yaml`, and a full `npx content-creation-agent` CLI (`create`, `demo`, `recipes`, `export-pack`, `receipt`, `mcp`).
 - **Content Opportunity Radar (Outlier Finder) & Localization / Dubbing Studio**
   - Added **Outlier Radar** (`Outlier radar` view + `/api/opportunities/*`): detects competitor breakout videos (2.5x–10x above channel median), mines audience-requested themes, scores demand/fit/freshness/gap transparently without inventing missing signals, and feeds approved opportunities into Autonomous Operator planning.
   - Added **Localization & Dubbing Studio** (`/api/content/:id/localizations`): translates titles, descriptions, tags, scripts, and captions into **10 languages** (Spanish, Hindi, Portuguese, French, German, Arabic, Japanese, Korean, Indonesian, Italian), muxes standalone dubbed MP4s reusing original visuals at zero extra video spend, enforces separate per-language approval, publishes localized metadata & captions via YouTube APIs, and generates a YouTube Studio multi-audio handoff checklist.
 - **MCP Server, URL/GitHub Repo Ingest, Channel Recipes & Shareable Review Tools**
-  - Shipped a real JSON-RPC 2.0 stdio **MCP Server** (`mcp/server.js`) and reusable agent skill (`skills/youtube-automation-agent/SKILL.md`) for Claude Code, Cursor, Windsurf, and Antigravity (and fixed the legacy `agents/content-strategy-agent-mcp.js` entrypoint).
+  - Shipped a real JSON-RPC 2.0 stdio **MCP Server** (`mcp/server.js`) and reusable agent skill (`skills/content-creation-agent/SKILL.md`) for Claude Code, Cursor, Windsurf, and Antigravity (and fixed the legacy `agents/content-strategy-agent-mcp.js` entrypoint).
   - Added **URL / GitHub Repo / Blog → Video + 3 Shorts** ingestion (`/api/ingest-url`, `--from-url`) with SSRF protection and automatic Evidence Desk provenance, plus **5 one-click Viral Channel Recipes** (`faceless-history`, `ai-tech-digest`, `storytime-shorts`, `github-repo-explainer`, `quiz-did-you-know`).
   - Added **YouTube Feed Simulator** (Desktop/Mobile & Dark/Light thumbnail legibility preview), **Shareable Run Receipt Cards** (1200×630 SVG + one-click X/Markdown copy), and **Multi-Platform Export Packs** (YouTube Shorts, TikTok, Instagram Reels, X Thread, LinkedIn).
 
@@ -67,8 +67,8 @@ It runs one channel—or an isolated portfolio of channels—end to end: spots o
 ### Option A: Explore the interactive dashboard in 5 seconds (zero API keys)
 
 ```bash
-git clone https://github.com/darkzOGx/youtube-automation-agent.git
-cd youtube-automation-agent
+git clone https://github.com/jmuziransa/content-creation-agent.git
+cd content-creation-agent
 npm install
 npm run demo
 ```
@@ -80,8 +80,8 @@ Opens `http://localhost:3456` on an isolated temporary sandbox database so you c
 You only need **Node.js 18.17+** and **any one text provider**—including **100% free local Ollama** (`OLLAMA_MODEL=llama3.3`) or free-tier **Google Gemini** (`GEMINI_API_KEY`):
 
 ```bash
-git clone https://github.com/darkzOGx/youtube-automation-agent.git
-cd youtube-automation-agent
+git clone https://github.com/jmuziransa/content-creation-agent.git
+cd content-creation-agent
 npm install
 npx playwright install chromium   # renders local motion videos; on Linux add --with-deps
 npm run walkthrough               # pick Gemini, Ollama, OpenAI, etc. — skip YouTube for now!
@@ -92,8 +92,8 @@ Or run straight from the CLI or Docker:
 
 ```bash
 # CLI one-liner (topic, niche recipe, or any GitHub repo / blog URL)
-npx youtube-automation-agent create "Why the Concorde failed" --short --recipe faceless-history
-npx youtube-automation-agent create --from-url https://github.com/darkzOGx/youtube-automation-agent --short
+npx content-creation-agent create "Why the Concorde failed" --short --recipe faceless-history
+npx content-creation-agent create --from-url https://github.com/jmuziransa/content-creation-agent --short
 
 # Docker (Node + Chromium + FFmpeg pre-baked; add `--profile local` to bundle Ollama)
 docker compose up -d
@@ -113,12 +113,12 @@ When you're ready to publish directly to YouTube, pull live retention curves, or
 
 ## Use from Claude Code, Cursor, Windsurf, or Antigravity (MCP Server)
 
-Add the built-in MCP server (`mcp/server.js`, skill in `skills/youtube-automation-agent/SKILL.md`) to control your channel pipeline directly from chat:
+Add the built-in MCP server (`mcp/server.js`, skill in `skills/content-creation-agent/SKILL.md`) to control your channel pipeline directly from chat:
 
 ```json
 {
   "mcpServers": {
-    "youtube-automation-agent": {
+    "content-creation-agent": {
       "command": "node",
       "args": ["mcp/server.js"]
     }
@@ -212,7 +212,7 @@ Details are in the [feature guide](docs/features.md#automation-schedule).
 - [AI providers](docs/providers.md): text, narration, image, and video providers with keys and limits.
 - [API reference](docs/api.md): every HTTP route the dashboard server exposes, for example `POST /generate` with `x-api-key`.
 - [Troubleshooting](docs/troubleshooting.md): fixes for setup, sign-in, and generation problems.
-- [Changelog](CHANGELOG.md) and [releases](https://github.com/darkzOGx/youtube-automation-agent/releases).
+- [Changelog](CHANGELOG.md) and [releases](https://github.com/jmuziransa/content-creation-agent/releases).
 
 The three problems people hit most:
 
@@ -222,7 +222,7 @@ The three problems people hit most:
 | Google sign-in shows `Error 403: access_denied` | Add your Google account as a test user under **Google Auth Platform → Audience**. |
 | No video is produced, or it's marked simulated | Read the ✗ lines in the startup capability check, and make sure you ran `npx playwright install chromium`. |
 
-Questions and setup help go in [Discussions](https://github.com/darkzOGx/youtube-automation-agent/discussions).
+Questions and setup help go in [Discussions](https://github.com/jmuziransa/content-creation-agent/discussions).
 
 ## Contributing
 
@@ -230,7 +230,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for ground rules, project structure, and 
 
 ```bash
 git clone <your-fork>
-cd youtube-automation-agent
+cd content-creation-agent
 npm install
 npm run lint   # CI runs this on every PR
 npm test
@@ -240,7 +240,9 @@ Made something real with it? Share verified output in [examples](examples/README
 
 ## Built by
 
-[@darkzOGx](https://github.com/darkzOGx), a solo builder shipping AI automation and developer tools. Find me on [X](https://x.com/darkzOGx) and [laderalabs.io](https://laderalabs.io). If YouTube Automation Agent saves you time, a star helps it reach more developers.
+This repository is a fork of [darkzOGx/youtube-automation-agent](https://github.com/darkzOGx/youtube-automation-agent) (MIT), continued as **Content Creation Agent**.
+
+[@darkzOGx](https://github.com/darkzOGx), a solo builder shipping AI automation and developer tools. Find me on [X](https://x.com/darkzOGx) and [laderalabs.io](https://laderalabs.io). If Content Creation Agent saves you time, a star helps it reach more developers.
 
 ## License
 

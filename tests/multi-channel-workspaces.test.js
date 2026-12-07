@@ -4,7 +4,7 @@ const fs = require('fs').promises;
 const os = require('os');
 const path = require('path');
 const { Database } = require('../database/db');
-const { YouTubeAutomationAgent } = require('../index');
+const { ContentCreationAgent } = require('../index');
 const { assertSafeWorkspaceId } = require('../utils/channel-workspace-manager');
 
 async function testMultiChannelMigrationAndIsolation() {
@@ -28,7 +28,7 @@ async function testMultiChannelMigrationAndIsolation() {
   await fs.mkdir(configRoot, { recursive: true });
 
   // 2. Pre-seed legacy single-channel data BEFORE initializing Multi-Channel Command Center
-  const legacyDbPath = path.join(dataRoot, 'youtube_automation.db');
+  const legacyDbPath = path.join(dataRoot, 'content_creation.db');
   const legacyDb = new Database({ dbPath: legacyDbPath });
   await legacyDb.initialize();
   await legacyDb.saveChannelProfile({
@@ -84,7 +84,7 @@ async function testMultiChannelMigrationAndIsolation() {
   );
 
   // 3. Boot full agent and verify lossless default workspace adoption
-  const agent = new YouTubeAutomationAgent({ dataRoot, configRoot });
+  const agent = new ContentCreationAgent({ dataRoot, configRoot });
   const ok = await agent.initialize();
   if (!ok) throw new Error('Multi-channel agent failed to initialize over legacy single-channel data');
 
@@ -220,7 +220,7 @@ async function testMultiChannelMigrationAndIsolation() {
       throw new Error('Failed to archive secondary workspace');
     }
     // Archived DB file remains safely preserved on disk
-    const preservedStat = await fs.stat(path.join(dataRoot, 'workspaces', 'finance-brief', 'youtube_automation.db'));
+    const preservedStat = await fs.stat(path.join(dataRoot, 'workspaces', 'finance-brief', 'content_creation.db'));
     if (!preservedStat.isFile() || preservedStat.size === 0) {
       throw new Error('Archiving a workspace must preserve its SQLite database on disk');
     }

@@ -1,5 +1,5 @@
 /* ============================================================
-   YouTube Automation Agent console enhancement layer — command palette,
+   Content Creation Agent console enhancement layer — command palette,
    shortcuts, instrumentation. Loads after app.js; touches nothing internal.
    Motion is limited to the boot fade, dialogs, toasts, and data refreshes.
    Cross-file globals below are declared by app.js.
@@ -34,7 +34,7 @@
   const VIEW_META = {
     overview: ['OPERATOR OVERVIEW', 'Know what happens next.', 'Overview'],
     portfolio: ['MULTI-CHANNEL COMMAND CENTER', 'Run every channel with strict isolation.', 'Multi-channel'],
-    operator: ['AUTONOMOUS OPERATOR', 'Give YouTube Automation Agent the strategy.', 'Operator'],
+    operator: ['AUTONOMOUS OPERATOR', 'Give Content Creation Agent the strategy.', 'Operator'],
     pipeline: ['CONTENT OPERATIONS', 'From idea to published.', 'Pipeline'],
     radar: ['OUTLIER RADAR', 'Find proven demand before producing.', 'Outlier Radar'],
     calendar: ['EDITORIAL PLANNING', 'Plan before you generate.', 'Calendar'],
@@ -53,7 +53,7 @@
       const changed = view !== currentView;
       currentView = view;
       baseSwitchView(view);
-      document.title = `${VIEW_META[view][2]} · YouTube Automation Agent`;
+      document.title = `${VIEW_META[view][2]} · Content Creation Agent`;
       if (changed) window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
     };
   }
@@ -111,7 +111,7 @@
         <kbd>esc</kbd>
       </div>
       <div class="cmdk-list" role="listbox" aria-label="Commands"></div>
-      <div class="cmdk-foot"><span><kbd>↑</kbd><kbd>↓</kbd> navigate</span><span><kbd>↵</kbd> run</span><span class="cmdk-brand">YouTube Automation Agent console</span></div>
+      <div class="cmdk-foot"><span><kbd>↑</kbd><kbd>↓</kbd> navigate</span><span><kbd>↵</kbd> run</span><span class="cmdk-brand">Content Creation Agent console</span></div>
     </div>`;
   document.body.appendChild(palette);
   const listEl = palette.querySelector('.cmdk-list');

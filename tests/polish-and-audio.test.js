@@ -122,7 +122,7 @@ async function testTTSOrderedFallbackAndRetirementHint() {
 }
 
 async function testSecurityStudioSettingsAndSSE() {
-  const { YouTubeAutomationAgent } = require('../index');
+  const { ContentCreationAgent } = require('../index');
 
   // 1. Verify dead AZURE_SPEECH_KEY does NOT falsely pass TTS capability check
   const savedAzure = process.env.AZURE_SPEECH_KEY;
@@ -135,7 +135,7 @@ async function testSecurityStudioSettingsAndSSE() {
     delete process.env.GEMINI_API_KEY;
     delete process.env.ELEVENLABS_API_KEY;
 
-    const bareAgent = new YouTubeAutomationAgent();
+    const bareAgent = new ContentCreationAgent();
     bareAgent.credentials = {
       credentials: {},
       tokens: {},
@@ -154,7 +154,7 @@ async function testSecurityStudioSettingsAndSSE() {
   }
 
   // 2. Verify non-loopback requireAPIKey fail-closed guard
-  const guardAgent = new YouTubeAutomationAgent();
+  const guardAgent = new ContentCreationAgent();
   guardAgent.listenHost = '0.0.0.0';
   const middleware = guardAgent.requireAPIKey();
   let blockedStatus = null;
@@ -177,7 +177,7 @@ async function testSecurityStudioSettingsAndSSE() {
   }
 
   // 3. Verify Studio settings persistence + live SSE event broadcast
-  const demoAgent = new YouTubeAutomationAgent({ demoMode: true });
+  const demoAgent = new ContentCreationAgent({ demoMode: true });
   await demoAgent.initialize();
   const server = await new Promise(resolve => {
     const s = demoAgent.app.listen(0, '127.0.0.1', () => resolve(s));

@@ -33,10 +33,10 @@ function parseArgs(argv = []) {
 
 function printHelp() {
   console.log(`
-${chalk.cyan.bold(`YouTube Automation Agent v${version}`)}
+${chalk.cyan.bold(`Content Creation Agent v${version}`)}
 
 ${chalk.white.bold('Usage:')}
-  youtube-automation-agent <command> [options]
+  content-creation-agent <command> [options]
 
 ${chalk.white.bold('Commands:')}
   start                             Launch the operator dashboard & scheduler (default)
@@ -56,15 +56,15 @@ ${chalk.white.bold('Commands:')}
   receipt <productionId>            Generate a shareable Run Receipt (SVG + Markdown summary)
 
 ${chalk.white.bold('Examples:')}
-  npx youtube-automation-agent demo
-  npx youtube-automation-agent create "Why the Concorde failed" --short --recipe faceless-history
-  npx youtube-automation-agent create --from-url https://github.com/darkzOGx/youtube-automation-agent --short
-  npx youtube-automation-agent mcp
+  npx content-creation-agent demo
+  npx content-creation-agent create "Why the Concorde failed" --short --recipe faceless-history
+  npx content-creation-agent create --from-url https://github.com/jmuziransa/content-creation-agent --short
+  npx content-creation-agent mcp
 `);
 }
 
 async function runCreate({ args, flags }) {
-  const { YouTubeAutomationAgent } = require('../index');
+  const { ContentCreationAgent } = require('../index');
   const { SourceIngestService } = require('../utils/source-ingest-service');
 
   let input = {
@@ -96,10 +96,10 @@ async function runCreate({ args, flags }) {
     console.log(chalk.green(`✓ Ingested "${ingested.title}" (${ingested.kind})`));
   }
 
-  const agent = new YouTubeAutomationAgent();
+  const agent = new ContentCreationAgent();
   const ok = await agent.initialize();
   if (!ok || agent.setupRequired) {
-    console.error(chalk.red('No AI text provider is configured. Run `youtube-automation-agent walkthrough` or set GEMINI_API_KEY / OLLAMA_MODEL.'));
+    console.error(chalk.red('No AI text provider is configured. Run `content-creation-agent walkthrough` or set GEMINI_API_KEY / OLLAMA_MODEL.'));
     process.exitCode = 1;
     return;
   }
@@ -143,15 +143,15 @@ async function main(argv = process.argv.slice(2)) {
 
   switch (parsed.command) {
     case 'start': {
-      const { YouTubeAutomationAgent } = require('../index');
-      const agent = new YouTubeAutomationAgent();
+      const { ContentCreationAgent } = require('../index');
+      const agent = new ContentCreationAgent();
       await agent.start();
       return;
     }
     case 'demo': {
       process.env.DEMO_MODE = '1';
-      const { YouTubeAutomationAgent } = require('../index');
-      const agent = new YouTubeAutomationAgent({ demoMode: true });
+      const { ContentCreationAgent } = require('../index');
+      const agent = new ContentCreationAgent({ demoMode: true });
       await agent.start();
       return;
     }
@@ -175,7 +175,7 @@ async function main(argv = process.argv.slice(2)) {
         console.log(`${chalk.green.bold(recipe.id)}  [${recipe.badge}]`);
         console.log(`  ${chalk.white(recipe.name)} — ${recipe.tagline}`);
         console.log(`  Format: ${recipe.style} · Length: ${recipe.length} · Captions: ${recipe.captionStyle}`);
-        console.log(`  Example: ${chalk.gray(`youtube-automation-agent create --recipe ${recipe.id}`)}\n`);
+        console.log(`  Example: ${chalk.gray(`content-creation-agent create --recipe ${recipe.id}`)}\n`);
       }
       return;
     }
@@ -186,7 +186,7 @@ async function main(argv = process.argv.slice(2)) {
     case 'export-pack': {
       const productionId = parsed.args[0];
       if (!productionId) {
-        console.error(chalk.red('Usage: youtube-automation-agent export-pack <productionId>'));
+        console.error(chalk.red('Usage: content-creation-agent export-pack <productionId>'));
         process.exitCode = 1;
         return;
       }
@@ -205,7 +205,7 @@ async function main(argv = process.argv.slice(2)) {
     case 'receipt': {
       const productionId = parsed.args[0];
       if (!productionId) {
-        console.error(chalk.red('Usage: youtube-automation-agent receipt <productionId>'));
+        console.error(chalk.red('Usage: content-creation-agent receipt <productionId>'));
         process.exitCode = 1;
         return;
       }

@@ -725,7 +725,7 @@ class CredentialManager {
 
   // Setup wizard
   async runSetupWizard() {
-    console.log(chalk.cyan.bold('\n🚀 YouTube Automation Agent Setup Wizard'));
+    console.log(chalk.cyan.bold('\n🚀 Content Creation Agent Setup Wizard'));
     console.log(chalk.gray('Let\'s configure your credentials and settings...\n'));
 
     const setupSteps = [

@@ -143,7 +143,7 @@ function safeEqualSecret(actual, expected) {
   return crypto.timingSafeEqual(a, b);
 }
 
-class YouTubeAutomationAgent {
+class ContentCreationAgent {
   constructor(options = {}) {
     this.logger = new Logger('MainAgent');
     this.app = express();
@@ -216,7 +216,7 @@ class YouTubeAutomationAgent {
 
   async initialize() {
     try {
-      console.log(chalk.cyan.bold(`\n🎬 YouTube Automation Agent v${version}${this.demoMode ? ' [INTERACTIVE DEMO SANDBOX]' : ''}`));
+      console.log(chalk.cyan.bold(`\n🎬 Content Creation Agent v${version}${this.demoMode ? ' [INTERACTIVE DEMO SANDBOX]' : ''}`));
       console.log(chalk.gray('─'.repeat(50)));
 
       if (this.demoMode) {
@@ -329,7 +329,7 @@ class YouTubeAutomationAgent {
 
       // Setup API endpoints once; workspace middleware routes requests to the target channel      this.setupAPI();
       this.isInitialized = true;
-      this.logger.success(`YouTube Automation Agent initialized (${this.workspaces.listWorkspaces().length} channel workspace(s) active)!`);
+      this.logger.success(`Content Creation Agent initialized (${this.workspaces.listWorkspaces().length} channel workspace(s) active)!`);
       return true;
     } catch (error) {
       this.logger.error('Failed to initialize:', error);
@@ -3125,7 +3125,7 @@ class YouTubeAutomationAgent {
     const HOST = process.env.HOST || '127.0.0.1';
     this.listenHost = HOST;
     this.app.listen(PORT, HOST, () => {
-      console.log(chalk.green(`\n✅ YouTube Automation Agent running on ${HOST}:${PORT}`));
+      console.log(chalk.green(`\n✅ Content Creation Agent running on ${HOST}:${PORT}`));
       if (!isLoopbackHost(HOST) && !String(process.env.API_KEY || '').trim()) {
         console.log(chalk.yellow(`⚠️  HOST=${HOST} has no API_KEY configured. Mutating API routes will reject requests until API_KEY is set.`));
       }
@@ -3150,11 +3150,11 @@ class YouTubeAutomationAgent {
 
 // Start the agent
 if (require.main === module) {
-  const agent = new YouTubeAutomationAgent();
+  const agent = new ContentCreationAgent();
   agent.start().catch(error => {
     console.error(chalk.red('Fatal error:'), error);
     process.exit(1);
   });
 }
 
-module.exports = { YouTubeAutomationAgent };
+module.exports = { ContentCreationAgent };

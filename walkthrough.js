@@ -250,7 +250,7 @@ class SetupWalkthrough {
   }
 
   async run() {
-    console.log(chalk.cyan.bold('\n🧭 YouTube Automation Agent — Guided Walkthrough'));
+    console.log(chalk.cyan.bold('\n🧭 Content Creation Agent — Guided Walkthrough'));
     console.log(chalk.gray('═'.repeat(60)));
     console.log(chalk.white('This takes about 10–15 minutes and explains everything as you go.'));
     console.log(chalk.white('Every step can be skipped and finished later — your progress is'));
@@ -432,7 +432,7 @@ class SetupWalkthrough {
     const { providerId } = await inquirer.prompt([{
       type: 'list',
       name: 'providerId',
-      message: 'Which video provider should YouTube Automation Agent use?',
+      message: 'Which video provider should Content Creation Agent use?',
       choices: Object.entries(VIDEO_PROVIDER_GUIDE).map(([value, guide]) => ({ name: guide.label, value }))
     }]);
     const guide = VIDEO_PROVIDER_GUIDE[providerId];

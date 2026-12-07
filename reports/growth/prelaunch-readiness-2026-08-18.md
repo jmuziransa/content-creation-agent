@@ -1,4 +1,4 @@
-# YouTube Automation Agent pre-launch readiness — 2026-08-18
+# Content Creation Agent pre-launch readiness — 2026-08-18
 
 ## Completed in repository
 

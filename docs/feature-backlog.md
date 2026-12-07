@@ -1,6 +1,6 @@
-# YouTube Automation Agent — Expanded Feature Backlog (Deep Research Edition, v2)
+# Content Creation Agent — Expanded Feature Backlog (Deep Research Edition, v2)
 
-> Detailed product & engineering backlog for `youtube-automation-agent`.  
+> Detailed product & engineering backlog for `content-creation-agent`.  
 > Built on top of the existing pipeline (Research → Plan → Script → Produce → Review → Publish → Repurpose → Localize → Distribute → Learn → Engage).  
 > Core principles preserved: self-hosted, human approval gates, real media only, fail-closed, no simulated publishing.  
 >  
@@ -822,6 +822,6 @@ This structure lets a pure stock-history channel stay almost free, a stickman ch
 
 ---
 
-*Document generated and expanded for the youtube-automation-agent project after deep research into current faceless formats, stickman production methods, satisfying/ambient channels, and code-driven video tools.*  
+*Document generated and expanded for the content-creation-agent project after deep research into current faceless formats, stickman production methods, satisfying/ambient channels, and code-driven video tools.*  
 *v2 adds agent workflow orchestration, programmatic engine selection matrix, voice-cloning compliance guardrails, seamless-loop algorithmization, AI-disclosure automation, cost telemetry, MCP tool surface expansion, and operational observability.*  
 *Keep this file in the repo (e.g. `docs/feature-backlog.md`) and update it as items move to “Done”.*

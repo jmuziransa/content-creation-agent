@@ -1,6 +1,6 @@
 # Feature guide
 
-Detailed walkthroughs of each part of YouTube Automation Agent. For installation and configuration, start with the [README](../README.md).
+Detailed walkthroughs of each part of Content Creation Agent. For installation and configuration, start with the [README](../README.md).
 
 - [Multi-Channel Command Center](#multi-channel-command-center)
 - [Production readiness](#production-readiness)
@@ -25,7 +25,7 @@ Review Studio, mentioned throughout, is the **Content review** panel for each vi
 
 Open **Multi-channel** in the sidebar (or switch channels from the topbar workspace selector) to operate multiple channels without cross-channel leakage. Existing single-channel installations are automatically adopted in-place as the `default` workspace with all productions, checkpoints, schedules, and credentials intact.
 
-Each additional channel workspace gets its own SQLite database (`data/workspaces/<id>/youtube_automation.db`), private `0600` credential and OAuth token files (`config/workspaces/<id>/`), isolated media directories, independent readiness/approval/monthly-budget gates, and separate learning baselines. Enable **Strict key isolation** when creating a workspace if it must not inherit global `.env` AI keys; YouTube OAuth credentials and tokens are always strictly isolated per channel. Requests and background jobs bind to their target workspace via `x-workspace-id` (stored per browser tab in `sessionStorage`), and unknown workspace IDs fail closed with `404`.
+Each additional channel workspace gets its own SQLite database (`data/workspaces/<id>/content_creation.db`), private `0600` credential and OAuth token files (`config/workspaces/<id>/`), isolated media directories, independent readiness/approval/monthly-budget gates, and separate learning baselines. Enable **Strict key isolation** when creating a workspace if it must not inherit global `.env` AI keys; YouTube OAuth credentials and tokens are always strictly isolated per channel. Requests and background jobs bind to their target workspace via `x-workspace-id` (stored per browser tab in `sessionStorage`), and unknown workspace IDs fail closed with `404`.
 
 ## Production readiness
 
@@ -161,8 +161,8 @@ Each language package preserves proper nouns, factual claims, scene timing, synt
 
 ## Viral Channel Recipes & URL / GitHub Repo Ingest
 
-- **Channel Recipes:** Pick a built-in niche recipe (`faceless-history`, `ai-tech-digest`, `storytime-shorts`, `github-repo-explainer`, `quiz-did-you-know`) from the dashboard, CLI (`youtube-automation-agent recipes`), or MCP server to pre-fill format, length, captions, and editorial guardrails.
-- **URL / GitHub Repo → Video + 3 Shorts:** Paste any public GitHub repository URL, release note, blog post, or article into **Create video → Ingest URL** (or run `npx youtube-automation-agent create --from-url <url> --short`). Private/loopback hosts are blocked, key takeaways are extracted, and the original URL is preserved for Evidence Desk provenance.
+- **Channel Recipes:** Pick a built-in niche recipe (`faceless-history`, `ai-tech-digest`, `storytime-shorts`, `github-repo-explainer`, `quiz-did-you-know`) from the dashboard, CLI (`content-creation-agent recipes`), or MCP server to pre-fill format, length, captions, and editorial guardrails.
+- **URL / GitHub Repo → Video + 3 Shorts:** Paste any public GitHub repository URL, release note, blog post, or article into **Create video → Ingest URL** (or run `npx content-creation-agent create --from-url <url> --short`). Private/loopback hosts are blocked, key takeaways are extracted, and the original URL is preserved for Evidence Desk provenance.
 
 ## YouTube Feed Simulator, Run Receipts & Export Packs
 
@@ -172,7 +172,7 @@ Each language package preserves proper nouns, factual claims, scene timing, synt
 
 ## MCP Server & Interactive Demo Sandbox
 
-- **MCP Server:** Run `npm run mcp` or `npx youtube-automation-agent mcp` (configured in `mcp/youtube-automation-agent.mcp.json` and `skills/youtube-automation-agent/SKILL.md`) to drive pipeline status, recipes, URL ingest, Shorts drafting, export packs, receipts, and outlier radar directly from Claude Code, Cursor, Windsurf, or Antigravity.
+- **MCP Server:** Run `npm run mcp` or `npx content-creation-agent mcp` (configured in `mcp/content-creation-agent.mcp.json` and `skills/content-creation-agent/SKILL.md`) to drive pipeline status, recipes, URL ingest, Shorts drafting, export packs, receipts, and outlier radar directly from Claude Code, Cursor, Windsurf, or Antigravity.
 - **Interactive Demo Sandbox:** Run `npm run demo` to launch the full dashboard against an isolated temporary SQLite database pre-populated with clearly labeled sandbox data and live YouTube publishing disabled.
 
 ## Automation schedule
@@ -195,7 +195,7 @@ Recommendations require at least two real measurements, and format or style comp
 
 The dashboard calculates setup, first-real-MP4, approval, publication, and repeat-generation milestones locally from SQLite and files on disk. A video counts only when a non-simulated `.mp4` with an MP4 container signature still exists.
 
-Anonymous milestone reporting is disabled by default and has no built-in collector. It activates only when you explicitly set both `ANONYMOUS_TELEMETRY_ENABLED` and `ANONYMOUS_TELEMETRY_ENDPOINT`. The allowlisted payload contains the milestone name and time, YouTube Automation Agent version, OS family, Node major version, and a random installation ID. It never includes credentials, channel data, prompts, topics, titles, filenames, or video contents.
+Anonymous milestone reporting is disabled by default and has no built-in collector. It activates only when you explicitly set both `ANONYMOUS_TELEMETRY_ENABLED` and `ANONYMOUS_TELEMETRY_ENDPOINT`. The allowlisted payload contains the milestone name and time, Content Creation Agent version, OS family, Node major version, and a random installation ID. It never includes credentials, channel data, prompts, topics, titles, filenames, or video contents.
 
 ## Visual mode spectrum (backlog v2)
 

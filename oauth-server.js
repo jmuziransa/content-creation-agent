@@ -39,7 +39,7 @@ class OAuthServer {
         
         res.send(`
           <h1>🎉 Authentication Successful!</h1>
-          <p>Your YouTube Automation Agent has been successfully authorized!</p>
+          <p>Your Content Creation Agent has been successfully authorized!</p>
           <p>You can close this window and return to the terminal.</p>
           <style>
             body { font-family: Arial, sans-serif; text-align: center; padding: 50px; }
@@ -47,7 +47,7 @@ class OAuthServer {
           </style>
         `);
         
-        console.log(chalk.green('\n✅ Authentication successful! Starting YouTube Automation Agent...'));
+        console.log(chalk.green('\n✅ Authentication successful! Starting Content Creation Agent...'));
         
         // Close the server after successful auth
         setTimeout(() => {
@@ -63,7 +63,7 @@ class OAuthServer {
 
     this.app.get('/', (req, res) => {
       res.send(`
-        <h1>🎬 YouTube Automation Agent</h1>
+        <h1>🎬 Content Creation Agent</h1>
         <p>OAuth callback server is running...</p>
         <p>Please complete the authorization process.</p>
         <style>
@@ -98,7 +98,7 @@ class OAuthServer {
   }
 
   async startMainApplication() {
-    console.log(chalk.cyan('\n🚀 Starting YouTube Automation Agent...'));
+    console.log(chalk.cyan('\n🚀 Starting Content Creation Agent...'));
     
     // Import and start the main application
     const { spawn } = require('child_process');
@@ -145,7 +145,7 @@ class OAuthServer {
       state: this.expectedOAuthState
     });
 
-    console.log(chalk.cyan.bold('\n🎬 YouTube Automation Agent - OAuth Setup'));
+    console.log(chalk.cyan.bold('\n🎬 Content Creation Agent - OAuth Setup'));
     console.log(chalk.gray('═'.repeat(60)));
     console.log(chalk.cyan('\n🔗 Please visit this URL to authorize the application:'));
     console.log(chalk.blue.underline(authUrl));

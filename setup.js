@@ -16,9 +16,9 @@ class YouTubeAutomationSetup {
   }
 
   async run() {
-    console.log(chalk.cyan.bold('\n🎬 YouTube Automation Agent Setup'));
+    console.log(chalk.cyan.bold('\n🎬 Content Creation Agent Setup'));
     console.log(chalk.gray('═'.repeat(60)));
-    console.log(chalk.cyan('Welcome to the YouTube Automation Agent setup wizard!'));
+    console.log(chalk.cyan('Welcome to the Content Creation Agent setup wizard!'));
     console.log(chalk.gray('This will configure your system for fully automated YouTube content creation.\n'));
 
     const { mode } = await inquirer.prompt([{
@@ -112,7 +112,7 @@ class YouTubeAutomationSetup {
   async createEnvironmentFile() {
     console.log(chalk.cyan('\n🔧 Creating environment configuration...'));
     
-    const envContent = `# YouTube Automation Agent Environment Configuration
+    const envContent = `# Content Creation Agent Environment Configuration
 # Generated on ${new Date().toISOString()}
 
 # Application Settings
@@ -197,7 +197,7 @@ SCREENSHOT_PATH=./debug/screenshots
     
     // Create Windows batch file
     const windowsScript = `@echo off
-echo Starting YouTube Automation Agent...
+echo Starting Content Creation Agent...
 node index.js
 pause`;
     
@@ -205,7 +205,7 @@ pause`;
     
     // Create Unix shell script
     const unixScript = `#!/bin/bash
-echo "Starting YouTube Automation Agent..."
+echo "Starting Content Creation Agent..."
 node index.js`;
     
     await fs.writeFile(path.join(__dirname, 'start.sh'), unixScript);
@@ -213,7 +213,7 @@ node index.js`;
     // Create PM2 ecosystem file for production
     const pm2Config = {
       apps: [{
-        name: 'youtube-automation-agent',
+        name: 'content-creation-agent',
         script: 'index.js',
         instances: 1,
         autorestart: true,

@@ -5,7 +5,7 @@ const { Logger } = require('../utils/logger');
 
 class Database {
   constructor(options = {}) {
-    this.dbPath = options.dbPath || path.join(__dirname, '..', 'data', 'youtube_automation.db');
+    this.dbPath = options.dbPath || path.join(__dirname, '..', 'data', 'content_creation.db');
     this.db = null;
     this.logger = new Logger('Database');
   }

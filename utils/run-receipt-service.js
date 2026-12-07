@@ -173,8 +173,8 @@ class RunReceiptService {
   <text x="88" y="462" fill="#64748b" font-family="Inter, Arial, sans-serif" font-size="13" font-weight="700">PIPELINE STACK</text>
   <text x="88" y="488" fill="#e2e8f0" font-family="JetBrains Mono, monospace" font-size="16">${modelsText}</text>
 
-  <text x="64" y="560" fill="#94a3b8" font-family="Inter, Arial, sans-serif" font-size="16">Built locally with open-source YouTube Automation Agent · human-approved before publishing</text>
-  <text x="1136" y="560" text-anchor="end" fill="#ff4d5e" font-family="JetBrains Mono, monospace" font-size="16" font-weight="700">github.com/darkzOGx/youtube-automation-agent</text>
+  <text x="64" y="560" fill="#94a3b8" font-family="Inter, Arial, sans-serif" font-size="16">Built locally with open-source Content Creation Agent · human-approved before publishing</text>
+  <text x="1136" y="560" text-anchor="end" fill="#ff4d5e" font-family="JetBrains Mono, monospace" font-size="16" font-weight="700">github.com/jmuziransa/content-creation-agent</text>
 </svg>`;
   }
 
@@ -232,7 +232,7 @@ class RunReceiptService {
 
     const svg = this.renderSvg(receipt);
     const xPost = truncate(
-      `Just generated "${receipt.title}" locally with open-source YouTube Automation Agent:\n• Runtime: ${receipt.durationLabel} + ${receipt.shortsCount} Shorts\n• Stack: ${receipt.modelsLabel}\n• Cost: ${receipt.cost.label}\n• Evidence Desk: ${receipt.claimsLabel}\n\ngithub.com/darkzOGx/youtube-automation-agent`,
+      `Just generated "${receipt.title}" locally with open-source Content Creation Agent:\n• Runtime: ${receipt.durationLabel} + ${receipt.shortsCount} Shorts\n• Stack: ${receipt.modelsLabel}\n• Cost: ${receipt.cost.label}\n• Evidence Desk: ${receipt.claimsLabel}\n\ngithub.com/jmuziransa/content-creation-agent`,
       280
     );
     const markdown = [

@@ -59,7 +59,7 @@ class ChannelWorkspaceManager {
     if (entry.isDefault || entry.id === 'default') {
       return {
         dataDir: entry.customDataDir || this.dataRoot,
-        dbPath: entry.customDbPath || path.join(this.dataRoot, 'youtube_automation.db'),
+        dbPath: entry.customDbPath || path.join(this.dataRoot, 'content_creation.db'),
         credentialsPath: entry.customCredentialsPath || path.join(this.configRoot, 'credentials.json'),
         tokensPath: entry.customTokensPath || path.join(this.configRoot, 'tokens.json')
       };
@@ -69,7 +69,7 @@ class ChannelWorkspaceManager {
     const configDir = path.join(this.configRoot, 'workspaces', safeId);
     return {
       dataDir,
-      dbPath: path.join(dataDir, 'youtube_automation.db'),
+      dbPath: path.join(dataDir, 'content_creation.db'),
       credentialsPath: path.join(configDir, 'credentials.json'),
       tokensPath: path.join(configDir, 'tokens.json')
     };

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ─────────────────────────────────────────────────────────────────────────────
-# run.sh — start the YouTube Automation Agent dashboard (local server).
+# run.sh — start the Content Creation Agent dashboard (local server).
 #
 # Usage:
 #   ./run.sh            # install dependencies if needed, then start the server

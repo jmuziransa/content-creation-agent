@@ -20,7 +20,7 @@ class SystemTest {
   }
 
   async runAllTests() {
-    console.log(chalk.cyan.bold('\n🧪 YouTube Automation Agent - System Test'));
+    console.log(chalk.cyan.bold('\n🧪 Content Creation Agent - System Test'));
     console.log(chalk.gray('═'.repeat(60)));
 
     await this.backlogTests.setup();
@@ -291,7 +291,7 @@ class SystemTest {
   }
 
   async testOperatorWorkflowAPI() {
-    const { YouTubeAutomationAgent } = require('./index');
+    const { ContentCreationAgent } = require('./index');
     const { OperatorService } = require('./utils/operator-service');
     const db = new Database();
     await db.initialize();
@@ -318,7 +318,7 @@ class SystemTest {
         throw new Error('Quality gate did not block a simulated video');
       }
 
-      const agent = new YouTubeAutomationAgent();
+      const agent = new ContentCreationAgent();
       agent.db = db;
       agent.operator = operator;
       agent.agents = {
@@ -593,9 +593,9 @@ class SystemTest {
         throw new Error('24-hour and 7-day learning windows were not scheduled');
       }
 
-      const { YouTubeAutomationAgent } = require('./index');
+      const { ContentCreationAgent } = require('./index');
       const { ThumbnailDesignerAgent } = require('./agents/thumbnail-designer-agent');
-      const workflow = new YouTubeAutomationAgent();
+      const workflow = new ContentCreationAgent();
       const titleVariants = workflow.buildTitleExperimentVariants('Automate Your Weekly Reporting');
       const selected = workflow.validateEditorData(
         { selectedTitleVariant: 1, selectedThumbnailVariant: 2 },
@@ -765,14 +765,14 @@ class SystemTest {
     const os = require('os');
     const { ChannelLearningEngine } = require('./utils/channel-learning-engine');
     const { AnalyticsOptimizationAgent } = require('./agents/analytics-optimization-agent');
-    const { YouTubeAutomationAgent } = require('./index');
+    const { ContentCreationAgent } = require('./index');
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'yaa-outcomes-'));
     const db = new Database();
     db.dbPath = path.join(directory, 'outcomes.db');
     await db.initialize();
 
     try {
-      const validated = new YouTubeAutomationAgent().validateChannelStrategy({
+      const validated = new ContentCreationAgent().validateChannelStrategy({
         objective: 'Grow a durable automation audience', audience: 'Small teams',
         contentPillars: ['Automation', 'Tool reviews'], primaryKpi: 'subscribers',
         targetValue: 40, targetWindowDays: 28, monthlyBudget: 100,
@@ -1801,7 +1801,7 @@ class SystemTest {
 
     try {
       const bundledReport = await new DarkzSEOAdapter({ scriptPath: null }).audit({
-        id: 'bundled-audit', platform: 'youtube', brand: 'YouTube Automation Agent', title: 'Best workflow review',
+        id: 'bundled-audit', platform: 'youtube', brand: 'Content Creation Agent', title: 'Best workflow review',
         description: 'A useful comparison.', transcript: 'Detailed content '.repeat(100),
         sections: [{ title: 'What should you choose?', content: 'answer '.repeat(61) }]
       });
@@ -1840,13 +1840,13 @@ class SystemTest {
       });
       const production = {
         id: productionId,
-        script: { title: 'YouTube Automation Agent discoverability', fullScript: 'Detailed content '.repeat(200), sections: [] },
-        seo: { title: 'YouTube Automation Agent discoverability', description: 'A detailed discoverability review.', chapters: [] },
+        script: { title: 'Content Creation Agent discoverability', fullScript: 'Detailed content '.repeat(200), sections: [] },
+        seo: { title: 'Content Creation Agent discoverability', description: 'A detailed discoverability review.', chapters: [] },
         provenance: { sources: [] }
       };
       await db.saveProductionSnapshot(production);
       const service = new DiscoverabilityService(db, { adapter: fakeAdapter });
-      const first = await service.auditProduction(production, { channel_name: 'YouTube Automation Agent' });
+      const first = await service.auditProduction(production, { channel_name: 'Content Creation Agent' });
       if (first.engineVersion !== '1.4.0' || first.findings.length !== 1 || first.pendingCount !== 1) {
         throw new Error('The versioned DarkzSEO report was not persisted');
       }
@@ -1866,7 +1866,7 @@ class SystemTest {
       if (!shortReasonRejected) throw new Error('A false-positive dismissal without reviewer evidence was accepted');
 
       await service.reviewFinding(first.findings[0].id, { status: 'dismissed', reason: 'The cited source is attached in the approved evidence desk.' });
-      const second = await service.auditProduction(production, { channel_name: 'YouTube Automation Agent' });
+      const second = await service.auditProduction(production, { channel_name: 'Content Creation Agent' });
       if (second.findings[0].reviewStatus !== 'dismissed' || second.pendingCount !== 0) {
         throw new Error('Finding review evidence did not carry forward across matching audits');
       }
@@ -1875,8 +1875,8 @@ class SystemTest {
         throw new Error('A dismissed false positive remained an actionable quality warning');
       }
 
-      const { YouTubeAutomationAgent } = require('./index');
-      const apiAgent = new YouTubeAutomationAgent();
+      const { ContentCreationAgent } = require('./index');
+      const apiAgent = new ContentCreationAgent();
       apiAgent.db = db;
       apiAgent.operator = new OperatorService(db);
       apiAgent.discoverability = service;
@@ -1909,7 +1909,7 @@ class SystemTest {
       const unavailableService = new DiscoverabilityService(db, {
         adapter: { audit: async () => { const error = new Error('Python is not installed'); error.code = 'DARKZSEO_UNAVAILABLE'; throw error; } }
       });
-      const unavailable = await unavailableService.auditProduction(production, { channel_name: 'YouTube Automation Agent' });
+      const unavailable = await unavailableService.auditProduction(production, { channel_name: 'Content Creation Agent' });
       if (unavailable.status !== 'unavailable' || unavailable.errorCode !== 'DARKZSEO_UNAVAILABLE' || unavailable.findings.length !== 0) {
         throw new Error('An unavailable DarkzSEO runtime was not stored explicitly');
       }
@@ -2013,7 +2013,7 @@ class SystemTest {
     const { AIVideoGenerator, describeImageProviderError } = require('./utils/ai-video-generator');
     const { AnalyticsOptimizationAgent } = require('./agents/analytics-optimization-agent');
     const { CredentialManager } = require('./utils/credential-manager');
-    const { YouTubeAutomationAgent } = require('./index');
+    const { ContentCreationAgent } = require('./index');
 
     const envKeys = ['OPENAI_API_KEY', 'OPENROUTER_API_KEY', 'GEMINI_API_KEY', 'MOONSHOT_API_KEY', 'MIMO_API_KEY', 'GLM_API_KEY', 'HOST', 'API_KEY', 'NODE_ENV'];
     const savedEnv = {};
@@ -2183,7 +2183,7 @@ class SystemTest {
       }
 
       // #66: the dashboard listens on loopback unless HOST says otherwise.
-      const server = new YouTubeAutomationAgent();
+      const server = new ContentCreationAgent();
       server.initialize = async () => true;
       let listenArgs = null;
       server.app = { listen: (port, host, callback) => { listenArgs = { port, host }; if (callback) callback(); } };
@@ -2225,7 +2225,7 @@ class SystemTest {
   async testOpenIssueRegressions() {
     const { ModernAuth } = require('./modern-auth');
     const { ProductionManagementAgent } = require('./agents/production-management-agent');
-    const { YouTubeAutomationAgent } = require('./index');
+    const { ContentCreationAgent } = require('./index');
 
     const auth = new ModernAuth();
     const fixedRedirect = auth.resolveRedirect({
@@ -2254,7 +2254,7 @@ class SystemTest {
       throw new Error('Initial scene generation mixed hardcoded ethereal cues with the configured visual style');
     }
 
-    const pipeline = new YouTubeAutomationAgent();
+    const pipeline = new ContentCreationAgent();
     pipeline.db = {
       getChannelProfile: async () => ({}),
       saveProductionData: async data => data.id,
@@ -2291,7 +2291,7 @@ class SystemTest {
   async testResumableGenerationCheckpoints() {
     const fs = require('fs').promises;
     const os = require('os');
-    const { YouTubeAutomationAgent } = require('./index');
+    const { ContentCreationAgent } = require('./index');
     const { GenerationRecoveryService } = require('./utils/generation-recovery-service');
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'yaa-recovery-'));
     const db = new Database();
@@ -2318,7 +2318,7 @@ class SystemTest {
     let productionCalls = 0;
 
     try {
-      const agent = new YouTubeAutomationAgent();
+      const agent = new ContentCreationAgent();
       agent.db = db;
       agent.recovery = new GenerationRecoveryService(db, {
         logger: agent.logger,
@@ -2428,8 +2428,8 @@ class SystemTest {
   }
 
   async testAPIValidationAndSecurity() {
-    const { YouTubeAutomationAgent } = require('./index');
-    const agent = new YouTubeAutomationAgent();
+    const { ContentCreationAgent } = require('./index');
+    const agent = new ContentCreationAgent();
     agent.setupAPI();
 
     if (typeof agent.validateGenerateRequestBody !== 'function') {
@@ -3624,13 +3624,13 @@ class SystemTest {
     // The startup banner must report the real version. It was hardcoded to "v2.0"
     // through v2.4.0, so bug reports pasted a version that was four releases stale.
     const indexSource = await fs.readFile('index.js', 'utf8');
-    const hardcodedBanner = indexSource.match(/YouTube Automation Agent v[\d.]/);
+    const hardcodedBanner = indexSource.match(/Content Creation Agent v[\d.]/);
     if (hardcodedBanner) {
       throw new Error(
         `Startup banner hardcodes a version ("${hardcodedBanner[0]}") — interpolate package.json's version instead`
       );
     }
-    if (!indexSource.includes('YouTube Automation Agent v${version}')) {
+    if (!indexSource.includes('Content Creation Agent v${version}')) {
       throw new Error('Startup banner does not report the package.json version');
     }
 
@@ -4570,7 +4570,7 @@ class SystemTest {
   }
 
   async testFeedSimulatorReceiptsAndDemo() {
-    const { YouTubeAutomationAgent } = require('./index');
+    const { ContentCreationAgent } = require('./index');
     const { parseArgs } = require('./bin/cli');
 
     const parsedCli = parseArgs(['create', 'Why Concorde failed', '--short', '--recipe', 'faceless-history']);
@@ -4579,7 +4579,7 @@ class SystemTest {
     }
 
     // Boot full agent in isolated interactive Demo Mode
-    const agent = new YouTubeAutomationAgent({ demoMode: true });
+    const agent = new ContentCreationAgent({ demoMode: true });
     const ok = await agent.initialize();
     if (!ok || !agent.demoMode || agent.setupRequired) {
       throw new Error('Demo sandbox failed to initialize cleanly');

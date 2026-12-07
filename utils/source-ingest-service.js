@@ -257,7 +257,7 @@ class SourceIngestService {
   async fetchText(url, headers = {}) {
     let currentUrl = assertSafePublicUrl(url);
     let requestHeaders = {
-      'User-Agent': 'youtube-automation-agent/source-ingest',
+      'User-Agent': 'content-creation-agent/source-ingest',
       ...headers
     };
 

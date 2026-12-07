@@ -1,10 +1,10 @@
 {
-  "name": "youtube-automation-agent",
+  "name": "content-creation-agent",
   "version": "3.0.0",
-  "description": "YouTube Automation Agent is an open-source AI agent that runs a YouTube channel end to end",
+  "description": "Content Creation Agent is an open-source AI agent that runs a YouTube channel end to end",
   "main": "index.js",
   "bin": {
-    "youtube-automation-agent": "bin/cli.js"
+    "content-creation-agent": "bin/cli.js"
   },
   "scripts": {
     "start": "node index.js",

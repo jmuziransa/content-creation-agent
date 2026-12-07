@@ -14,7 +14,7 @@ Thanks for contributing! This project moves fast and PRs are reviewed regularly 
 
 ```bash
 git clone <your-fork>
-cd youtube-automation-agent
+cd content-creation-agent
 npm install        # also fetches the bundled FFmpeg binary
 npm test           # full system test suite, no credentials needed
 npm run lint
@@ -25,7 +25,7 @@ You don't need API keys to work on most of the codebase — the test suite and t
 ## Project structure
 
 ```
-youtube-automation-agent/
+content-creation-agent/
 ├── agents/          # one file per pipeline agent (strategy, script, thumbnail, SEO, production, publishing, analytics)
 ├── dashboard/       # web dashboard served by index.js
 ├── database/        # SQLite schema and access layer
@@ -70,7 +70,7 @@ The screenshots in the README are captured by `npm run docs:screenshots`, which 
 
 ## Where help is most wanted
 
-Check the [open issues](https://github.com/darkzOGx/youtube-automation-agent/issues) and the roadmap in the latest [release notes](https://github.com/darkzOGx/youtube-automation-agent/releases). Current priorities: slideshow rendering performance, template-content quality, and verified community examples.
+Check the [open issues](https://github.com/jmuziransa/content-creation-agent/issues) and the roadmap in the latest [release notes](https://github.com/jmuziransa/content-creation-agent/releases). Current priorities: slideshow rendering performance, template-content quality, and verified community examples.
 
 ## Reporting bugs
 

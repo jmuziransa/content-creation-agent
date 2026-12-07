@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: youtube-automation-agent
+    name: content-creation-agent
     runtime: docker
     dockerfilePath: ./Dockerfile
     healthCheckPath: /health

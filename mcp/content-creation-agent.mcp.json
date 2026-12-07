@@ -1,0 +1,20 @@
+{
+  "name": "content-creation-agent",
+  "version": "3.0.0",
+  "description": "MCP server for Content Creation Agent \u2014 inspect pipeline status, apply viral channel recipes, ingest URLs/GitHub repos, propose kinetic-captioned Shorts, build multi-platform export packs, check outlier opportunities, and export truthful Run Receipts.",
+  "license": "MIT",
+  "server": {
+    "command": "node",
+    "args": [
+      "mcp/server.js"
+    ]
+  },
+  "mcpServers": {
+    "content-creation-agent": {
+      "command": "node",
+      "args": [
+        "mcp/server.js"
+      ]
+    }
+  }
+}

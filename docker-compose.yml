@@ -1,7 +1,7 @@
 services:
   youtube-agent:
     build: .
-    container_name: youtube-automation-agent
+    container_name: content-creation-agent
     restart: unless-stopped
     ports:
       # Bound to host loopback by default so Docker iptables cannot expose unauthenticated routes on a VPS/LAN.

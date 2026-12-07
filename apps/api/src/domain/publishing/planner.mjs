@@ -10,11 +10,27 @@ import { PLATFORM_RULES } from '../channels/service.mjs';
 // channel_format_targets, one publish_target per (production, platform),
 // idempotency, schedule slots in the channel timezone.
 
-export async function createPublishTargets(production, { userId, ip } = {}) {
+export async function createPublishTargets(production, { userId, ip, visibility = 'public', scheduledFor = null } = {}) {
   const targets = await many({
     text: `SELECT * FROM channel_format_targets WHERE channel_id=$1 AND format=$2 AND enabled=TRUE`,
     values: [production.channel_id, production.format]
   });
+
+  // Default slot: the next window from the channel's publish windows (the
+  // calendar then shows every approved production). A reviewer-chosen
+  // datetime overrides it.
+  let defaultSlot = null;
+  if (!scheduledFor) {
+    const fmt = await one({
+      text: `SELECT publish_windows FROM channel_formats WHERE channel_id=$1 AND format=$2`,
+      values: [production.channel_id, production.format]
+    });
+    if (fmt?.publish_windows?.length) {
+      defaultSlot = nextSlot({ windows: fmt.publish_windows });
+    }
+  }
+  const slot = scheduledFor || defaultSlot;
+
   const created = [];
   for (const t of targets) {
     const account = await one({
@@ -31,13 +47,13 @@ export async function createPublishTargets(production, { userId, ip } = {}) {
     if (existing) continue; // never publish twice
     const targetId = genId('pt');
     await query({
-      text: `INSERT INTO publish_targets (id, channel_id, production_id, platform, platform_account_id, format, status, scheduled_for, idempotency_key)
-             VALUES ($1,$2,$3,$4,$5,$6,'queued',NULL,$7)`,
-      values: [targetId, production.channel_id, production.id, t.platform, account?.id || null, production.format, key]
+      text: `INSERT INTO publish_targets (id, channel_id, production_id, platform, platform_account_id, format, status, scheduled_for, visibility, idempotency_key)
+             VALUES ($1,$2,$3,$4,$5,$6,'queued',$7,$8,$9)`,
+      values: [targetId, production.channel_id, production.id, t.platform, account?.id || null, production.format, slot, visibility, key]
     });
-    created.push({ id: targetId, platform: t.platform });
+    created.push({ id: targetId, platform: t.platform, scheduled_for: slot, visibility });
   }
-  await audit({ userId, channelId: production.channel_id, action: 'publish.plan', targetType: 'production', targetId: production.id, detail: { created: created.map(c => c.platform) }, ip });
+  await audit({ userId, channelId: production.channel_id, action: 'publish.plan', targetType: 'production', targetId: production.id, detail: { created: created.map(c => c.platform), visibility, scheduled_for: slot }, ip });
   return created;
 }
 
@@ -131,7 +147,8 @@ export async function executePublishTarget(targetId, { dryRun = false } = {}) {
       metadata: {
         title: production.title,
         description: production.packaging?.description || '',
-        tags: production.packaging?.tags || []
+        tags: production.packaging?.tags || [],
+        privacyStatus: target.visibility || 'public'
       },
       accessToken
     });
@@ -172,7 +189,9 @@ async function failTarget(target, message) {
 }
 
 // ── Approval gate (plan §8.4) ──────────────────────────────────────────
-export async function approveProduction(productionId, { userId, ip, notes = '' }) {
+// options.visibility: public | unlisted | private (how it uploads).
+// options.scheduledFor: ISO datetime (blank = the next format window).
+export async function approveProduction(productionId, { userId, ip, notes = '', visibility = 'public', scheduledFor = null }) {
   const production = await one({ text: `SELECT * FROM productions WHERE id=$1`, values: [productionId] });
   if (!production) { const e = new Error('production not found'); e.status = 404; throw e; }
   if (production.status !== 'needs_review') {
@@ -180,6 +199,13 @@ export async function approveProduction(productionId, { userId, ip, notes = '' }
   }
   if (production.simulated) { const e = new Error('simulated productions can never be approved'); e.status = 422; throw e; }
   if (!production.video_path) { const e = new Error('no rendered video to approve'); e.status = 422; throw e; }
+
+  let when = null;
+  if (scheduledFor) {
+    const d = new Date(scheduledFor);
+    if (isNaN(d.getTime())) { const e = new Error('scheduledFor is not a valid datetime'); e.status = 400; throw e; }
+    when = d.toISOString();
+  }
 
   await withTransaction(async tx => {
     await tx.query({
@@ -192,17 +218,20 @@ export async function approveProduction(productionId, { userId, ip, notes = '' }
     });
   });
 
-  const targets = await createPublishTargets(production, { userId, ip });
+  const targets = await createPublishTargets(production, { userId, ip, visibility, scheduledFor: when });
+  const whenText = targets[0]?.scheduled_for
+    ? ` Scheduled for ${new Date(targets[0].scheduled_for).toLocaleString()} (${visibility}).`
+    : '';
   await notify({
     channelId: production.channel_id, type: 'review_required', level: 'info',
-    title: 'Video approved', message: `"${production.title}" was approved and ${targets.length} publish target(s) were created.`
+    title: 'Video approved', message: `"${production.title}" was approved — ${targets.length} publish target(s) created.${whenText}`
   });
   await emitEvent({
     channelId: production.channel_id, event: 'review.approved',
-    payload: { production_id: productionId, title: production.title, publish_targets: targets.map(t => t.platform), approved_by: userId }
+    payload: { production_id: productionId, title: production.title, publish_targets: targets.map(t => t.platform), visibility, scheduled_for: when, approved_by: userId }
   });
-  await audit({ userId, channelId: production.channel_id, action: 'publish.approve', targetType: 'production', targetId: productionId, detail: { notes, targets: targets.map(t => t.platform) }, ip });
-  return { productionId, targets };
+  await audit({ userId, channelId: production.channel_id, action: 'publish.approve', targetType: 'production', targetId: productionId, detail: { notes, visibility, scheduled_for: when, targets: targets.map(t => t.platform) }, ip });
+  return { productionId, targets, visibility, scheduledFor: targets[0]?.scheduled_for || null };
 }
 
 export async function rejectProduction(productionId, { userId, ip, notes = '' }) {

@@ -192,9 +192,15 @@ export async function analyticsTick() {
     text: `SELECT pa.*, c.name AS channel_name FROM platform_accounts pa JOIN channels c ON c.id = pa.channel_id WHERE pa.status='connected'`
   });
   if (!accounts.length) return { synced: 0, note: 'no platform accounts connected — nothing to sync (data shows as unavailable, never as zero)' };
-  // Real adapters pull here per platform; YouTube Analytics API when tokens
-  // are present. Placeholder returns honest no-op until a live adapter lands.
-  return { synced: 0, note: 'live analytics adapters are per-platform opt-in; none ran this tick' };
+
+  // YouTube: real per-video statistics + comment threads.
+  const { syncAllYouTube } = await import('../domain/analytics/youtube_sync.mjs');
+  const results = await syncAllYouTube();
+  const synced = results.reduce((a, r) => a + (r.metrics || 0), 0);
+  return {
+    synced,
+    note: synced ? `youtube: ${synced} videos updated, ${results.reduce((a, r) => a + (r.comments || 0), 0)} comments pulled` : 'connected accounts synced (no new data this tick)'
+  };
 }
 
 // ── Data retention (plan §20.9): policy-driven pruning, hourly ──────────

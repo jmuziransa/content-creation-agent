@@ -1,5 +1,6 @@
 import { many, one, query } from '../../db/pool.mjs';
 import { id as genId } from '../../db/ids.mjs';
+import { mediaUrl } from '../../media/storage.mjs';
 
 // Analytics (plan §10): normalized platform metrics with a CanonicalMetrics
 // normalizer; global rollups across channels and platforms. Unknown fields
@@ -97,7 +98,40 @@ export async function globalAnalytics({ from = null, to = null, platform = null 
   });
 
   const ctr = totals?.impressions ? Number((totals.views / totals.impressions).toFixed(4)) : null;
-  return { totals: { ...totals, ctr }, byPlatform, byChannel, daily };
+
+  // Live platform data (real DB): distinct platforms targeted by enabled
+  // channel format targets on non-archived channels + connected accounts.
+  const platformsLive = await many({
+    text: `SELECT DISTINCT cft.platform
+           FROM channel_format_targets cft
+           JOIN channels c ON c.id = cft.channel_id
+           WHERE cft.enabled = TRUE AND c.status <> 'archived'
+           ORDER BY cft.platform`
+  });
+  const platformsConnected = await many({
+    text: `SELECT DISTINCT platform FROM platform_accounts WHERE status='connected' ORDER BY platform`
+  });
+
+  // Cross-channel review queue: everything waiting for a human.
+  const reviewQueue = await many({
+    text: `SELECT p.id, p.channel_id, p.title, p.status, p.created_at,
+                  c.name AS channel_name, p.thumbnail_path
+           FROM productions p JOIN channels c ON c.id = p.channel_id
+           WHERE p.status IN ('needs_review','needs_attention')
+           ORDER BY p.created_at ASC LIMIT 20`
+  });
+
+  return {
+    totals: { ...totals, ctr },
+    byPlatform, byChannel, daily,
+    platformsLive: platformsLive.length,
+    platformsConnected: platformsConnected.map(p => p.platform),
+    reviewQueue: reviewQueue.map(p => ({
+      ...p,
+      thumbnail_url: p.thumbnail_path ? mediaUrl(p.thumbnail_path) : null,
+      thumbnail_path: undefined
+    }))
+  };
 }
 
 export async function channelAnalytics(channelId, { from = null, to = null } = {}) {

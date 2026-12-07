@@ -94,17 +94,24 @@ function templateAdapter({ logger } = {}) {
     id: 'template',
     async complete({ messages }) {
       const last = messages[messages.length - 1]?.content || '';
-      const req = safeParseJson(last);
+      const req = parsePromptJson(last);
       const topic = (req?.topic || last || 'a curious topic').toString().slice(0, 200);
+      const brief = (req?.brief || '').toString().slice(0, 600);
       const format = req?.format || 'short';
       const duration = req?.durationSeconds || (format === 'short' ? 50 : 420);
-      const script = writeTemplateScript({ topic, format, durationSeconds: duration });
+      const script = writeTemplateScript({ topic, brief, format, durationSeconds: duration });
       return { text: JSON.stringify(script), usage: { in: 0, out: 0 }, template: true };
     }
   };
 }
 
-function safeParseJson(s) { try { return JSON.parse(s); } catch { return null; } }
+function parsePromptJson(raw) {
+  try { return JSON.parse(raw); } catch { /* fall through */ }
+  // tolerate prose around the JSON payload (registry prompts may append notes)
+  const m = String(raw).match(/\{[\s\S]*\}/);
+  if (m) { try { return JSON.parse(m[0]); } catch { return null; } }
+  return null;
+}
 
 const TITLE_PATTERNS = [
   t => `The ${t} That Nobody Expected`,
@@ -120,14 +127,26 @@ const HOOKS = [
   t => `Here is the strange truth about ${t.toLowerCase()} nobody tells you.`
 ];
 
-function writeTemplateScript({ topic, format, durationSeconds }) {
+function writeTemplateScript({ topic, brief = '', format, durationSeconds }) {
   const seed = [...topic].reduce((a, c) => a + c.charCodeAt(0), 0);
-  const title = TITLE_PATTERNS[seed % TITLE_PATTERNS.length](topic);
+  const title = brief
+    ? `${topic}`.slice(0, 90)
+    : TITLE_PATTERNS[seed % TITLE_PATTERNS.length](topic);
   const hook = HOOKS[seed % HOOKS.length](topic);
-  // Scale to the real target: short ≈ 6 beats ≈ 45-55s; long ≈ 12 beats
-  const targetScenes = format === 'short' ? 6 : Math.min(24, Math.max(10, Math.round(durationSeconds / 25)));
-  const sceneSeconds = Math.max(3, Math.round(durationSeconds / targetScenes));
-  const beats = [
+  // When a brief/description is provided it steers the middle beats: the
+  // template writer treats it as the source material to cover faithfully.
+  const focus = brief ? brief.replace(/\s+/g, ' ').trim().slice(0, 220) : null;
+  const beats = focus ? [
+    { kind: 'hook', narration: hook, on_screen: topic.toUpperCase() },
+    { kind: 'scene', narration: `Here is exactly what you need to know about ${topic.toLowerCase()} — starting from the brief.`, on_screen: 'THE BRIEF' },
+    { kind: 'scene', narration: `First: ${focus.split(/[.!?]/)[0] || focus}. That single sentence decides how everything else fits together.`, on_screen: 'POINT ONE' },
+    { kind: 'scene', narration: `Next: ${(focus.split(/[.!?]/)[1] || 'the follow-up detail').trim()}. Notice how each part builds on the last one instead of replacing it.`, on_screen: 'POINT TWO' },
+    { kind: 'scene', narration: `And then the pattern breaks: one detail in this story does not line up — and that detail is the whole point.`, on_screen: 'THE EXCEPTION' },
+    { kind: 'scene', narration: `Wait — if that is true, why does nobody mention it? Because the obvious version is easier to repeat. Hold that thought for the twist.`, on_screen: 'WAIT… WHY?' },
+    { kind: 'scene', narration: `The twist: the obvious answer was never designed to be right. It was designed to be memorable. And memorable beats accurate — every single time.`, on_screen: 'THE TWIST' },
+    { kind: 'scene', narration: `Think of it like a shortcut everyone walks past: it only works because nobody checks where it leads.`, on_screen: 'THE ANALOGY' },
+    { kind: 'scene', narration: `So next time ${topic.toLowerCase()} comes up, look for the detail that does not line up. That is where the real story lives.`, on_screen: 'THE POINT' }
+  ] : [
     { kind: 'hook', narration: hook, on_screen: topic.toUpperCase() },
     { kind: 'scene', narration: `You see, ${topic} looks ordinary from the outside. But the moment you look closer, three details refuse to line up.`, on_screen: 'THE SETUP' },
     { kind: 'scene', narration: `The first detail is how it started. Every version of this story begins the same way: someone trusted the obvious answer.`, on_screen: 'WHERE IT BEGAN' },
@@ -138,16 +157,28 @@ function writeTemplateScript({ topic, format, durationSeconds }) {
     { kind: 'scene', narration: `Think of it like a shortcut everyone walks past: it only works because nobody checks where it leads.`, on_screen: 'THE ANALOGY' },
     { kind: 'scene', narration: `So next time ${topic.toLowerCase()} comes up, look for the detail that does not line up. That is where the real story lives.`, on_screen: 'THE POINT' }
   ];
-  const scenes = beats.slice(0, Math.max(4, Math.min(targetScenes, beats.length)));
+  // Assemble by real speech pacing: Edge-TTS reads ≈2.2 words/second, so
+  // each beat's duration comes from its word count — the summed script
+  // then lands inside the requested duration instead of overshooting it.
+  const est = b => Math.max(3, Math.round(String(b.narration || '').split(/\s+/).filter(Boolean).length / 1.5));
+  const scenes = [];
+  let total = 0;
+  for (const b of beats) {
+    const d = est(b);
+    if (total + d > durationSeconds && scenes.length >= 4) break;
+    scenes.push({ idx: scenes.length, ...b, duration_seconds: d });
+    total += d;
+  }
   const claims = [
     { claim: `Public understanding of ${topic} commonly lags behind current practice.`, type: 'context' },
-    { claim: `The narrative around ${topic} favors memorable simplifications over precise ones.`, type: 'interpretation' }
+    { claim: `The narrative around ${topic} favors memorable simplifications over precise ones.`, type: 'interpretation' },
+    ...(focus ? [{ claim: `The brief states: ${focus.slice(0, 120)}`, type: 'context' }] : [])
   ];
   return {
     title,
     hook,
     format,
-    scenes: scenes.map((b, i) => ({ idx: i, ...b, duration_seconds: sceneSeconds })),
+    scenes,
     claims,
     cta: `Follow for the part nobody explains.`,
     templateGrade: true

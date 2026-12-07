@@ -113,3 +113,4 @@ apps/web/node_modules/
 .env.local
 .dev-logs/
 *.tsbuildinfo
+.next/

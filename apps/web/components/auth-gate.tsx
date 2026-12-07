@@ -3,10 +3,11 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { api, setCsrf, useApi } from "@/lib/api";
-import { TopNav } from "@/components/shell";
+import { AppShell } from "@/components/app-shell";
 
 // Auth guard for dashboard pages: redirects to /login when unauthenticated
-// (or /setup on first boot), loads the CSRF token for mutations.
+// (or /setup on first boot), loads the CSRF token for mutations, and mounts
+// the left side navigation shell.
 export function AuthGate({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { data: me, error } = useApi<any>("/api/auth/me");
@@ -38,14 +39,11 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
 }
 
 function Authed({ me, children }: { me: any; children: React.ReactNode }) {
+  // The shell keeps its own channels + notifications polling so the sidebar
+  // stays in sync (new channels appear without a manual refresh).
   const { data } = useApi<any>("/api/channels");
   const channels = (data?.channels || []).map((c: any) => ({
     id: c.id, name: c.name, slug: c.slug, mode_id: c.mode_id, status: c.status
   }));
-  return (
-    <div className="min-h-screen bg-[#110e08] text-white">
-      <TopNav channels={channels} />
-      {children}
-    </div>
-  );
+  return <AppShell channels={channels}>{children}</AppShell>;
 }

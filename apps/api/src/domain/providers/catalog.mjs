@@ -23,6 +23,7 @@ export const PROVIDER_CATALOG = {
     { id: 'azure_tts', label: 'Azure Speech', free: false, description: 'Microsoft Cognitive Services Speech.' }
   ],
   image: [
+    { id: 'openverse', label: 'Openverse (stock, keyless)', free: true, stockOnly: true, description: 'Free internet image search — real photos per scene, no API key.' },
     { id: 'pexels', label: 'Pexels (stock)', free: true, stockOnly: true, description: 'Free stock photos & footage.' },
     { id: 'pixabay', label: 'Pixabay (stock)', free: true, stockOnly: true, description: 'Free stock photos.' },
     { id: 'openai_image', label: 'OpenAI Images', free: false, description: 'GPT image generation.' },

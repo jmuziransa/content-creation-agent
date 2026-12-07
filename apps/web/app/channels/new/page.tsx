@@ -98,7 +98,7 @@ function Wizard() {
     <main className="max-w-4xl mx-auto px-6 py-10">
       <h1 className="t-heading-lg">Add a channel</h1>
       <p className="t-body-md text-[#8a8781] mt-1">
-        Eight steps. At the end, the channel is locked to one mode / harness / engine.
+        Eight steps. At the end the channel is locked to one mode — and the mode's engine comes with it.
       </p>
 
       {/* step rail */}
@@ -211,17 +211,18 @@ function StepMode({ modes, draft, pickMode, set }: any) {
     <div>
       <h2 className="t-heading-md">Pick the visual mode — this is the lock</h2>
       <p className="t-caption mt-1 mb-5">
-        The mode decides which providers exist at all. Stickman has no image or video, structurally.
+        Each mode is its own engine: selecting a mode selects its engine. The mode also decides which
+        providers exist at all — stickman has no image or video, structurally.
       </p>
       <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-4">
         {modes.map((m: ModeInfo) => {
           const active = draft.mode_id === m.id;
-          const freeHarn = m.harnesses.find(h => h.engineStatus.available);
+          const engineReady = m.harnesses.some(h => h.engineStatus.available);
           return (
             <button
               key={m.id}
               onClick={() => pickMode(m.id)}
-              className={`text-left tile p-5 transition ${active ? "border-[#ccff00]" : freeHarn ? "" : "opacity-40"}`}
+              className={`text-left tile p-5 transition ${active ? "border-[#ccff00]" : engineReady ? "" : "opacity-40"}`}
             >
               <div className="flex items-center justify-between">
                 <span className="text-[15px] text-white">{m.label}</span>
@@ -235,34 +236,18 @@ function StepMode({ modes, draft, pickMode, set }: any) {
                   </span>
                 ))}
               </div>
-              {!freeHarn && <p className="text-[11px] text-[#e8b35a] mt-2">engine not installed on this machine</p>}
+              {!engineReady && <p className="text-[11px] text-[#e8b35a] mt-2">engine not installed on this machine</p>}
             </button>
           );
         })}
       </div>
 
       {draft.mode_id && (
-        <div className="mt-8 max-w-lg">
-          <h3 className="t-body-lg">Harness & engine</h3>
-          <p className="t-caption mt-1">The implementation for the mode. Unavailable engines are honest about it.</p>
-          <div className="flex flex-col gap-2 mt-3">
-            {modes.find((m: ModeInfo) => m.id === draft.mode_id)?.harnesses.map((h: any) => (
-              <label key={h.id} className={`flex items-center justify-between gap-3 tile p-4 cursor-pointer ${!h.engineStatus.available ? "opacity-50" : ""}`}>
-                <span className="flex items-center gap-3">
-                  <input type="radio" name="harness" checked={draft.harness_id === h.id} disabled={!h.engineStatus.available}
-                    onChange={() => set({ harness_id: h.id, engine_id: h.engine })} />
-                  <span>
-                    <span className="t-body-md text-white block">{h.id}</span>
-                    <span className="t-caption">engine: {h.engine}</span>
-                  </span>
-                </span>
-                <span className="flex gap-2">
-                  <span className="chip">{h.paid ? "paid path" : "free"}</span>
-                  {!h.engineStatus.available && <span className="chip chip-warn">unavailable</span>}
-                </span>
-              </label>
-            ))}
-          </div>
+        <div className="tile p-4 mt-6 max-w-lg flex items-center gap-3">
+          <span className="chip chip-lime">engine locked</span>
+          <span className="t-caption">
+            mode <span className="text-white">{draft.mode_id.replace(/_/g, " ")}</span> runs its own engine — nothing else to pick.
+          </span>
         </div>
       )}
     </div>

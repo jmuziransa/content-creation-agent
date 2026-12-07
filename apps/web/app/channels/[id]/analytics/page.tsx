@@ -9,7 +9,7 @@ export default function ChannelAnalyticsPage({ params }: { params: Promise<{ id:
   const { id } = use(params);
   return (
     <AuthGate>
-      <ChannelShell channelId={id}>
+      <ChannelShell key={id} channelId={id}>
         {channel => <AnalyticsBody channelId={id} />}
       </ChannelShell>
     </AuthGate>

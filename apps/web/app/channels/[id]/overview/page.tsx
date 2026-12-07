@@ -9,7 +9,7 @@ export default function ChannelOverviewPage({ params }: { params: Promise<{ id: 
   const { id } = use(params);
   return (
     <AuthGate>
-      <ChannelShell channelId={id}>
+      <ChannelShell key={id} channelId={id}>
         {channel => <ChannelOverviewBody channelId={id} channel={channel} />}
       </ChannelShell>
     </AuthGate>

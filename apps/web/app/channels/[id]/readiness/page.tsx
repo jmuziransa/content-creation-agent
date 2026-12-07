@@ -9,7 +9,7 @@ export default function ChannelReadinessPage({ params }: { params: Promise<{ id:
   const { id } = use(params);
   return (
     <AuthGate>
-      <ChannelShell channelId={id}>
+      <ChannelShell key={id} channelId={id}>
         {channel => <ReadinessBody channelId={id} />}
       </ChannelShell>
     </AuthGate>

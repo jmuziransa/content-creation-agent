@@ -3,18 +3,25 @@
 import { useEffect, useState } from "react";
 import { api, useApi, fmtDuration, timeAgo } from "@/lib/api";
 
-// Pipeline / Review console (plan §12.2 "Pipeline / Review"): ideas →
-// generate → jobs in flight → productions with the review gate
-// (facts / rights / disclosure / mode QA) → approve or reject.
+// Pipeline / Review console (plan §12.2 "Pipeline / Review"): give a title
+// (the writer expands it) or a description (used as the brief), generate
+// end-to-end, watch jobs in flight, then review with visibility + schedule
+// before approval. Scheduled publishes land on the calendar.
 
 export function PipelineBody({ channelId, channel, initialProduction }: { channelId: string; channel: any; initialProduction?: string }) {
   const { data: ideasData, refresh: refreshIdeas } = useApi<any>(`/api/channels/${channelId}/ideas`);
   const { data: jobsData, refresh: refreshJobs } = useApi<any>(`/api/channels/${channelId}/jobs`);
   const { data: prodData, refresh: refreshProductions } = useApi<any>(`/api/channels/${channelId}/productions`);
-  const [topic, setTopic] = useState("");
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [format, setFormat] = useState<string>("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [queued, setQueued] = useState<string | null>(null);
   const [reviewId, setReviewId] = useState<string | null>(initialProduction || null);
+
+  const formats = (channel?.formats || []).map((f: any) => f.format);
+  const activeFormat = format || formats[0] || "short";
 
   // live progress polling while a job is in flight
   const running = (jobsData?.jobs || []).some((j: any) => ["queued", "running"].includes(j.status));
@@ -34,7 +41,8 @@ export function PipelineBody({ channelId, channel, initialProduction }: { channe
     setBusy(true);
     setError(null);
     try {
-      await api(`/api/channels/${channelId}/generate`, { method: "POST", body: JSON.stringify(payload) });
+      const res = await api(`/api/channels/${channelId}/generate`, { method: "POST", body: JSON.stringify(payload) });
+      setQueued(res.generationJobId);
       refreshJobs();
     } catch (e: any) {
       setError(e.message);
@@ -43,28 +51,50 @@ export function PipelineBody({ channelId, channel, initialProduction }: { channe
     }
   }
 
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!title.trim()) return;
+    // title only → the writer creates the description; both → used as the
+    // brief to respect and improve. Generate does everything after this.
+    generate({ topic: title.trim(), description: description.trim() || undefined, format: activeFormat });
+    setTitle("");
+    setDescription("");
+  }
+
   const jobs = jobsData?.jobs || [];
   const productions = prodData?.productions || [];
   const ideas = ideasData?.ideas || [];
   const inReview = productions.filter((p: any) => ["needs_review", "needs_attention"].includes(p.status));
   const done = productions.filter((p: any) => !["needs_review", "needs_attention"].includes(p.status));
+  const runningJobs = jobs.filter((j: any) => ["queued", "running"].includes(j.status));
 
   return (
     <div className="flex flex-col gap-8">
-      {/* generate row */}
+      {/* generate card */}
       <div className="card p-6">
-        <h2 className="t-body-lg">Generate in {channel.mode_id.replace(/_/g, " ")} mode</h2>
-        <p className="t-caption mt-1">
-          The mode lock applies: only its stages run. Free defaults render a real MP4.
-        </p>
-        <form
-          className="flex gap-3 mt-4 flex-wrap"
-          onSubmit={e => { e.preventDefault(); if (topic.trim()) generate({ topic, format: "short" }); setTopic(""); }}
-        >
-          <input className="field flex-1 min-w-64" placeholder="Topic — e.g. What if Rome never fell" value={topic} onChange={e => setTopic(e.target.value)} />
-          <button className="btn-primary" disabled={busy || !topic.trim() || channel.status !== "active"}>
-            {busy ? "Queueing…" : "Generate"}
-          </button>
+        <div className="flex items-start justify-between flex-wrap gap-3">
+          <div>
+            <h2 className="t-body-lg">Generate in {String(channel.mode_id || "").replace(/_/g, " ")} mode</h2>
+            <p className="t-caption mt-1">
+              Give a title — the writer expands it into a script. Add a description to steer it; both are used as the brief.
+            </p>
+          </div>
+          <span className="chip">one click does everything: script → voice → render → QA</span>
+        </div>
+        <form className="mt-4 flex flex-col gap-3" onSubmit={submit}>
+          <div className="flex gap-3 flex-wrap">
+            <input className="field flex-1 min-w-64" placeholder="Title — e.g. What if Rome never fell" value={title} onChange={e => setTitle(e.target.value)} />
+            <select className="field w-32" value={activeFormat} onChange={e => setFormat(e.target.value)}>
+              {formats.map((f: string) => <option key={f} value={f}>{f}</option>)}
+            </select>
+          </div>
+          <textarea className="field" rows={2} placeholder="Description / brief (optional) — what the video should cover; the writer improves on it" value={description} onChange={e => setDescription(e.target.value)} />
+          <div className="flex items-center gap-4">
+            <button className="btn-primary" disabled={busy || !title.trim() || channel.status !== "active"}>
+              {busy ? "Queueing…" : "Generate"}
+            </button>
+            {queued && !running && <span className="t-caption text-[#9bd94e]">queued ✓ — it will appear under jobs in flight</span>}
+          </div>
         </form>
         {channel.status !== "active" && <p className="t-caption text-[#e8b35a] mt-2">Channel is {channel.status} — activate it in Settings to generate.</p>}
         {error && <p className="text-[13px] text-[#ff6b5e] mt-3">{error}</p>}
@@ -74,7 +104,7 @@ export function PipelineBody({ channelId, channel, initialProduction }: { channe
       {ideas.length > 0 && (
         <div className="card p-6">
           <h2 className="t-body-lg">Idea backlog</h2>
-          <div className="tbl-wrap mt-4 overflow-x-auto">
+          <div className="overflow-x-auto mt-4">
             <table className="tbl">
               <thead>
                 <tr><th>Idea</th><th>Angle</th><th>Format</th><th>Status</th><th></th></tr>
@@ -100,14 +130,14 @@ export function PipelineBody({ channelId, channel, initialProduction }: { channe
       )}
 
       {/* jobs in flight */}
-      {jobs.filter((j: any) => ["queued", "running"].includes(j.status)).length > 0 && (
+      {runningJobs.length > 0 && (
         <div className="card p-6">
           <h2 className="t-body-lg">Jobs in flight</h2>
           <div className="mt-4 flex flex-col gap-4">
-            {jobs.filter((j: any) => ["queued", "running"].includes(j.status)).map((j: any) => (
+            {runningJobs.map((j: any) => (
               <div key={j.id}>
                 <div className="flex justify-between t-body-md">
-                  <span className="text-[#d9d9d9]">{j.topic}</span>
+                  <span className="text-[#d9d9d9] truncate">{j.topic}</span>
                   <span className="mono text-[#ccff00]">{j.stage} · {j.progress}%</span>
                 </div>
                 <div className="h-1.5 mt-1.5 rounded bg-[#35322d] overflow-hidden">
@@ -127,7 +157,7 @@ export function PipelineBody({ channelId, channel, initialProduction }: { channe
         ) : (
           <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-5 mt-4">
             {inReview.map((p: any) => (
-              <ProductionCard key={p.id} p={p} onReview={() => setReviewId(p.id)} />
+              <ProductionCard key={p.id} channelId={channelId} p={p} onReview={() => setReviewId(p.id)} />
             ))}
           </div>
         )}
@@ -138,7 +168,7 @@ export function PipelineBody({ channelId, channel, initialProduction }: { channe
         <section>
           <h2 className="t-heading-md">Produced</h2>
           <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-5 mt-4">
-            {done.slice(0, 9).map((p: any) => <ProductionCard key={p.id} p={p} onReview={() => setReviewId(p.id)} />)}
+            {done.slice(0, 9).map((p: any) => <ProductionCard key={p.id} channelId={channelId} p={p} onReview={() => setReviewId(p.id)} />)}
           </div>
         </section>
       )}
@@ -151,13 +181,14 @@ export function PipelineBody({ channelId, channel, initialProduction }: { channe
   );
 }
 
-function ProductionCard({ p, onReview }: { p: any; onReview: () => void }) {
+function ProductionCard({ channelId, p, onReview }: { channelId: string; p: any; onReview: () => void }) {
   const statusChip = p.status === "needs_review" ? "chip-warn" : p.status === "needs_attention" ? "chip-error" : p.status === "published" ? "chip-ok" : "";
   return (
     <div className="card overflow-hidden">
       <button onClick={onReview} className="block w-full text-left">
         <div className="aspect-video bg-[#1c180d] relative">
           {p.thumbnail_url ? (
+            // eslint-disable-next-line @next/next/no-img-element
             <img src={p.thumbnail_url} alt={p.title} className="w-full h-full object-cover" />
           ) : (
             <div className="w-full h-full grid place-items-center t-caption">no thumbnail</div>
@@ -179,20 +210,40 @@ function ProductionCard({ p, onReview }: { p: any; onReview: () => void }) {
 function ReviewDialog({ channelId, productionId, onClose }: { channelId: string; productionId: string; onClose: () => void }) {
   const { data, error, loading } = useApi<any>(`/api/channels/${channelId}/productions/${productionId}`);
   const [notes, setNotes] = useState("");
+  const [visibility, setVisibility] = useState("public");
+  const [when, setWhen] = useState("");
   const [busy, setBusy] = useState(false);
   const [decision, setDecision] = useState<string | null>(null);
+  const [played, setPlayed] = useState(false);
+
+  // track a studio play once per open (real engagement signal)
+  function onPlay() {
+    if (played) return;
+    setPlayed(true);
+    api(`/api/channels/${channelId}/productions/${productionId}/play`, { method: "POST" }).catch(() => {});
+  }
 
   async function act(kind: "approve" | "reject") {
     setBusy(true);
     setDecision(null);
     try {
-      const res = await api(`/api/channels/${channelId}/productions/${productionId}/${kind}`, {
-        method: "POST",
-        body: JSON.stringify({ notes })
-      });
-      setDecision(kind === "approve"
-        ? `Approved — ${res.targets?.length || 0} publish target(s) created.`
-        : "Rejected.");
+      if (kind === "approve") {
+        const res = await api(`/api/channels/${channelId}/productions/${productionId}/approve`, {
+          method: "POST",
+          body: JSON.stringify({
+            notes,
+            visibility,
+            scheduledFor: when ? new Date(when).toISOString() : undefined
+          })
+        });
+        setDecision(`Approved — ${res.targets?.length || 0} publish target(s) ${when ? "scheduled" : "created"}. They appear on the calendar.`);
+      } else {
+        await api(`/api/channels/${channelId}/productions/${productionId}/reject`, {
+          method: "POST",
+          body: JSON.stringify({ notes })
+        });
+        setDecision("Rejected.");
+      }
     } catch (e: any) {
       setDecision(`Error: ${e.message}`);
     } finally {
@@ -212,7 +263,7 @@ function ReviewDialog({ channelId, productionId, onClose }: { channelId: string;
           <div>
             <h2 className="t-heading-md">{p.title || "untitled"}</h2>
             <p className="t-caption mt-1">
-              {p.format} · {fmtDuration(Number(p.duration_seconds) || 0)} · {p.mode_id}/{p.harness_id}
+              {p.format} · {fmtDuration(Number(p.duration_seconds) || 0)} · {p.mode_id}
             </p>
           </div>
           <button onClick={onClose} className="btn-ghost">Close ✕</button>
@@ -221,7 +272,7 @@ function ReviewDialog({ channelId, productionId, onClose }: { channelId: string;
         <div className="grid md:grid-cols-2 gap-5 mt-6">
           <div className="rounded-xl overflow-hidden border border-[#35322d] bg-black">
             {p.video_url ? (
-              <video controls src={p.video_url} poster={p.thumbnail_url} className="w-full" />
+              <video controls src={p.video_url} poster={p.thumbnail_url} className="w-full" onPlay={onPlay} />
             ) : (
               <div className="aspect-video grid place-items-center t-caption">no video file</div>
             )}
@@ -249,10 +300,38 @@ function ReviewDialog({ channelId, productionId, onClose }: { channelId: string;
           </details>
         )}
 
+        {/* publish plan: visibility + schedule */}
+        {data.targets?.length > 0 && (
+          <div className="tile p-4 mt-5">
+            <div className="t-body-md text-white">Publish targets</div>
+            <div className="flex flex-wrap gap-2 mt-2">
+              {data.targets.map((t: any) => (
+                <span key={t.id} className={`chip ${t.status === "published" ? "chip-ok" : t.status === "dead" || t.status === "failed" ? "chip-error" : "chip-warn"}`}>
+                  {t.platform} · {t.status}{t.scheduled_for ? ` · ${new Date(t.scheduled_for).toLocaleString()}` : ""}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* decision */}
         {["needs_review", "needs_attention"].includes(p.status) && !decision && (
           <div className="mt-6 border-t border-[#35322d] pt-6">
-            <textarea className="field" rows={2} placeholder="Review notes (optional)" value={notes} onChange={e => setNotes(e.target.value)} />
+            <div className="grid sm:grid-cols-2 gap-4">
+              <label className="flex flex-col gap-1.5">
+                <span className="t-caption">Upload visibility</span>
+                <select className="field" value={visibility} onChange={e => setVisibility(e.target.value)}>
+                  <option value="public">Public</option>
+                  <option value="unlisted">Unlisted</option>
+                  <option value="private">Private</option>
+                </select>
+              </label>
+              <label className="flex flex-col gap-1.5">
+                <span className="t-caption">Schedule (optional — blank = next format window)</span>
+                <input className="field" type="datetime-local" value={when} onChange={e => setWhen(e.target.value)} />
+              </label>
+            </div>
+            <textarea className="field mt-4" rows={2} placeholder="Review notes (optional)" value={notes} onChange={e => setNotes(e.target.value)} />
             <div className="flex gap-3 mt-4 justify-end">
               <button className="btn-ghost" disabled={busy} onClick={() => act("reject")}>Reject</button>
               <button className="btn-primary" disabled={busy || p.simulated} onClick={() => act("approve")}>

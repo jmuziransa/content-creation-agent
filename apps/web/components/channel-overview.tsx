@@ -1,26 +1,43 @@
 "use client";
 
 import Link from "next/link";
-import { useApi, fmt, fmtDuration, timeAgo } from "@/lib/api";
+import { useEffect } from "react";
+import { useApi, fmt, fmtWatchTime, fmtDuration, timeAgo } from "@/lib/api";
 
-// Channel overview: KPIs, next publishes, pipeline status (plan §12.2).
+// Channel overview: live KPIs (auto-syncing), pipeline status, next
+// publishes, recent productions (plan §12.2).
 export function ChannelOverviewBody({ channelId, channel }: { channelId: string; channel: any }) {
-  const { data: analytics } = useApi<any>(`/api/channels/${channelId}/analytics`);
-  const { data: productions } = useApi<any>(`/api/channels/${channelId}/productions`);
-  const { data: jobs } = useApi<any>(`/api/channels/${channelId}/jobs`);
-  const { data: calendar } = useApi<any>(`/api/channels/${channelId}/calendar`);
+  const analyticsQ = useApi<any>(`/api/channels/${channelId}/analytics`);
+  const productionsQ = useApi<any>(`/api/channels/${channelId}/productions`);
+  const jobsQ = useApi<any>(`/api/channels/${channelId}/jobs`);
+  const calendarQ = useApi<any>(`/api/channels/${channelId}/calendar`);
+
+  const { data: analytics } = analyticsQ;
+  const { data: productions } = productionsQ;
+  const { data: jobs } = jobsQ;
+  const { data: calendar } = calendarQ;
+
+  // live data: refresh every minute while the tab is open
+  useEffect(() => {
+    const t = setInterval(() => {
+      analyticsQ.refresh();
+      productionsQ.refresh();
+      jobsQ.refresh();
+    }, 60_000);
+    return () => clearInterval(t);
+  }, [analyticsQ, productionsQ, jobsQ]);
 
   const t = analytics?.totals || {};
-  const needsReview = (productions?.productions || []).filter((p: any) => p.status === "needs_review");
+  const needsReview = (productions?.productions || []).filter((p: any) => ["needs_review", "needs_attention"].includes(p.status));
   const running = (jobs?.jobs || []).filter((j: any) => j.status === "running" || j.status === "queued");
   const recent = (productions?.productions || []).slice(0, 6);
 
   return (
     <div>
-      {/* KPI row */}
+      {/* KPI row — live from the metrics table */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
         <Kpi label="Views · 30d" value={fmt(t.views)} />
-        <Kpi label="Watch time" value={`${fmt(Math.round((t.watch_time || 0) / 3600))}h`} />
+        <Kpi label="Watch time" value={fmtWatchTime(t.watch_time)} />
         <Kpi label="Likes" value={fmt(t.likes)} />
         <Kpi label="Cost mode" value={channel.cost_mode || "standard"} />
         <Kpi label="Awaiting review" value={String(needsReview.length)} highlight={needsReview.length > 0} />
@@ -94,6 +111,7 @@ export function ChannelOverviewBody({ channelId, channel }: { channelId: string;
             <Link key={p.id} href={`/channels/${channelId}/pipeline?production=${p.id}`} className="card overflow-hidden block hover:border-[#4d4a46]">
               <div className="aspect-video bg-[#1c180d] relative">
                 {p.thumbnail_url ? (
+                  // eslint-disable-next-line @next/next/no-img-element
                   <img src={p.thumbnail_url} alt={p.title} className="w-full h-full object-cover" />
                 ) : (
                   <div className="w-full h-full grid place-items-center t-caption">no thumbnail</div>

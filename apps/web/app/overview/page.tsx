@@ -1,17 +1,44 @@
 "use client";
 
 import Link from "next/link";
-import { useApi, fmt, fmtDate } from "@/lib/api";
+import { useEffect, useState } from "react";
+import { useApi, fmt, fmtWatchTime, timeAgo } from "@/lib/api";
 import { AuthGate } from "@/components/auth-gate";
+import { CHANNEL_PAGES } from "@/components/app-shell";
+
+// Global overview (plan §12.1): KPIs → views by platform / channel →
+// review queue + activity → channels (last). Data auto-syncs every few
+// minutes and on window focus, so adding a channel shows up on its own.
 
 function Overview() {
-  const { data: analytics, loading: analyticsLoading } = useApi<any>("/api/analytics/global");
-  const { data: channelsData, loading: channelsLoading } = useApi<any>("/api/channels");
-  const { data: notif } = useApi<any>("/api/notifications");
+  const analyticsQ = useApi<any>("/api/analytics/global");
+  const channelsQ = useApi<any>("/api/channels");
+  const notifQ = useApi<any>("/api/notifications");
+
+  const { data: analytics, loading: analyticsLoading } = analyticsQ;
+  const { data: channelsData, loading: channelsLoading } = channelsQ;
+  const { data: notif } = notifQ;
 
   const channels = channelsData?.channels || [];
-  const totals = analytics?.totals || {};
   const t = analytics?.totals || {};
+  const [syncedAt, setSyncedAt] = useState<Date | null>(null);
+
+  // auto-sync: every 3 minutes + when the tab regains focus
+  useEffect(() => {
+    function syncAll() {
+      analyticsQ.refresh();
+      channelsQ.refresh();
+      notifQ.refresh();
+      setSyncedAt(new Date());
+    }
+    const t = setInterval(syncAll, 180_000);
+    window.addEventListener("focus", syncAll);
+    return () => { clearInterval(t); window.removeEventListener("focus", syncAll); };
+  }, [analyticsQ, channelsQ, notifQ]);
+
+  const reviewQueue = analytics?.reviewQueue || [];
+  const notifications = (notif?.notifications || []).filter((n: any) => n.type !== "review_required").slice(0, 4);
+  const unread = (notif?.notifications || []).filter((n: any) => n.status === "unread").length;
 
   return (
     <main className="max-w-7xl mx-auto px-6 py-10">
@@ -20,7 +47,8 @@ function Overview() {
         <div>
           <h1 className="t-heading-lg">Global overview</h1>
           <p className="t-body-md text-[#8a8781] mt-1">
-            {channels.length} channel{channels.length === 1 ? "" : "s"} · last 30 days
+            {channels.length} channel{channels.length === 1 ? "" : "s"} · last 30 days · auto-syncs every few minutes
+            {syncedAt && <span className="mono"> (synced {syncedAt.toLocaleTimeString()})</span>}
           </p>
         </div>
         <Link href="/channels/new" className="btn-primary">+ Add channel</Link>
@@ -29,35 +57,14 @@ function Overview() {
       {/* KPI row */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 mt-8">
         <Kpi label="Views · 30d" value={fmt(t.views)} />
-        <Kpi label="Watch time" value={`${fmt(Math.round((t.watch_time || 0) / 3600))}h`} />
+        <Kpi label="Watch time" value={fmtWatchTime(t.watch_time)} />
         <Kpi label="Likes" value={fmt(t.likes)} />
-        <Kpi label="Revenue" value={t.revenue ? `$${fmt(t.revenue)}` : "—"} />
-        <Kpi label="Platforms live" value={String((analytics?.byPlatform || []).length)} />
+        <Kpi label="Estimated revenue" value={t.revenue ? `$${fmt(t.revenue)}` : "—"} note="estimate — platform sync refines it" />
+        <Kpi label="Platforms live" value={String(analytics?.platformsLive ?? 0)} note={platformsLiveNote(analytics)} />
       </div>
 
-      {/* alerts strip */}
-      {(notif?.notifications || []).slice(0, 3).map((n: any) => (
-        <Alert key={n.id} n={n} />
-      ))}
-
-      {/* channel cards */}
-      <h2 className="t-heading-md mt-12 mb-5">Channels</h2>
-      {channelsLoading ? (
-        <p className="t-body-md text-[#8a8781]">Loading channels…</p>
-      ) : channels.length === 0 ? (
-        <div className="card p-10 text-center">
-          <p className="t-body-lg text-[#d9d9d9]">No channels yet.</p>
-          <p className="t-caption mt-1">Spin up your first mode-locked channel in the 8-step wizard.</p>
-          <Link href="/channels/new" className="btn-primary mt-6">+ Add channel</Link>
-        </div>
-      ) : (
-        <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-5">
-          {channels.map((c: any) => <ChannelCard key={c.id} c={c} />)}
-        </div>
-      )}
-
-      {/* per-platform + per-channel analytics */}
-      <div className="grid lg:grid-cols-2 gap-5 mt-12">
+      {/* views by platform + channel — right after the overview numbers */}
+      <div className="grid lg:grid-cols-2 gap-5 mt-8">
         <div className="card p-6">
           <h3 className="t-body-lg">Views by platform</h3>
           <PlatformRows byPlatform={analytics?.byPlatform || []} loading={analyticsLoading} />
@@ -67,57 +74,154 @@ function Overview() {
           <ChannelRows byChannel={analytics?.byChannel || []} loading={analyticsLoading} />
         </div>
       </div>
+
+      {/* review queue + activity — each in its own section */}
+      <div className="grid lg:grid-cols-2 gap-5 mt-8">
+        <section className="card p-6">
+          <div className="flex items-center justify-between">
+            <h3 className="t-body-lg">Needs your review</h3>
+            {reviewQueue.length > 0 && <span className="chip chip-warn">{reviewQueue.length} waiting</span>}
+          </div>
+          {reviewQueue.length === 0 ? (
+            <p className="t-caption mt-4">Nothing waiting. Approvals land here with facts, rights and disclosure checks.</p>
+          ) : (
+            <div className="flex flex-col gap-3 mt-4">
+              {reviewQueue.slice(0, 5).map((p: any) => (
+                <Link key={p.id} href={`/channels/${p.channel_id}/pipeline?production=${p.id}`} className="flex items-center gap-3 tile p-3 hover:border-[#4d4a46]">
+                  {p.thumbnail_url
+                    ? <img src={p.thumbnail_url} alt="" className="w-20 h-11 object-cover rounded shrink-0" />
+                    : <span className="w-20 h-11 rounded bg-[#1c180d] shrink-0" />}
+                  <div className="min-w-0 flex-1">
+                    <div className="t-body-md text-white truncate">{p.title}</div>
+                    <div className="t-caption truncate">{p.channel_name} · {timeAgo(p.created_at)}</div>
+                  </div>
+                  <span className="chip chip-warn shrink-0">review</span>
+                </Link>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="card p-6">
+          <div className="flex items-center justify-between">
+            <h3 className="t-body-lg">Notifications</h3>
+            <Link href="/notifications" className="t-caption a-lime">{unread > 0 ? `${unread} new · all →` : "all →"}</Link>
+          </div>
+          {notifications.length === 0 ? (
+            <p className="t-caption mt-4">Quiet for now — publishes, reviews and provider health land here.</p>
+          ) : (
+            <div className="flex flex-col gap-2 mt-4">
+              {notifications.map((n: any) => (
+                <Link key={n.id} href="/notifications" className="flex items-start gap-3 tile p-3 hover:border-[#4d4a46]">
+                  <span className={`w-1.5 h-1.5 rounded-full mt-2 shrink-0 ${n.level === "error" ? "bg-[#ff6b5e]" : n.level === "warn" ? "bg-[#e8b35a]" : n.level === "success" ? "bg-[#9bd94e]" : "bg-[#4d4a46]"}`} />
+                  <div className="min-w-0 flex-1">
+                    <div className="t-body-md text-white truncate">{n.title}</div>
+                    <div className="t-caption truncate">{n.message}</div>
+                  </div>
+                  <span className="t-caption shrink-0">{timeAgo(n.created_at)}</span>
+                </Link>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* channels — last */}
+      <div className="flex items-center justify-between mt-12 mb-5">
+        <h2 className="t-heading-md">Channels</h2>
+        <span className="t-caption">{channels.filter((c: any) => c.status === "active").length} active</span>
+      </div>
+      {channelsLoading ? (
+        <p className="t-body-md text-[#8a8781]">Loading channels…</p>
+      ) : channels.length === 0 ? (
+        <div className="card p-10 text-center">
+          <p className="t-body-lg text-[#d9d9d9]">No channels yet.</p>
+          <p className="t-caption mt-1">Spin up your first mode-locked channel in the wizard.</p>
+          <Link href="/channels/new" className="btn-primary mt-6">+ Add channel</Link>
+        </div>
+      ) : (
+        <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-5">
+          {channels.map((c: any) => <ChannelCard key={c.id} c={c} />)}
+        </div>
+      )}
     </main>
   );
 }
 
-function Kpi({ label, value }: { label: string; value: string }) {
+function platformsLiveNote(analytics: any): string {
+  const platforms = (analytics?.platformsConnected || []) as string[];
+  return platforms.length ? `connected: ${platforms.join(", ")}` : "connect a platform in channel settings";
+}
+
+function Kpi({ label, value, note }: { label: string; value: string; note?: string }) {
   return (
     <div className="card p-5">
       <div className="t-caption">{label}</div>
       <div className="t-heading-lg mt-1">{value}</div>
+      {note && <div className="t-caption text-[#8a8781] mt-1 truncate" title={note}>{note}</div>}
     </div>
   );
 }
 
-function Alert({ n }: { n: any }) {
-  const level = n.level === "error" || n.level === "warn" ? "warn" : "info";
-  return (
-    <div className="mt-3 flex items-center gap-3 card p-4">
-      <span className={`chip ${level === "warn" ? "chip-warn" : ""}`}>{n.type.replace(/_/g, " ")}</span>
-      <div className="flex-1">
-        <div className="t-body-md text-white">{n.title}</div>
-        <div className="t-caption">{n.message}</div>
-      </div>
-      <span className="t-caption">{fmtDate(n.created_at)}</span>
-    </div>
-  );
-}
+/* ── channel card with the ⚙️ quick-menu ─────────────────────────────── */
 
 function ChannelCard({ c }: { c: any }) {
+  const [menuOpen, setMenuOpen] = useState(false);
   const statusChip =
     c.status === "active" ? "chip-ok" :
     c.status === "paused" ? "chip-warn" :
     c.status === "draft" ? "" : "chip-error";
+
+  const contentType = (formats: any[]) => {
+    const fs = (formats || []).map(f => f.format);
+    if (fs.includes("short") && fs.includes("long")) return "shorts + long";
+    if (fs.includes("short")) return "shorts";
+    if (fs.includes("long")) return "long-form";
+    return "";
+  };
+
   return (
-    <Link href={`/channels/${c.id}/overview`} className="card p-6 block hover:border-[#4d4a46]">
+    <div className="card p-6 block hover:border-[#4d4a46] relative">
       <div className="flex items-start justify-between gap-3">
-        <div>
-          <h3 className="t-heading-md text-white">{c.name}</h3>
-          <p className="t-caption mt-1">{c.description || c.slug}</p>
+        <Link href={`/channels/${c.id}/overview`} className="min-w-0 flex-1">
+          <h3 className="t-heading-md text-white truncate">{c.name}</h3>
+          <p className="t-caption mt-1 truncate">{c.description || c.slug}</p>
+        </Link>
+        <div className="flex items-center gap-2 shrink-0">
+          <span className={`chip ${statusChip}`}>{c.status}</span>
+          {/* quick settings dropdown */}
+          <div className="relative">
+            <button aria-label={`${c.name} options`} onClick={() => setMenuOpen(o => !o)} className="w-8 h-8 grid place-items-center rounded-lg hover:bg-[#1c180d] text-[#8a8781] hover:text-white">
+              ⚙
+            </button>
+            {menuOpen && (
+              <>
+                <div className="fixed inset-0 z-10" onClick={() => setMenuOpen(false)} />
+                <div className="absolute right-0 top-9 z-20 w-44 card p-1.5 shadow-xl bg-[#16120c]">
+                  {CHANNEL_PAGES.map(([slug, label]) => (
+                    <Link key={slug} href={`/channels/${c.id}/${slug}`} onClick={() => setMenuOpen(false)}
+                      className="block px-3 py-2 rounded-lg hover:bg-[#1c180d] t-body-md text-[#d9d9d9]">
+                      {label}
+                    </Link>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
         </div>
-        <span className={`chip ${statusChip}`}>{c.status}</span>
       </div>
-      <div className="flex flex-wrap gap-2 mt-4">
-        <span className="chip chip-lime">{(c.mode_id || "").replace(/_/g, " ")}</span>
-        {(c.platforms || []).map((p: string) => <span key={p} className="chip">{p}</span>)}
-        {(c.formats || []).map((f: any) => (
-          <span key={f.format} className="chip">{f.format} · {f.aspect_ratio}</span>
-        ))}
-      </div>
-    </Link>
+      <Link href={`/channels/${c.id}/overview`}>
+        <div className="flex flex-wrap gap-2 mt-4">
+          <span className="chip chip-lime">{(c.mode_id || "").replace(/_/g, " ")}</span>
+          {contentType(c.formats) && <span className="chip">{contentType(c.formats)}</span>}
+          {(c.platforms || []).map((p: string) => <span key={p} className="chip">{p}</span>)}
+        </div>
+      </Link>
+    </div>
   );
 }
+
+/* ── platform / channel bars ─────────────────────────────────────────── */
 
 function PlatformRows({ byPlatform, loading }: { byPlatform: any[]; loading: boolean }) {
   if (loading) return <p className="t-caption mt-4">loading…</p>;

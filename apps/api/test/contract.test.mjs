@@ -89,9 +89,13 @@ test('harness contract: every registered harness satisfies the interface', () =>
   }
 });
 
-test('harness registry: stickman has 3 harnesses (svg/remotion/blender)', () => {
-  assert.deepEqual(listHarnessesForMode('stickman_code').sort(),
-    ['stickman_blender', 'stickman_remotion', 'stickman_svg']);
+test('engine registry: each mode is its own engine (one per mode)', () => {
+  assert.deepEqual(listHarnessesForMode('stickman_code'), ['stickman_code']);
+  assert.deepEqual(listHarnessesForMode('stock_slideshow'), ['stock_slideshow']);
+  // old pre-restructure harness ids resolve through the compat aliases
+  assert.ok(getHarnessClass('slideshow_ffmpeg'));
+  assert.equal(getHarnessClass('slideshow_ffmpeg').id, 'stock_slideshow');
+  assert.ok(getHarnessClass('stickman_svg'));
 });
 
 test('publish routing: idempotency keys are stable and distinct per platform', () => {
@@ -140,5 +144,6 @@ test('captions: kinetic ASS generation has events and header', () => {
 test('getMode + getHarness lookups', () => {
   assert.equal(getMode('nope'), null);
   assert.equal(getHarness('stickman_code', 'nope'), null);
-  assert.ok(getHarness('stickman_code', 'stickman_svg'));
+  assert.ok(getHarness('stickman_code', 'stickman_code'));
+  assert.ok(getHarness('stock_slideshow', 'stock_slideshow'));
 });

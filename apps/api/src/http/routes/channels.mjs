@@ -203,13 +203,16 @@ export function channelsRouter() {
     res.status(201).json({ id: iid });
   }));
 
-  // generate from idea (or a free topic)
+  // generate from idea (or a free topic + optional description/brief).
+  // Title only → the writer invents the description; a description is
+  // treated as the brief to cover and improve on. One click runs the
+  // whole pipeline: script → voice → render → QA → review gate.
   router.post('/:channelId/generate', h(async (req, res) => {
     const channel = await getChannel(req.params.channelId);
     if (!channel) return res.status(404).json({ error: 'channel not found' });
     if (channel.status !== 'active') return res.status(409).json({ error: `channel is ${channel.status}; activate it first` });
 
-    const { ideaId, topic, format = 'short' } = req.body || {};
+    const { ideaId, topic, description = '', format = 'short' } = req.body || {};
     let idea = null;
     if (ideaId) {
       idea = await one({ text: `SELECT * FROM content_ideas WHERE id=$1 AND channel_id=$2`, values: [ideaId, channel.id] });
@@ -218,9 +221,11 @@ export function channelsRouter() {
     const idem = `${channel.id}|${format}|${idea?.id || topic || 'adhoc'}|${Date.now()}`;
     const gjId = genId('gj');
     await query({
-      text: `INSERT INTO generation_jobs (id, channel_id, idea_id, format, topic, status, idempotency_key)
-             VALUES ($1,$2,$3,$4,$5,'queued',$6)`,
-      values: [gjId, channel.id, idea?.id || null, format, String(topic || idea?.title || 'New video').slice(0, 200), idem]
+      text: `INSERT INTO generation_jobs (id, channel_id, idea_id, format, topic, brief, status, idempotency_key)
+             VALUES ($1,$2,$3,$4,$5,$6,'queued',$7)`,
+      values: [gjId, channel.id, idea?.id || null, format,
+        String(topic || idea?.title || 'New video').slice(0, 200),
+        String(description || idea?.angle || '').slice(0, 2000) || null, idem]
     });
     if (idea) await query({ text: `UPDATE content_ideas SET status='queued' WHERE id=$1`, values: [idea.id] });
     await enqueue('generate', { channel_id: channel.id, payload: { generationJobId: gjId } });
@@ -258,13 +263,35 @@ export function channelsRouter() {
     const p = await one({ text: `SELECT * FROM productions WHERE id=$1 AND channel_id=$2`, values: [req.params.pid, req.params.channelId] });
     if (!p) return res.status(404).json({ error: 'production not found' });
     const scenes = await many({ text: `SELECT * FROM production_scenes WHERE production_id=$1 ORDER BY idx`, values: [p.id] });
-    const targets = await many({ text: `SELECT id, platform, status, scheduled_for, published_at, external_url, error_message FROM publish_targets WHERE production_id=$1`, values: [p.id] });
+    const targets = await many({ text: `SELECT id, platform, status, scheduled_for, published_at, external_url, visibility, error_message FROM publish_targets WHERE production_id=$1`, values: [p.id] });
     const reviews = await many({ text: `SELECT r.decision, r.notes, r.created_at, u.email AS reviewer FROM content_reviews r LEFT JOIN users u ON u.id=r.reviewer_id WHERE r.production_id=$1 ORDER BY r.created_at DESC`, values: [p.id] });
     res.json({ production: decorateProduction(p), scenes, targets, reviews });
   }));
 
+  // Studio play tracking: a real engagement signal from this console (the
+  // review dialog fires it once per open).
+  router.post('/:channelId/productions/:pid/play', h(async (req, res) => {
+    const p = await one({ text: `SELECT id, duration_seconds FROM productions WHERE id=$1 AND channel_id=$2`, values: [req.params.pid, req.params.channelId] });
+    if (!p) return res.status(404).json({ error: 'production not found' });
+    const today = new Date().toISOString().slice(0, 10);
+    await query({
+      text: `INSERT INTO platform_metrics_daily (id, channel_id, platform, external_video_id, date, views, watch_time_seconds)
+             VALUES ($1,$2,'studio',$3,$4,1,$5)
+             ON CONFLICT (channel_id, platform, external_video_id, date) DO UPDATE SET
+               views = platform_metrics_daily.views + 1,
+               watch_time_seconds = platform_metrics_daily.watch_time_seconds + EXCLUDED.watch_time_seconds`,
+      values: [genId('m'), req.params.channelId, req.params.pid, today, Math.round(Number(p.duration_seconds) || 0)]
+    });
+    res.json({ ok: true });
+  }));
+
   router.post('/:channelId/productions/:pid/approve', h(async (req, res) => {
-    const result = await approveProduction(req.params.pid, { userId: req.user?.id, ip: req.ip, notes: req.body?.notes || '' });
+    const result = await approveProduction(req.params.pid, {
+      userId: req.user?.id, ip: req.ip,
+      notes: req.body?.notes || '',
+      visibility: ['public', 'unlisted', 'private'].includes(req.body?.visibility) ? req.body.visibility : 'public',
+      scheduledFor: req.body?.scheduledFor || null
+    });
     res.json(result);
   }));
 
@@ -309,8 +336,41 @@ export function channelsRouter() {
              FROM audience_comments WHERE channel_id=$1 ORDER BY created_at DESC LIMIT 50`,
       values: [req.params.channelId]
     });
-    const themes = {};
     res.json({ comments, note: comments.length ? '' : 'No platform accounts connected yet — comments sync starts after the first publish.' });
+  }));
+
+  // save a reply draft for a comment (posts only after approval)
+  router.post('/:channelId/engagement/comments/:commentId/reply', h(async (req, res) => {
+    const text = String(req.body?.text || '').trim();
+    if (!text) return res.status(400).json({ error: 'reply text required' });
+    const row = await one({
+      text: `UPDATE audience_comments SET reply_draft=$3 WHERE id=$1 AND channel_id=$2 RETURNING id`,
+      values: [req.params.commentId, req.params.channelId, text.slice(0, 1000)]
+    });
+    if (!row) return res.status(404).json({ error: 'comment not found' });
+    res.json({ ok: true });
+  }));
+
+  // approve the reply: marked replied — the platform adapter posts it on
+  // the next sync for connected accounts
+  router.post('/:channelId/engagement/comments/:commentId/approve', h(async (req, res) => {
+    const row = await one({
+      text: `UPDATE audience_comments SET status='replied' WHERE id=$1 AND channel_id=$2 AND reply_draft IS NOT NULL RETURNING id, reply_draft`,
+      values: [req.params.commentId, req.params.channelId]
+    });
+    if (!row) return res.status(404).json({ error: 'comment not found (or no reply draft to approve)' });
+    await notify({ channelId: req.params.channelId, type: 'engagement', level: 'success', title: 'Reply approved', message: 'The reply is queued for posting on the next platform sync.' });
+    res.json({ ok: true, reply: row.reply_draft });
+  }));
+
+  // dismiss a comment (spam / ignore)
+  router.post('/:channelId/engagement/comments/:commentId/reject', h(async (req, res) => {
+    const row = await one({
+      text: `UPDATE audience_comments SET status='spam', reply_draft=NULL WHERE id=$1 AND channel_id=$2 RETURNING id`,
+      values: [req.params.commentId, req.params.channelId]
+    });
+    if (!row) return res.status(404).json({ error: 'comment not found' });
+    res.json({ ok: true });
   }));
 
   // ── Readiness (plan §12.2) ──────────────────────────────────────────

@@ -49,10 +49,12 @@ export async function hasAudioStream(file) {
 }
 
 export function resolutionFor(aspect) {
+  // 720p-class output: 1080p encoding exceeded the sandbox memory budget
+  // (x264 + zoompan peak near 2 GB RSS and get OOM-killed at finalize).
   switch (aspect) {
-    case '9:16': return { width: 1080, height: 1920 };
-    case '1:1': return { width: 1080, height: 1080 };
-    default: return { width: 1920, height: 1080 };
+    case '9:16': return { width: 720, height: 1280 };
+    case '1:1': return { width: 960, height: 960 };
+    default: return { width: 1280, height: 720 };
   }
 }
 
@@ -82,6 +84,19 @@ export async function staticSegment({ image, durationSeconds, width, height, out
     '-vf', `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},format=yuv420p`,
     '-t', String(durationSeconds),
     '-r', '30',
+    '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p',
+    '-an', out
+  ]);
+}
+
+// B-roll clip → scene segment: fills the aspect (scale+crop), loops short
+// clips up to the scene duration, drops the clip's own audio (narration
+// and the music bed are mixed later).
+export async function clipSegment({ video, durationSeconds, width, height, out }) {
+  await runFfmpeg([
+    '-stream_loop', '-1', '-i', video,
+    '-t', String(durationSeconds),
+    '-vf', `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},fps=30,format=yuv420p`,
     '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p',
     '-an', out
   ]);

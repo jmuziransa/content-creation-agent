@@ -47,7 +47,7 @@ export async function resolveProvider({ channelId, capability, costMode = 'stand
   for (const pc of pool) {
     // 1. mode manifest gate (forbidden → excluded entirely)
     if (modeId) {
-      const gate = capabilityAllowed(modeId, capability, { stockOnly: pc.provider_id === 'pexels' || pc.provider_id === 'pixabay' || pc.provider_id === 'local_procedural' || pc.provider_id === 'uploaded' });
+      const gate = capabilityAllowed(modeId, capability, { stockOnly: ['pexels', 'pixabay', 'openverse', 'local_procedural', 'uploaded'].includes(pc.provider_id) });
       if (!gate.allowed) continue;
     }
     // 2. health gate

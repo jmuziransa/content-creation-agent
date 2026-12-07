@@ -21,6 +21,7 @@ export function makeCtx({ job, channel, formatRow, providers, logger }) {
     job, channel, formatRow, providers, logger,
     dirs: { run: runDir, media: config.dataDir },
     topic: job.topic || channel.name,
+    brief: job.brief || null,
     script: null,
     packaging: null,
     scenes: [],
@@ -69,6 +70,7 @@ export async function stageScript(ctx) {
   };
   const vars = {
     topic: ctx.topic,
+    brief: ctx.brief || '',
     format: ctx.formatRow.format,
     durationSeconds: ctx.formatRow.max_duration_seconds,
     channelName: ctx.channel.name,
@@ -76,7 +78,18 @@ export async function stageScript(ctx) {
     mode: ctx.channel.mode_id
   };
   const system = prompt.system || 'You are a short-form video scriptwriter. Return strict JSON.';
-  const user = renderPrompt(prompt.user, vars);
+  let user = renderPrompt(prompt.user, vars);
+  if (ctx.brief) {
+    // merge the brief JSON-safely: appending a sentence would break the
+    // strict-JSON template the template provider parses.
+    try {
+      const asObj = JSON.parse(user);
+      asObj.brief = ctx.brief;
+      user = JSON.stringify(asObj);
+    } catch {
+      user = `${user}\n\nA description/brief was provided — treat it as the source material: cover what it asks for and improve on it where you can. Brief: ${ctx.brief}`;
+    }
+  }
   const res = await adapter.complete({ messages: [{ role: 'system', content: system }, { role: 'user', content: user }] });
   ctx.script = parseScript(res.text);
   ctx.promptVersion = prompt.source === 'registry' ? prompt.version : 0;
@@ -87,11 +100,12 @@ export async function stageScript(ctx) {
 function defaultScriptPrompt() {
   return JSON.stringify({
     topic: '{{topic}}',
+    brief: '{{brief}}',
     format: '{{format}}',
     durationSeconds: '{{durationSeconds}}',
     channel: '{{channelName}}',
     niche: '{{niche}}',
-    instruction: 'Write a video script. JSON shape: {"title": string, "hook": string, "scenes": [{"idx": number, "kind": "hook|scene|cta", "narration": string (max 2 sentences), "on_screen": string (2-5 words), "duration_seconds": number}], "claims": [{"claim": string, "type": "fact|context|interpretation"}], "cta": string}. Keep narration actable and concrete. No emojis.'
+    instruction: 'Write a video script. If a brief/description is provided, cover it faithfully and improve on it; if only the topic is given, invent a strong angle and description. JSON shape: {"title": string, "hook": string, "scenes": [{"idx": number, "kind": "hook|scene|cta", "narration": string (max 2 sentences), "on_screen": string (2-5 words), "duration_seconds": number}], "claims": [{"claim": string, "type": "fact|context|interpretation"}], "cta": string}. Keep narration actable and concrete. No emojis.'
   });
 }
 
@@ -458,4 +472,80 @@ export async function stageFinalize(ctx) {
   ctx.thumbnailPath = path.join(ctx.dirs.run, 'thumb.jpg');
   await thumbnailFromVideo({ video: finalPath, atSeconds: Math.min(1.2, ctx.totalDuration / 4), out: ctx.thumbnailPath }).catch(() => {});
   return ctx;
+}
+
+// ── b-roll search: related video clips under the narration ──────────
+// Each scene searches for a related stock clip (Pexels with a key,
+// Wikimedia Commons keyless) and cuts it to the scene duration. Scenes
+// without a clip fall back to the stock-still path (searched image or
+// procedural art) with Ken Burns motion — the video always renders.
+export async function stageBroll(ctx, { onlyEvenScenes = false } = {}) {
+  const { searchBroll } = await import('../engine/_shared.mjs');
+  const { width, height } = resolutionFor(ctx.formatRow.aspect_ratio);
+  const clipDir = path.join(ctx.dirs.run, 'broll');
+  const stillDir = path.join(ctx.dirs.run, 'img');
+  const segDir = path.join(ctx.dirs.run, 'seg');
+  ensureDir(clipDir); ensureDir(stillDir); ensureDir(segDir);
+  ctx.segments = ctx.segments || [];
+
+  // The stock image provider doubles as the b-roll key holder (Pexels).
+  const stockProvider = ctx.providers.image || null;
+
+  for (let i = 0; i < ctx.script.scenes.length; i++) {
+    const scene = ctx.script.scenes[i];
+    if (onlyEvenScenes && i % 2 === 1) continue; // odd scenes keep stills
+
+    let clip = null;
+    try {
+      clip = await searchBroll({ scene, i, aspectRatio: ctx.formatRow.aspect_ratio, outDir: clipDir, pexelsProvider: stockProvider });
+    } catch (e) {
+      ctx.warnings.push(`scene ${i} b-roll search failed: ${e.message}`);
+    }
+
+    const segPath = path.join(segDir, `seg_${String(i).padStart(3, '0')}.mp4`);
+    if (clip) {
+      try {
+        const { clipSegment } = await import('../engines/ffmpeg.mjs');
+        await clipSegment({ video: clip.path, durationSeconds: scene.duration_seconds, width, height, out: segPath });
+        scene.visual = { path: clip.path, license: clip.license, credit: clip.credit, source: clip.source, stock: true, kind: 'video' };
+        scene.segment_path = segPath;
+        ctx.segments.push(segPath);
+        continue;
+      } catch (e) {
+        ctx.warnings.push(`scene ${i} clip encode failed (${e.message}) — falling back to a still`);
+      }
+    }
+
+    // fallback: stock still (or procedural art) with Ken Burns
+    if (!scene.visual?.path) {
+      const still = await stillForScene(ctx, scene, i, stillDir);
+      scene.visual = still;
+    }
+    const { kenburnsSegment } = await import('../engines/ffmpeg.mjs');
+    await kenburnsSegment({ image: scene.visual.path, durationSeconds: scene.duration_seconds, width, height, out: segPath, transitionSeed: i });
+    scene.segment_path = segPath;
+    ctx.segments.push(segPath);
+  }
+  return ctx;
+}
+
+// stock still per scene: provider-backed stock search or procedural art
+async function stillForScene(ctx, scene, i, stillDir) {
+  const p = ctx.providers.image;
+  // openverse is keyless — it resolves without a secret
+  if (p && (p.secret || p.providerId === 'openverse')) {
+    try {
+      const adapter = createImageAdapter({ providerId: p.providerId, secret: p.secret, model: p.model });
+      const hits = await adapter.stock({ query: stockQueryFor(scene), ratio: ctx.formatRow.aspect_ratio, outDir: stillDir });
+      if (hits.length) return { path: hits[0].path, license: hits[0].license, credit: hits[0].credit, source: hits[0].source, stock: true };
+    } catch (e) {
+      ctx.warnings.push(`scene ${i} stock search failed: ${e.message}`);
+    }
+  }
+  const palette = SCENE_PALETTES[i % SCENE_PALETTES.length];
+  const bgFile = path.join(stillDir, `bg_${String(i).padStart(3, '0')}.png`);
+  const { rasterizeSvg, buildAmbientSvg } = await import('../engines/svg.mjs');
+  const { width, height } = resolutionFor(ctx.formatRow.aspect_ratio);
+  await rasterizeSvg(buildAmbientSvg({ width, height, palette: [palette[0], palette[1], palette[2]], seed: i }), bgFile, { width, height });
+  return { path: bgFile, license: 'Locally generated background (no third-party rights)', source: 'local-render', local: true };
 }

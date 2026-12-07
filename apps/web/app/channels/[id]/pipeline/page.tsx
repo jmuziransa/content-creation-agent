@@ -11,7 +11,7 @@ export default function ChannelPipelinePage({ params, searchParams }: { params: 
   const sp = use(searchParams || Promise.resolve({}));
   return (
     <AuthGate>
-      <ChannelShell channelId={id}>
+      <ChannelShell key={id} channelId={id}>
         {channel => <PipelineBody channelId={id} channel={channel} initialProduction={sp.production} />}
       </ChannelShell>
     </AuthGate>

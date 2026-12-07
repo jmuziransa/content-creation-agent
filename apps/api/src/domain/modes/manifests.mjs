@@ -1,6 +1,7 @@
-// Mode manifests — the single source of truth for the 12 visual modes
-// (plan §5.1–5.3). A channel locks {mode, harness, engine} as one triple;
-// capabilities are enforced structurally: 'forbidden' capabilities never
+// Mode manifests — the single source of truth for the 12 visual modes.
+// Each mode IS its own engine (src/engine/<mode>.mjs): the harness lives
+// inside the engine file, so selecting a mode selects its engine.
+// Capabilities are enforced structurally: 'forbidden' capabilities never
 // get providers constructed, never appear in the UI, and the API rejects
 // binding them (422 MODE_PROVIDER_FORBIDDEN).
 
@@ -8,13 +9,13 @@ export const MODE_MANIFESTS = [
   {
     id: 'stock_slideshow',
     label: 'Stock Slideshow',
-    description: 'Ken Burns motion over stock stills — free fallback that always renders.',
+    description: 'Internet-searched stock stills under narration with Ken Burns motion — free fallback that always renders.',
     formats: ['short', 'long'],
     aspectRatios: ['9:16', '16:9', '1:1'],
     duration: { short: [15, 60], long: [120, 900] },
     capabilities: { text: 'required', tts: 'required', image: 'stock-only', video: 'forbidden', music: 'optional', render: 'required' },
     harnesses: [
-      { id: 'slideshow_ffmpeg', engine: 'ffmpeg', paid: false, default: true }
+      { id: 'stock_slideshow', engine: 'ffmpeg', paid: false, default: true }
     ],
     qa: ['audio_sync', 'duration_match', 'caption_safe_area'],
     disclosure: { syntheticMedia: false },
@@ -29,7 +30,7 @@ export const MODE_MANIFESTS = [
     duration: { short: [15, 60], long: [120, 900] },
     capabilities: { text: 'required', tts: 'required', image: 'required', video: 'forbidden', music: 'optional', render: 'required' },
     harnesses: [
-      { id: 'ai_slideshow_ffmpeg', engine: 'ffmpeg', paid: true, default: true }
+      { id: 'ai_image_slideshow', engine: 'ffmpeg', paid: true, default: true }
     ],
     qa: ['audio_sync', 'duration_match', 'caption_safe_area', 'provenance'],
     disclosure: { syntheticMedia: true },
@@ -37,14 +38,14 @@ export const MODE_MANIFESTS = [
   },
   {
     id: 'hybrid',
-    label: 'Hybrid (Stock + AI)',
-    description: 'Mix stock evidence shots with AI-generated inserts.',
+    label: 'Hybrid (Stock + B-roll + AI)',
+    description: 'Stock evidence shots mixed with related video b-roll clips (and AI inserts when an image provider is bound).',
     formats: ['short', 'long'],
     aspectRatios: ['9:16', '16:9', '1:1'],
     duration: { short: [15, 60], long: [120, 900] },
-    capabilities: { text: 'required', tts: 'required', image: 'required', video: 'forbidden', music: 'optional', render: 'required' },
+    capabilities: { text: 'required', tts: 'required', image: 'optional', video: 'optional', music: 'optional', render: 'required' },
     harnesses: [
-      { id: 'hybrid_ffmpeg', engine: 'ffmpeg', paid: true, default: true }
+      { id: 'hybrid', engine: 'ffmpeg', paid: false, default: true }
     ],
     qa: ['audio_sync', 'duration_match', 'caption_safe_area', 'provenance'],
     disclosure: { syntheticMedia: true },
@@ -52,18 +53,18 @@ export const MODE_MANIFESTS = [
   },
   {
     id: 'ai_video',
-    label: 'AI Video',
-    description: 'Generated video clips stitched with narration — the cinematic path.',
+    label: 'B-roll Video Clips',
+    description: 'Small related video clips play while the narration runs — stock clip sources keep it free.',
     formats: ['short', 'long'],
     aspectRatios: ['9:16', '16:9'],
     duration: { short: [15, 60], long: [120, 900] },
-    capabilities: { text: 'required', tts: 'required', image: 'optional', video: 'required', music: 'optional', render: 'required' },
+    capabilities: { text: 'required', tts: 'required', image: 'optional', video: 'stock-only', music: 'optional', render: 'required' },
     harnesses: [
-      { id: 'ai_video_stitch', engine: 'ffmpeg', paid: true, default: true }
+      { id: 'ai_video', engine: 'ffmpeg', paid: false, default: true }
     ],
     qa: ['audio_sync', 'duration_match', 'caption_safe_area', 'provenance'],
-    disclosure: { syntheticMedia: true },
-    costProfile: 'medium-high'
+    disclosure: { syntheticMedia: false },
+    costProfile: 'free'
   },
   {
     id: 'kinetic',
@@ -74,7 +75,7 @@ export const MODE_MANIFESTS = [
     duration: { short: [10, 60] },
     capabilities: { text: 'required', tts: 'required', image: 'forbidden', video: 'forbidden', music: 'optional', render: 'required' },
     harnesses: [
-      { id: 'kinetic_captions', engine: 'ffmpeg', paid: false, default: true }
+      { id: 'kinetic', engine: 'ffmpeg', paid: false, default: true }
     ],
     qa: ['audio_sync', 'duration_match', 'caption_safe_area', 'deterministic_scene'],
     disclosure: { syntheticMedia: false },
@@ -89,7 +90,7 @@ export const MODE_MANIFESTS = [
     duration: { short: [15, 60], long: [120, 900] },
     capabilities: { text: 'required', tts: 'optional', image: 'forbidden', video: 'forbidden', music: 'optional', render: 'required' },
     harnesses: [
-      { id: 'screen_capture', engine: 'playwright', paid: false, default: true }
+      { id: 'screen_demo', engine: 'playwright', paid: false, default: true }
     ],
     qa: ['audio_sync', 'duration_match'],
     disclosure: { syntheticMedia: false },
@@ -104,9 +105,7 @@ export const MODE_MANIFESTS = [
     duration: { short: [15, 66], long: [120, 900] },
     capabilities: { text: 'required', tts: 'required', image: 'forbidden', video: 'forbidden', music: 'optional', render: 'required' },
     harnesses: [
-      { id: 'stickman_svg', engine: 'svg', paid: false, default: true },
-      { id: 'stickman_remotion', engine: 'remotion', paid: false },
-      { id: 'stickman_blender', engine: 'blender', paid: false }
+      { id: 'stickman_code', engine: 'svg', paid: false, default: true }
     ],
     qa: ['audio_sync', 'caption_safe_area', 'deterministic_scene', 'duration_match'],
     disclosure: { syntheticMedia: false },
@@ -121,8 +120,7 @@ export const MODE_MANIFESTS = [
     duration: { short: [15, 66], long: [120, 900] },
     capabilities: { text: 'required', tts: 'required', image: 'optional', video: 'forbidden', music: 'optional', render: 'required' },
     harnesses: [
-      { id: 'stickman_hybrid_svg', engine: 'svg', paid: false, default: true },
-      { id: 'stickman_blender', engine: 'blender', paid: false }
+      { id: 'stickman_hybrid', engine: 'svg', paid: false, default: true }
     ],
     qa: ['audio_sync', 'caption_safe_area', 'deterministic_scene', 'duration_match'],
     disclosure: { syntheticMedia: false },
@@ -137,7 +135,7 @@ export const MODE_MANIFESTS = [
     duration: { short: [15, 60], long: [120, 900] },
     capabilities: { text: 'optional', tts: 'optional', image: 'stock-only', video: 'forbidden', music: 'optional', render: 'required' },
     harnesses: [
-      { id: 'process_ffmpeg', engine: 'ffmpeg', paid: false, default: true }
+      { id: 'satisfying_process', engine: 'ffmpeg', paid: false, default: true }
     ],
     qa: ['duration_match', 'caption_safe_area'],
     disclosure: { syntheticMedia: false },
@@ -152,7 +150,7 @@ export const MODE_MANIFESTS = [
     duration: { long: [600, 3600] },
     capabilities: { text: 'optional', tts: 'optional', image: 'stock-only', video: 'forbidden', music: 'optional', render: 'required' },
     harnesses: [
-      { id: 'ambient_ffmpeg', engine: 'ffmpeg', paid: false, default: true }
+      { id: 'ambient_loop', engine: 'ffmpeg', paid: false, default: true }
     ],
     qa: ['loop_seam', 'duration_match'],
     disclosure: { syntheticMedia: false },
@@ -167,9 +165,7 @@ export const MODE_MANIFESTS = [
     duration: { short: [15, 60], long: [120, 900] },
     capabilities: { text: 'required', tts: 'required', image: 'forbidden', video: 'forbidden', music: 'optional', render: 'required' },
     harnesses: [
-      { id: 'programmatic_remotion', engine: 'remotion', paid: false, default: true },
-      { id: 'programmatic_manim', engine: 'manim', paid: false },
-      { id: 'programmatic_blender', engine: 'blender', paid: false }
+      { id: 'programmatic', engine: 'remotion', paid: false, default: true }
     ],
     qa: ['audio_sync', 'deterministic_scene', 'duration_match', 'caption_safe_area'],
     disclosure: { syntheticMedia: false },
@@ -184,7 +180,7 @@ export const MODE_MANIFESTS = [
     duration: { long: [300, 1800] },
     capabilities: { text: 'required', tts: 'required', image: 'forbidden', video: 'forbidden', music: 'optional', render: 'required' },
     harnesses: [
-      { id: 'manim_explainer', engine: 'manim', paid: false, default: true }
+      { id: 'paper_explainer', engine: 'manim', paid: false, default: true }
     ],
     qa: ['audio_sync', 'duration_match', 'deterministic_scene'],
     disclosure: { syntheticMedia: false },
@@ -205,6 +201,7 @@ export function isValidMode(modeId) {
 export function getHarness(modeId, harnessId) {
   const mode = byId.get(modeId);
   if (!mode) return null;
+  // each mode has exactly one engine; the mode id is the engine id
   return mode.harnesses.find(h => h.id === harnessId) || null;
 }
 

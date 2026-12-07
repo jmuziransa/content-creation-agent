@@ -130,10 +130,50 @@ function geminiImage({ secret, model }) {
   };
 }
 
+// ── Openverse stock (keyless — free internet image search) ──────────────
+function openverse() {
+  return {
+    id: 'openverse',
+    stockOnly: true,
+    async stock({ query, ratio = '16:9', outDir, page = 1 }) {
+      ensureDir(outDir);
+      const aspect = ratio === '9:16' ? 'tall' : 'wide';
+      const res = await fetchUrl(`https://api.openverse.org/v1/images/?q=${encodeURIComponent(query)}&page_size=8&aspect_ratio=${aspect}&page=${page}`, {
+        headers: { 'user-agent': 'content-creation-agent/3.0 (studio)' }
+      });
+      if (!res.ok) throw new Error(`openverse ${res.status}`);
+      const data = await res.json();
+      const results = (data.results || []).filter(r => r.url);
+      const downloaded = [];
+      for (const hit of results.slice(0, 3)) {
+        try {
+          const r = await fetchUrl(hit.url);
+          if (!r.ok) continue;
+          const buf = Buffer.from(await r.arrayBuffer());
+          if (buf.byteLength < 5_000) continue; // tiny/broken files
+          const ext = (hit.url.split('?')[0].split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
+          const out = path.join(outDir, `openverse_${Date.now()}_${downloaded.length}.${ext}`);
+          fs.writeFileSync(out, buf);
+          downloaded.push({
+            path: out,
+            license: hit.license ? `Openverse ${hit.license.toUpperCase()}${hit.license_version ? ' ' + hit.license_version : ''}` : 'Openverse (check source)',
+            credit: hit.creator || '',
+            source: hit.foreign_landing_url || hit.url,
+            alt: hit.title || query
+          });
+        } catch { /* skip this hit */ }
+      }
+      if (!downloaded.length) throw new Error('openverse returned no downloadable images');
+      return downloaded;
+    }
+  };
+}
+
 export function createImageAdapter({ providerId, secret, model }) {
   switch (providerId) {
     case 'pexels': return pexels({ secret });
     case 'pixabay': return pixabay({ secret });
+    case 'openverse': return openverse();
     case 'openai_image': return openaiImage({ secret, model });
     case 'gemini_image': return geminiImage({ secret, model });
     default: throw new Error(`image provider "${providerId}" is not available`);

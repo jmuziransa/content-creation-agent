@@ -10,7 +10,7 @@ import { notify } from '../domain/notifications/service.mjs';
 // the harness stage plan with per-stage checkpoints (resume on crash),
 // bounded retries, then the review gate.
 
-const MAX_STAGE_ATTEMPTS = 2;
+const MAX_STAGE_ATTEMPTS = 3;
 
 // ctx state is JSON-safe: persisted into each checkpoint and hydrated on
 // resume so a crashed run continues exactly where it stopped (plan §8.1
@@ -111,7 +111,7 @@ export async function runGenerationJob({ job }) {
           text: `INSERT INTO generation_checkpoints (id, job_id, stage, status, data, attempts) VALUES ($1,$2,$3,'failed',$4,$5)`,
           values: [genId('ckp'), job.id, stage, JSON.stringify({ error: String(err.message).slice(0, 400) }), attempt]
         });
-        if (attempt < MAX_STAGE_ATTEMPTS) await sleep(1500 * attempt);
+        if (attempt < MAX_STAGE_ATTEMPTS) await sleep(8000 * attempt); // ride out transient memory/CPU pressure
       }
     }
     if (lastErr) throw lastErr;

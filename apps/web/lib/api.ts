@@ -46,6 +46,19 @@ export function fmtDuration(s: number | null | undefined): string {
   return m > 0 ? `${m}m ${sec}s` : `${sec}s`;
 }
 
+// Watch time in human units: "2d 5h", "4h 12m" — never "1.2Kh".
+export function fmtWatchTime(seconds: number | null | undefined): string {
+  const s = Math.round(Number(seconds) || 0);
+  if (!s) return "—";
+  const h = Math.floor(s / 3600);
+  if (h >= 24) {
+    const d = Math.floor(h / 24);
+    return `${d}d ${h % 24}h`;
+  }
+  if (h >= 1) return `${h}h ${Math.floor((s % 3600) / 60)}m`;
+  return `${Math.floor(s / 60)}m`;
+}
+
 export function fmtDate(iso: string | null | undefined): string {
   if (!iso) return "—";
   const d = new Date(iso);

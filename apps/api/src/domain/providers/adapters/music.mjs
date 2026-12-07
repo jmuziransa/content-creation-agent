@@ -31,16 +31,22 @@ export function createMusicAdapter({ providerId, extra = {} }) {
       fs.mkdirSync(outDir, { recursive: true });
       const out = path.join(outDir, `bed_${Date.now()}.mp3`);
       const m = MOODS[mood] || MOODS.calm;
-      const chord = m.notes.map((n, i) =>
-        `sine=frequency=${n.toFixed(1)}:duration=${Math.ceil(durationSeconds + 2)}`
-      ).join('+');
+      // aevalsrc synthesizes the chord directly — lavfi cannot sum several
+      // `sine` sources with `+` (that parsed into an invalid duration).
+      const waves = {
+        sine: f => `sin(2*PI*${f}*t)`,
+        triangle: f => `(2/PI)*asin(sin(2*PI*${f}*t))`,
+        sawtooth: f => `(2/PI)*atan(tan(PI*${f}*t))`
+      };
+      const shape = waves[m.wave] || waves.sine;
+      const expr = m.notes.map(n => `0.22*(${shape(n)})`).join('+');
+      const seconds = Math.ceil(durationSeconds);
       // gentle amplitude wobble + low mix level for a bed feel
-      const filter = `[a0]tremolo=f=${(m.tempo).toFixed(2)}:d=0.3,volume=0.5[aout]`;
+      const filter = `tremolo=f=${m.tempo.toFixed(2)}:d=0.3,volume=0.5,apad,atrim=0:${seconds}`;
       await runFfmpeg([
-        '-f', 'lavfi', '-i', chord,
-        '-filter_complex', `[0:a]volume=0.33[a0];${filter}`,
-        '-map', '[aout]',
-        '-t', String(Math.ceil(durationSeconds)),
+        '-f', 'lavfi', '-i', `aevalsrc=(${expr}):s=44100:d=${seconds + 2}`,
+        '-af', filter,
+        '-t', String(seconds),
         '-c:a', 'libmp3lame', '-b:a', '128k', out
       ]);
       return { audioPath: out, license: 'Locally generated procedural audio (no third-party rights)' };

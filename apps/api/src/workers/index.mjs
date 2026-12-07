@@ -46,6 +46,16 @@ async function failJob(job, err) {
       text: `UPDATE jobs SET status='dead', last_error=$1, lease_until=NULL, locked_by=NULL WHERE id=$2`,
       values: [String(err.message || err).slice(0, 400), job.id]
     });
+    // a dead generate job must not leave its production in 'generating'
+    // forever — fail it over to needs_attention (fail-closed: it can never
+    // be approved, and the UI shows it as attention-needed, not stuck)
+    if (job.type === 'generate' && job.payload?.generationJobId) {
+      await query({
+        text: `UPDATE productions SET status='needs_attention'
+               WHERE job_id=$1 AND status='generating'`,
+        values: [job.payload.generationJobId]
+      });
+    }
     await notify({
       channelId: job.channel_id, type: 'job_dead', level: 'error',
       title: 'Job dead-lettered',

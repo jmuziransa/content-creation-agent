@@ -11,8 +11,9 @@ export function runFfmpeg(args, { cwd } = {}) {
     let stderr = '';
     proc.stderr.on('data', d => { stderr += d; });
     proc.on('error', err => reject(new Error(`ffmpeg spawn failed: ${err.message}`)));
-    proc.on('close', code => {
+    proc.on('close', (code, signal) => {
       if (code === 0) resolve();
+      else if (signal) reject(new Error(`ffmpeg killed by ${signal} (likely OOM): ${stderr.slice(-400)}`));
       else reject(new Error(`ffmpeg failed (${code}): ${stderr.slice(-400)}`));
     });
   });
@@ -118,12 +119,13 @@ export async function concatSegments({ segmentFiles, out, transitionSeconds = 0 
 }
 
 // ── Mix narration + optional music with auto-ducking + -14 LUFS ────────
-export async function mixAudio({ narration, music, out, duckMusic = true, masterLufs = -14 }) {
+export async function mixAudio({ narration, music, out, duckMusic = true, masterLufs = -14, padToSeconds = null }) {
+  const pad = padToSeconds ? `,apad,atrim=0:${Math.ceil(padToSeconds)}` : '';
   if (!narration && !music) throw new Error('mixAudio: no audio inputs');
   if (narration && !music) {
     await runFfmpeg([
       '-i', narration,
-      '-af', `loudnorm=I=${masterLufs}:TP=-1.5:LRA=11`,
+      '-af', `loudnorm=I=${masterLufs}:TP=-1.5:LRA=11${pad}`,
       '-ar', '44100', '-ac', '2',
       '-c:a', 'aac', '-b:a', '192k', out
     ]);
@@ -132,7 +134,7 @@ export async function mixAudio({ narration, music, out, duckMusic = true, master
   if (!narration && music) {
     await runFfmpeg([
       '-i', music,
-      '-af', `volume=0.9,loudnorm=I=${masterLufs}:TP=-1.5:LRA=11`,
+      '-af', `volume=0.9,loudnorm=I=${masterLufs}:TP=-1.5:LRA=11${pad}`,
       '-ar', '44100', '-ac', '2',
       '-c:a', 'aac', '-b:a', '192k', out
     ]);
@@ -142,8 +144,8 @@ export async function mixAudio({ narration, music, out, duckMusic = true, master
     ? `[1:a]volume=0.35[bgm];[0:a][bgm]sidechaincompress=threshold=0.05:ratio=8:attack=5:release=300[ducked]`
     : `[0:a][1:a]amix=inputs=2:duration=longest[mix0]`;
   const chain = duckMusic
-    ? `[ducked]loudnorm=I=${masterLufs}:TP=-1.5:LRA=11[aout]`
-    : `[mix0]loudnorm=I=${masterLufs}:TP=-1.5:LRA=11[aout]`;
+    ? `[ducked]loudnorm=I=${masterLufs}:TP=-1.5:LRA=11${pad}[aout]`
+    : `[mix0]loudnorm=I=${masterLufs}:TP=-1.5:LRA=11${pad}[aout]`;
   await runFfmpeg([
     '-i', narration, '-i', music,
     '-filter_complex', `${duck};${chain}`,
@@ -154,6 +156,11 @@ export async function mixAudio({ narration, music, out, duckMusic = true, master
 }
 
 // ── Mux video + audio, burn ASS captions ───────────────────────────────
+// x264 knobs are memory-capped on purpose: the final re-encode of a
+// 1080×1920 video with `medium` lookahead pushed RSS past 1.4 GB on
+// small hosts and got the process OOM-killed (exit signal, no stderr).
+// veryfast + short lookahead keeps quality for this content class at a
+// fraction of the footprint and encodes faster.
 export async function finalMux({ video, audio, assSubtitle, out, assFontsDir }) {
   const args = ['-i', video];
   const videoFilter = assSubtitle
@@ -167,7 +174,9 @@ export async function finalMux({ video, audio, assSubtitle, out, assFontsDir }) 
   if (audio) mapArgs.push('-map', '1:a', '-shortest');
   args.push(...mapArgs);
   args.push(
-    '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-pix_fmt', 'yuv420p',
+    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p',
+    '-x264-params', 'rc-lookahead=12:ref=1:bframes=2',
+    '-threads', '2',
     '-c:a', 'aac', '-b:a', '192k', '-ar', '44100', '-ac', '2',
     '-movflags', '+faststart',
     out

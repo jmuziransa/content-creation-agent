@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 
 // Engine registry (plan §5.1 third concept): the renderer a harness drives.
 // Availability is probed honestly — uninstalled engines report
@@ -57,10 +58,15 @@ const ENGINES = {
     label: 'Playwright Chromium',
     description: 'Headless browser capture for screen-demo mode.',
     probe: () => {
-      const candidates = [
-        path.join(process.env.HOME || '', '.cache', 'ms-playwright')
-      ];
-      return candidates.some(c => existsSync(c));
+      // the browser binary must actually resolve — a bare cache dir is not
+      // enough (playwright-core pins one exact build number)
+      let execPath = '';
+      try {
+        const require = createRequire(import.meta.url);
+        const pw = require('playwright-core');
+        execPath = pw.chromium.executablePath();
+      } catch { return false; }
+      return Boolean(execPath) && existsSync(execPath);
     }
   }
 };

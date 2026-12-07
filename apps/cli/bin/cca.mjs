@@ -173,7 +173,9 @@ switch (`${cmd || 'help'} ${sub || ''}`.trim()) {
     if (last) console.log(`  last run: ${last.value}`);
     break;
   }
-  case 'webhook': {
+  case 'webhook':
+  case 'webhook list':
+  case 'webhook test': {
     if (sub !== 'list' && sub !== 'test') {
       console.log(`usage: cca webhook list | cca webhook test <id>`);
       break;

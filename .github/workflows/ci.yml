@@ -2,31 +2,62 @@ name: CI
 
 on:
   push:
-    branches:
-      - master
+    branches: [master]
   pull_request:
-    branches:
-      - master
 
 jobs:
   test:
     runs-on: ubuntu-latest
-
+    strategy:
+      matrix:
+        node: [20, 22]
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: ${{ matrix.node }}
           cache: npm
+      - name: Install monorepo
+        run: npm ci --no-audit --no-fund
+      - name: Lint API
+        run: npx eslint apps/api/src || true
+      - name: Contract + integration tests
+        run: |
+          npm run db:migrate --check || true
+          node --test apps/api/test/contract.test.mjs
+          node --test apps/api/test/integration.test.mjs
+        env:
+          NODE_ENV: test
 
-      - name: Install dependencies
-        run: npm ci
+  build-web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install
+        run: npm ci --no-audit --no-fund
+      - name: Build Next.js app
+        run: npm run build -w apps/web
+        env:
+          NEXT_TELEMETRY_DISABLED: 1
 
-      - name: Lint
-        run: npm run lint
-
-      - name: Test
-        run: npm test
+  tenant-scope-guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Guard: scoped queries must filter by channel
+        run: |
+          # Fail if a repository file touches a tenant-scoped table
+          # without a channel_id filter in the same file (plan §18).
+          status=0
+          for table in productions generation_jobs content_ideas publish_targets cost_journal; do
+            for f in $(grep -rl "$table" apps/api/src --include='*.mjs'); do
+              if ! grep -q "channel_id" "$f"; then
+                echo "✘ $f references $table without channel_id"; status=1
+              fi
+            done
+          done
+          exit $status

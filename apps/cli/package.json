@@ -1,0 +1,8 @@
+{
+  "name": "@content-creation-agent/cli",
+  "version": "3.0.0",
+  "private": true,
+  "description": "cca — the Content Creation Agent command line: auth, channels, providers, publish.",
+  "type": "module",
+  "bin": { "cca": "bin/cca.mjs" }
+}

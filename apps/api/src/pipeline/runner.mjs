@@ -1,0 +1,163 @@
+import { one, query } from '../db/pool.mjs';
+import { id as genId } from '../db/ids.mjs';
+import { getHarnessClass } from '../harness/registry.mjs';
+import { makeCtx } from './stages.mjs';
+import { resolveProvider } from '../domain/providers/registry.mjs';
+import { getMode, durationBounds } from '../domain/modes/manifests.mjs';
+import { notify } from '../domain/notifications/service.mjs';
+
+// Pipeline runner (plan §8.1): loads channel + harness + providers, runs
+// the harness stage plan with per-stage checkpoints (resume on crash),
+// bounded retries, then the review gate.
+
+const MAX_STAGE_ATTEMPTS = 2;
+
+// ctx state is JSON-safe: persisted into each checkpoint and hydrated on
+// resume so a crashed run continues exactly where it stopped (plan §8.1
+// "Resumable generation": every stage is checkpointed).
+const CTX_KEYS = ['script', 'packaging', 'narrationEvents', 'segments', 'narrationPath',
+  'bgmPath', 'finalAudioPath', 'assPath', 'srtPath', 'videoPath', 'thumbnailPath',
+  'productionId', 'cost', 'warnings', 'totalDuration', 'quality', 'durationBounds', 'plan', 'licenseMusic'];
+
+function snapshotCtx(ctx) {
+  const out = {};
+  for (const k of CTX_KEYS) if (ctx[k] !== undefined) out[k] = ctx[k];
+  return out;
+}
+
+function hydrateCtx(ctx, state) {
+  if (!state) return;
+  for (const [k, v] of Object.entries(state)) if (v !== undefined && v !== null) ctx[k] = v;
+}
+
+export async function runGenerationJob({ job }) {
+  const channel = await one({
+    text: `SELECT * FROM channels WHERE id = $1`,
+    values: [job.channel_id]
+  });
+  if (!channel) throw new Error(`channel ${job.channel_id} not found`);
+  if (channel.status === 'archived') throw new Error('channel is archived');
+
+  const formatRow = await one({
+    text: `SELECT * FROM channel_formats WHERE channel_id = $1 AND format = $2`,
+    values: [job.channel_id, job.format]
+  });
+  if (!formatRow) throw new Error(`format ${job.format} not configured for channel`);
+
+  const harnessId = job.harness_snapshot?.id || channel.harness_id;
+  const engineId = job.engine_snapshot?.id || channel.engine_id;
+  const HarnessClass = getHarnessClass(harnessId);
+  if (!HarnessClass) throw new Error(`harness ${harnessId} not found in registry`);
+
+  // Snapshot the mode triple onto the job once (in-flight production safety, plan §5.6)
+  if (!job.harness_snapshot?.id) {
+    const mode = getMode(channel.mode_id);
+    await query({
+      text: `UPDATE generation_jobs SET mode_snapshot=$1, harness_snapshot=$2, engine_snapshot=$3 WHERE id=$4`,
+      values: [
+        JSON.stringify({ id: channel.mode_id, label: mode?.label, capabilities: mode?.capabilities }),
+        JSON.stringify({ id: harnessId }),
+        JSON.stringify({ id: engineId }),
+        job.id
+      ]
+    });
+  }
+
+  // Resolve providers through the registry — the mode lock does its job here:
+  // forbidden capabilities simply resolve to null and their stages throw
+  // honest errors if reached (they never are, by stage-plan construction).
+  const capabilities = ['text', 'tts', 'image', 'music'];
+  const providers = {};
+  for (const cap of capabilities) {
+    providers[cap] = await resolveProvider({
+      channelId: channel.id,
+      capability: cap,
+      costMode: channel.cost_mode,
+      modeId: channel.mode_id,
+      requireHealthy: false // degraded providers still allowed; health feeds UI
+    });
+  }
+  providers.video = null; // video adapters wired per provider when implemented
+
+  const ctx = makeCtx({ job, channel, formatRow, providers, logger: console });
+  ctx.durationBounds = durationBounds(channel.mode_id, job.format) || { min: 0, max: formatRow.max_duration_seconds };
+
+  // Resume: hydrate from the newest done checkpoint that persisted ctxState
+  const doneState = await one({
+    text: `SELECT data->'ctxState' AS state FROM generation_checkpoints
+           WHERE job_id = $1 AND status = 'done' AND data->'ctxState' IS NOT NULL
+           ORDER BY created_at DESC LIMIT 1`,
+    values: [job.id]
+  });
+  if (doneState?.state) hydrateCtx(ctx, doneState.state);
+
+  const stagePlanList = HarnessClass.stagePlan({ channel, format: job.format });
+  const checkpoints = await loadCheckpoints(job.id);
+  const done = new Set(checkpoints.map(c => c.stage));
+
+  for (const stage of stagePlanList) {
+    if (done.has(stage)) continue;
+    await query({ text: `UPDATE generation_jobs SET stage=$1, progress=$2 WHERE id=$3`, values: [stage, progressFor(stage, stagePlanList), job.id] });
+
+    let lastErr = null;
+    for (let attempt = 1; attempt <= MAX_STAGE_ATTEMPTS; attempt++) {
+      try {
+        await HarnessClass.execute(stage, ctx);
+        lastErr = null;
+        break;
+      } catch (err) {
+        lastErr = err;
+        await query({
+          text: `INSERT INTO generation_checkpoints (id, job_id, stage, status, data, attempts) VALUES ($1,$2,$3,'failed',$4,$5)`,
+          values: [genId('ckp'), job.id, stage, JSON.stringify({ error: String(err.message).slice(0, 400) }), attempt]
+        });
+        if (attempt < MAX_STAGE_ATTEMPTS) await sleep(1500 * attempt);
+      }
+    }
+    if (lastErr) throw lastErr;
+
+    await query({
+      text: `INSERT INTO generation_checkpoints (id, job_id, stage, status, data) VALUES ($1,$2,$3,'done',$4)`,
+      values: [genId('ckp'), job.id, stage, JSON.stringify({ summary: stageSummary(ctx, stage), ctxState: snapshotCtx(ctx) })]
+    });
+    await query({ text: `UPDATE generation_jobs SET progress=$1 WHERE id=$2`, values: [progressFor(stage, stagePlanList), job.id] });
+  }
+
+  // Final state: needs_review (or needs_attention when QA failed → simulated)
+  const production = await one({ text: `SELECT id, status, simulated, quality FROM productions WHERE job_id=$1`, values: [job.id] });
+  if (!production) throw new Error('pipeline finished without a production row');
+
+  await notify({
+    channelId: channel.id,
+    type: production.simulated ? 'job_dead' : 'review_required',
+    level: production.simulated ? 'warn' : 'info',
+    title: production.simulated ? 'Production failed QA' : 'Video ready for review',
+    message: production.simulated
+      ? `"${ctx.packaging?.title || job.topic}" finished but failed quality checks — it can never be approved.`
+      : `"${ctx.packaging?.title || job.topic}" is waiting for your review and approval.`
+  });
+
+  return { productionId: production.id, status: production.status };
+}
+
+function progressFor(stage, plan) {
+  const i = plan.indexOf(stage);
+  return Math.min(95, Math.round(((i + 1) / plan.length) * 100));
+}
+
+function stageSummary(ctx, stage) {
+  if (stage === 'script') return { title: ctx.script?.title, scenes: ctx.script?.scenes?.length };
+  if (stage === 'voice') return { duration: ctx.totalDuration };
+  if (stage === 'qa') return { quality: ctx.quality };
+  return {};
+}
+
+async function loadCheckpoints(jobId) {
+  return (await query({
+    text: `SELECT stage, status FROM generation_checkpoints
+           WHERE job_id = $1 AND status='done' AND id IN (SELECT MAX(id) FROM generation_checkpoints WHERE job_id=$1 GROUP BY stage)`,
+    values: [jobId]
+  })).rows;
+}
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }

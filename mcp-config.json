@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "content-creation-agent": {
+      "command": "node",
+      "args": ["apps/api/src/mcp/server.mjs"],
+      "env": {
+        "CCA_API_URL": "http://127.0.0.1:4000",
+        "CCA_API_TOKEN": "{env:CCA_API_TOKEN}"
+      }
+    }
+  }
+}

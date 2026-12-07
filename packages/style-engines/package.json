@@ -1,0 +1,11 @@
+{
+  "name": "@content-creation-agent/style-engines",
+  "version": "3.0.0",
+  "private": true,
+  "description": "Style engines for the stickman modes: measured style kits (RicksClips style kit + stickman-whatif-studio) and the shared scene-direction constants used by the stickman/kinetic harnesses.",
+  "type": "module",
+  "main": "src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs"
+  }
+}

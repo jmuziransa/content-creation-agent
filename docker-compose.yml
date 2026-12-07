@@ -1,48 +1,48 @@
+# Production stack: real Postgres + API + web. `npm run dev` uses an
+# embedded Postgres instead — this file is for real deployments.
 services:
-  youtube-agent:
-    build: .
-    container_name: content-creation-agent
-    restart: unless-stopped
-    ports:
-      # Bound to host loopback by default so Docker iptables cannot expose unauthenticated routes on a VPS/LAN.
-      # If you change BIND_HOST=0.0.0.0, set API_KEY and ALLOW_UNAUTHENTICATED_NETWORK=0.
-      - "${BIND_HOST:-127.0.0.1}:${PORT:-3456}:3456"
+  db:
+    image: postgres:16-alpine
     environment:
-      - HOST=0.0.0.0
-      - PORT=3456
-      - API_KEY=${API_KEY:-}
-      - ALLOW_UNAUTHENTICATED_NETWORK=${ALLOW_UNAUTHENTICATED_NETWORK:-1}
-      - DEMO_MODE=${DEMO_MODE:-0}
-      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
-      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
-      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
-      - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}
-      - ELEVENLABS_API_KEY=${ELEVENLABS_API_KEY:-}
-      - ELEVENLABS_VOICE_ID=${ELEVENLABS_VOICE_ID:-}
-      - PEXELS_API_KEY=${PEXELS_API_KEY:-}
-      - PIXABAY_API_KEY=${PIXABAY_API_KEY:-}
-      - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-}
-      - OLLAMA_MODEL=${OLLAMA_MODEL:-}
-      - KOKORO_TTS_URL=${KOKORO_TTS_URL:-}
-      - VIDEO_PROVIDER=${VIDEO_PROVIDER:-slideshow}
-      - VIDEO_MOTION_EFFECT=${VIDEO_MOTION_EFFECT:-kenburns}
-      - CHANNEL_NAME=${CHANNEL_NAME:-Your Channel Name}
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: content_creation
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      retries: 10
+    ports:
+      - "5432:5432"
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/content_creation
+      DATABASE_POOL_MAX: "10"
+      API_PORT: "4000"
+      APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?set APP_ENCRYPTION_KEY (openssl rand -base64 32)}
+    depends_on:
+      db:
+        condition: service_healthy
     volumes:
       - ./data:/app/data
-      - ./config:/app/config
-      - ./logs:/app/logs
-      - ./uploads:/app/uploads
 
-  # Optional 100% local LLM stack: run `docker compose --profile local up`
-  ollama:
-    image: ollama/ollama:latest
-    profiles: ["local"]
-    container_name: yaa-ollama
-    restart: unless-stopped
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    environment:
+      NODE_ENV: production
+      API_URL: http://api:4000
+    depends_on:
+      - api
     ports:
-      - "11434:11434"
-    volumes:
-      - ollama_models:/root/.ollama
+      - "3000:3000"
 
 volumes:
-  ollama_models:
+  pgdata:

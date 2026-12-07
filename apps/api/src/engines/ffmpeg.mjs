@@ -1,0 +1,218 @@
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+
+// FFmpeg engine helpers. All rendering funnels through these so every mode
+// produces a REAL mp4 (or fails honestly).
+
+export function runFfmpeg(args, { cwd } = {}) {
+  return new Promise((resolve, reject) => {
+    const proc = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args], { cwd });
+    let stderr = '';
+    proc.stderr.on('data', d => { stderr += d; });
+    proc.on('error', err => reject(new Error(`ffmpeg spawn failed: ${err.message}`)));
+    proc.on('close', code => {
+      if (code === 0) resolve();
+      else reject(new Error(`ffmpeg failed (${code}): ${stderr.slice(-400)}`));
+    });
+  });
+}
+
+export function ffprobeJson(file) {
+  return new Promise((resolve, reject) => {
+    const proc = spawn('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', file]);
+    let out = '', err = '';
+    proc.stdout.on('data', d => { out += d; });
+    proc.stderr.on('data', d => { err += d; });
+    proc.on('close', code => {
+      if (code !== 0) return reject(new Error(`ffprobe failed: ${err.slice(-300)}`));
+      try { resolve(JSON.parse(out)); } catch (e) { reject(e); }
+    });
+  });
+}
+
+export async function probeDuration(file) {
+  const info = await ffprobeJson(file);
+  return Number(info?.format?.duration || 0);
+}
+
+export async function probeResolution(file) {
+  const info = await ffprobeJson(file);
+  const v = (info?.streams || []).find(s => s.codec_type === 'video');
+  return v ? { width: v.width, height: v.height } : null;
+}
+
+export async function hasAudioStream(file) {
+  const info = await ffprobeJson(file);
+  return (info?.streams || []).some(s => s.codec_type === 'audio');
+}
+
+export function resolutionFor(aspect) {
+  switch (aspect) {
+    case '9:16': return { width: 1080, height: 1920 };
+    case '1:1': return { width: 1080, height: 1080 };
+    default: return { width: 1920, height: 1080 };
+  }
+}
+
+// ── Ken Burns segment: image + duration → motion video ──────────────────
+export async function kenburnsSegment({ image, durationSeconds, width, height, out, transitionSeed = 0 }) {
+  const fps = 30;
+  const frames = Math.max(2, Math.round(durationSeconds * fps));
+  // Vary zoom direction per scene index for visual rhythm
+  const variants = [
+    'zoom+1.3:on', 'zoom-1.3:on', 'zoom+1.15:on', 'zoom-1.15:on'
+  ];
+  const z = variants[transitionSeed % variants.length];
+  await runFfmpeg([
+    '-loop', '1', '-i', image,
+    '-vf', `scale=${width * 2}:${height * 2},scale=iw/2:ih/2,zoompan=${z}:d=${frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=${width}x${height}:fps=${fps},format=yuv420p`,
+    '-t', String(durationSeconds),
+    '-r', String(fps),
+    '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p',
+    '-an', out
+  ]);
+}
+
+// ── Static-image segment (fallback motion) ─────────────────────────────
+export async function staticSegment({ image, durationSeconds, width, height, out }) {
+  await runFfmpeg([
+    '-loop', '1', '-i', image,
+    '-vf', `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},format=yuv420p`,
+    '-t', String(durationSeconds),
+    '-r', '30',
+    '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p',
+    '-an', out
+  ]);
+}
+
+// ── Frames → video encode (for SVG-rendered frame sequences) ────────────
+export async function encodeFrames({ framesDir, fps = 30, width, height, out, durationSeconds }) {
+  const args = [
+    '-framerate', String(fps),
+    '-i', path.join(framesDir, 'frame_%05d.png'),
+    '-s', `${width}x${height}`,
+    '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p',
+    '-an', out
+  ];
+  if (durationSeconds) args.splice(2, 0, '-t', String(durationSeconds));
+  await runFfmpeg(args);
+}
+
+// ── Concat segments (hard cuts — exact scene timing for caption sync) ──
+export async function concatSegments({ segmentFiles, out, transitionSeconds = 0 }) {
+  if (segmentFiles.length === 0) throw new Error('no segments to concat');
+  if (segmentFiles.length === 1) {
+    fs.copyFileSync(segmentFiles[0], out);
+    return;
+  }
+  const listFile = out + '.concat.txt';
+  fs.writeFileSync(listFile, segmentFiles.map(f => `file '${f.replace(/'/g, "'\\''")}'`).join('\n'));
+  try {
+    await runFfmpeg(['-f', 'concat', '-safe', '0', '-i', listFile, '-c', 'copy', out]);
+  } catch {
+    // re-encode fallback if streams differ
+    await runFfmpeg(['-f', 'concat', '-safe', '0', '-i', listFile,
+      '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-an', out]);
+  }
+}
+
+// ── Mix narration + optional music with auto-ducking + -14 LUFS ────────
+export async function mixAudio({ narration, music, out, duckMusic = true, masterLufs = -14 }) {
+  if (!narration && !music) throw new Error('mixAudio: no audio inputs');
+  if (narration && !music) {
+    await runFfmpeg([
+      '-i', narration,
+      '-af', `loudnorm=I=${masterLufs}:TP=-1.5:LRA=11`,
+      '-ar', '44100', '-ac', '2',
+      '-c:a', 'aac', '-b:a', '192k', out
+    ]);
+    return;
+  }
+  if (!narration && music) {
+    await runFfmpeg([
+      '-i', music,
+      '-af', `volume=0.9,loudnorm=I=${masterLufs}:TP=-1.5:LRA=11`,
+      '-ar', '44100', '-ac', '2',
+      '-c:a', 'aac', '-b:a', '192k', out
+    ]);
+    return;
+  }
+  const duck = duckMusic
+    ? `[1:a]volume=0.35[bgm];[0:a][bgm]sidechaincompress=threshold=0.05:ratio=8:attack=5:release=300[ducked]`
+    : `[0:a][1:a]amix=inputs=2:duration=longest[mix0]`;
+  const chain = duckMusic
+    ? `[ducked]loudnorm=I=${masterLufs}:TP=-1.5:LRA=11[aout]`
+    : `[mix0]loudnorm=I=${masterLufs}:TP=-1.5:LRA=11[aout]`;
+  await runFfmpeg([
+    '-i', narration, '-i', music,
+    '-filter_complex', `${duck};${chain}`,
+    '-map', '[aout]',
+    '-ar', '44100', '-ac', '2',
+    '-c:a', 'aac', '-b:a', '192k', out
+  ]);
+}
+
+// ── Mux video + audio, burn ASS captions ───────────────────────────────
+export async function finalMux({ video, audio, assSubtitle, out, assFontsDir }) {
+  const args = ['-i', video];
+  const videoFilter = assSubtitle
+    ? `ass='${assSubtitle.replace(/\\/g, '/')}'${assFontsDir ? ':fontsdir=\'' + assFontsDir.replace(/\\/g, '/') + '\'' : ''}`
+    : null;
+  if (audio) args.push('-i', audio);
+  if (videoFilter) {
+    args.push('-vf', videoFilter);
+  }
+  const mapArgs = ['-map', '0:v'];
+  if (audio) mapArgs.push('-map', '1:a', '-shortest');
+  args.push(...mapArgs);
+  args.push(
+    '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-pix_fmt', 'yuv420p',
+    '-c:a', 'aac', '-b:a', '192k', '-ar', '44100', '-ac', '2',
+    '-movflags', '+faststart',
+    out
+  );
+  await runFfmpeg(args);
+}
+
+// ── Procedural background generators ($0-mode visuals) ─────────────────
+export async function gradientBackground({ width, height, seconds, colors, out, motion = 'kenburns' }) {
+  const [c1, c2] = colors;
+  const geo = `${width}x${height}`;
+  const grad = `gradients=s=${geo}:c0=${c1}:c1=${c2}:nb_colors=2:x0=0:y0=0:x1=${width}:y1=${height}`;
+  const noise = 'noise=alls=6:allf=t+u';
+  const filters = motion === 'kenburns'
+    ? `${grad},${noise},zoompan=z='min(zoom+0.0008,1.15)':d=${Math.round(seconds * 30)}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=${geo}:fps=30,format=yuv420p`
+    : `${grad},${noise},format=yuv420p`;
+  await runFfmpeg([
+    '-f', 'lavfi', '-i', `nullsrc=s=${geo}:d=${seconds}`,
+    '-vf', filters,
+    '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p',
+    '-t', String(seconds), '-an', out
+  ]);
+}
+
+// ── Thumbnail from a frame of the video ─────────────────────────────────
+export async function thumbnailFromVideo({ video, atSeconds = 1, out, width = 1280, height = 720 }) {
+  await runFfmpeg([
+    '-ss', String(atSeconds), '-i', video,
+    '-frames:v', '1',
+    '-vf', `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height}`,
+    '-q:v', '2', out
+  ]);
+}
+
+export async function safeDelete(file) {
+  try { fs.rmSync(file, { force: true }); } catch { /* noop */ }
+}
+
+export function ensureDir(dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+export function tmpRunDir(base, jobId) {
+  const dir = path.join(base, 'runs', jobId);
+  ensureDir(dir);
+  return dir;
+}

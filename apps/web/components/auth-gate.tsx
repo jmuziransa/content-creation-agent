@@ -1,0 +1,53 @@
+"use client";
+
+import { useEffect } from "react";
+import { useRouter } from "next/navigation";
+import { api, setCsrf, useApi } from "@/lib/api";
+import { TopNav } from "@/components/shell";
+
+// Auth guard for dashboard pages: redirects to /login when unauthenticated
+// (or /setup on first boot), loads the CSRF token for mutations.
+export function AuthGate({ children }: { children: React.ReactNode }) {
+  const router = useRouter();
+  const { data: me, error } = useApi<any>("/api/auth/me");
+
+  useEffect(() => {
+    if (!me) return;
+    if (me.setupRequired) router.replace("/setup");
+    else if (!me.user) router.replace("/login");
+    else if (me.csrfToken) setCsrf(me.csrfToken);
+  }, [me, router]);
+
+  if (error) {
+    // /api/auth/me 401 → login
+    if (String(error).includes("authentication")) {
+      router.replace("/login");
+    }
+  }
+  if (!me) {
+    return (
+      <main className="min-h-screen bg-[#110e08] grid place-items-center">
+        <div className="flex items-center gap-3 text-[#8a8781]">
+          <span className="w-2 h-2 rounded-full bg-[#ccff00] animate-pulse" />
+          <span className="t-body-md">Loading studio…</span>
+        </div>
+      </main>
+    );
+  }
+  if (me.setupRequired || !me.user) return null;
+
+  return <Authed me={me}>{children}</Authed>;
+}
+
+function Authed({ me, children }: { me: any; children: React.ReactNode }) {
+  const { data } = useApi<any>("/api/channels");
+  const channels = (data?.channels || []).map((c: any) => ({
+    id: c.id, name: c.name, slug: c.slug, mode_id: c.mode_id, status: c.status
+  }));
+  return (
+    <div className="min-h-screen bg-[#110e08] text-white">
+      <TopNav channels={channels} />
+      {children}
+    </div>
+  );
+}

@@ -1,0 +1,26 @@
+{
+  "name": "@content-creation-agent/api",
+  "version": "3.0.0",
+  "private": true,
+  "description": "Express API, domain services, harness pipeline, workers, MCP server for Content Creation Agent.",
+  "type": "module",
+  "main": "src/app.mjs",
+  "scripts": {
+    "dev": "node --watch --watch src src/app.mjs",
+    "start": "node src/app.mjs",
+    "migrate": "node scripts/migrate.mjs",
+    "seed": "node scripts/seed.mjs",
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "pg": "^8.13.1",
+    "sharp": "^0.34.5",
+    "cookie": "^1.0.2",
+    "@content-creation-agent/style-engines": "3.0.0",
+    "@content-creation-agent/shared": "3.0.0"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

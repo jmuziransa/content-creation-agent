@@ -1,0 +1,455 @@
+import { Router } from 'express';
+import { one, many, query } from '../../db/pool.mjs';
+import { id as genId } from '../../db/ids.mjs';
+import {
+  listChannels, getChannel, createChannel, updateChannel, switchChannelMode, channelCapabilities
+} from '../../domain/channels/service.mjs';
+import { MODE_MANIFESTS, getMode, getHarness, getDefaultHarness } from '../../domain/modes/manifests.mjs';
+import { getHarnessClass } from '../../harness/registry.mjs';
+import { engineStatus } from '../../engines/registry.mjs';
+import { resolveProvider, checkModeRequirements } from '../../domain/providers/registry.mjs';
+import { approveProduction, rejectProduction } from '../../domain/publishing/planner.mjs';
+import { channelAnalytics } from '../../domain/analytics/service.mjs';
+import { runGenerationJob } from '../../pipeline/runner.mjs';
+import { enqueue } from '../../workers/index.mjs';
+import { mediaUrl, decorateProduction } from '../../media/storage.mjs';
+import { notify } from '../../domain/notifications/service.mjs';
+import { h } from '../middleware.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { config } from '../../config.mjs';
+
+export function channelsRouter() {
+  const router = Router();
+
+  // ── Catalog first (no channel scope) ──────────────────────────────────
+  router.get('/catalog', h(async (req, res) => {
+    res.json({
+      modes: MODE_MANIFESTS.map(m => ({
+        id: m.id, label: m.label, description: m.description,
+        formats: m.formats, aspectRatios: m.aspectRatios, duration: m.duration,
+        capabilities: m.capabilities, costProfile: m.costProfile,
+        harnesses: m.harnesses.map(hr => {
+          const Cls = getHarnessClass(hr.id);
+          return {
+            id: hr.id, engine: hr.engine, paid: hr.paid, default: Boolean(hr.default),
+            requirements: Cls?.requirements?.() || [],
+            engineStatus: engineStatus(hr.engine)
+          };
+        })
+      }))
+    });
+  }));
+
+  router.get('/niches', h(async (req, res) => {
+    res.json({ niches: await many({ text: `SELECT * FROM niches ORDER BY label` }) });
+  }));
+
+  router.get('/engines', h(async (req, res) => {
+    const { listEngines } = await import('../../engines/registry.mjs');
+    res.json({ engines: listEngines() });
+  }));
+
+  // ── Channel CRUD + wizard ───────────────────────────────────────────
+  router.get('/', h(async (req, res) => {
+    res.json({ channels: await listChannels({ includeArchived: false }) });
+  }));
+
+  router.post('/', h(async (req, res) => {
+    const channel = await createChannel(req.body || {}, { userId: req.user?.id, ip: req.ip });
+    res.status(201).json({ channel });
+  }));
+
+  router.get('/:channelId', h(async (req, res) => {
+    const channel = await getChannel(req.params.channelId);
+    if (!channel) return res.status(404).json({ error: 'channel not found' });
+    res.json({ channel });
+  }));
+
+  router.patch('/:channelId', h(async (req, res) => {
+    const channel = await updateChannel(req.params.channelId, req.body || {}, { userId: req.user?.id, ip: req.ip });
+    res.json({ channel });
+  }));
+
+  router.delete('/:channelId', h(async (req, res) => {
+    await query({ text: `UPDATE channels SET status='archived', updated_at=now() WHERE id=$1`, values: [req.params.channelId] });
+    res.json({ ok: true });
+  }));
+
+  // ── Mode triple: view + switch (plan §5.6) ──────────────────────────
+  router.get('/:channelId/mode', h(async (req, res) => {
+    const channel = await getChannel(req.params.channelId);
+    if (!channel) return res.status(404).json({ error: 'channel not found' });
+    const mode = getMode(channel.mode_id);
+    const harness = getHarnessClass(channel.harness_id);
+    const requirements = await checkModeRequirements({ channelId: channel.id, modeId: channel.mode_id, costMode: channel.cost_mode });
+    const revisions = await many({
+      text: `SELECT * FROM channel_mode_revisions WHERE channel_id=$1 ORDER BY created_at DESC LIMIT 10`,
+      values: [channel.id]
+    });
+    res.json({
+      locked: channel.mode_locked,
+      current: {
+        mode: { id: channel.mode_id, label: mode?.label },
+        harness: { id: channel.harness_id },
+        engine: { id: channel.engine_id, status: engineStatus(channel.engine_id) },
+        requirements: mode?.capabilities
+      },
+      requirementsStatus: requirements,
+      revisions
+    });
+  }));
+
+  router.post('/:channelId/mode', h(async (req, res) => {
+    const channel = await switchChannelMode(req.params.channelId, req.body || {}, { userId: req.user?.id, ip: req.ip });
+    res.json({ channel });
+  }));
+
+  router.get('/:channelId/capabilities', h(async (req, res) => {
+    const caps = await channelCapabilities(req.params.channelId);
+    if (!caps) return res.status(404).json({ error: 'channel not found' });
+    res.json(caps);
+  }));
+
+  // ── Formats ──────────────────────────────────────────────────────────
+  router.get('/:channelId/formats', h(async (req, res) => {
+    const rows = await many({ text: `SELECT * FROM channel_formats WHERE channel_id=$1 ORDER BY format DESC`, values: [req.params.channelId] });
+    res.json({ formats: rows });
+  }));
+
+  router.put('/:channelId/formats', h(async (req, res) => {
+    const { formats } = req.body || {};
+    if (!Array.isArray(formats) || !formats.length) return res.status(400).json({ error: 'formats array required' });
+    const channel = await getChannel(req.params.channelId);
+    const mode = getMode(channel.mode_id);
+    for (const fmt of formats) {
+      if (!mode.formats.includes(fmt.format)) return res.status(422).json({ error: `mode ${mode.id} does not support format ${fmt.format}` });
+    }
+    for (const fmt of formats) {
+      await query({
+        text: `INSERT INTO channel_formats (id, channel_id, format, max_duration_seconds, aspect_ratio, caption_style, videos_per_week, publish_windows, enabled)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+               ON CONFLICT (channel_id, format) DO UPDATE SET
+                 max_duration_seconds=$4, aspect_ratio=$5, caption_style=$6, videos_per_week=$7, publish_windows=$8, enabled=$9`,
+        values: [genId('cf'), req.params.channelId, fmt.format,
+          fmt.max_duration_seconds || 60, fmt.aspect_ratio || '9:16',
+          fmt.caption_style || 'kinetic-pop', fmt.videos_per_week || 3,
+          JSON.stringify(fmt.publish_windows || ['09:00']), fmt.enabled !== false]
+      });
+      for (const platform of fmt.targets || []) {
+        await query({
+          text: `INSERT INTO channel_format_targets (channel_id, format, platform, enabled) VALUES ($1,$2,$3,$4)
+                 ON CONFLICT (channel_id, format, platform) DO UPDATE SET enabled=$4`,
+          values: [req.params.channelId, fmt.format, platform, fmt.targets ? true : false]
+        });
+      }
+    }
+    res.json({ formats: await many({ text: `SELECT * FROM channel_formats WHERE channel_id=$1 ORDER BY format DESC`, values: [req.params.channelId] }) });
+  }));
+
+  // ── Providers (channel view + bindings) ─────────────────────────────
+  router.get('/:channelId/providers', h(async (req, res) => {
+    const rows = await many({
+      text: `SELECT pc.id, pc.scope, pc.channel_id, pc.capability, pc.provider_id, pc.label, pc.model,
+                    pc.secret_hint, pc.enabled, pc.priority, ph.status AS health
+             FROM provider_configs pc
+             LEFT JOIN provider_health ph ON ph.provider_config_id = pc.id
+             WHERE pc.scope = 'global' OR pc.channel_id = $1`,
+      values: [req.params.channelId]
+    });
+    const bindings = await many({
+      text: `SELECT b.* FROM channel_provider_bindings b WHERE b.channel_id=$1`,
+      values: [req.params.channelId]
+    });
+    res.json({ providers: rows.map(r => ({ ...r, secret: undefined })), bindings });
+  }));
+
+  // ── Wizard test render (plan §7): 3-second proof in the chosen mode ──
+  router.post('/:channelId/test-render', h(async (req, res) => {
+    const channel = await getChannel(req.params.channelId);
+    if (!channel) return res.status(404).json({ error: 'channel not found' });
+    const gjId = genId('gj');
+    await query({
+      text: `INSERT INTO generation_jobs (id, channel_id, format, topic, status, idempotency_key)
+             VALUES ($1,$2,'short','studio test render',$3,$4)`,
+      values: [gjId, channel.id, `test-${Date.now()}`]
+    });
+    await enqueue('generate', {
+      channel_id: channel.id,
+      payload: { generationJobId: gjId }
+    });
+    res.status(202).json({ generationJobId: gjId, note: '3-second test render queued in the channel mode' });
+  }));
+
+  // ── Pipeline: ideas → generate → jobs → productions → review ─────────
+  router.get('/:channelId/ideas', h(async (req, res) => {
+    const rows = await many({
+      text: `SELECT * FROM content_ideas WHERE channel_id=$1 ORDER BY created_at DESC LIMIT 50`,
+      values: [req.params.channelId]
+    });
+    res.json({ ideas: rows });
+  }));
+
+  router.post('/:channelId/ideas', h(async (req, res) => {
+    const { title, angle = '', format = 'short', sourceUrl = null } = req.body || {};
+    if (!title || String(title).trim().length < 3) return res.status(400).json({ error: 'idea title required' });
+    const iid = genId('idea');
+    await query({
+      text: `INSERT INTO content_ideas (id, channel_id, title, angle, format, source, source_url)
+             VALUES ($1,$2,$3,$4,$5,'manual',$6)`,
+      values: [iid, req.params.channelId, String(title).slice(0, 200), String(angle).slice(0, 300), format, sourceUrl]
+    });
+    res.status(201).json({ id: iid });
+  }));
+
+  // generate from idea (or a free topic)
+  router.post('/:channelId/generate', h(async (req, res) => {
+    const channel = await getChannel(req.params.channelId);
+    if (!channel) return res.status(404).json({ error: 'channel not found' });
+    if (channel.status !== 'active') return res.status(409).json({ error: `channel is ${channel.status}; activate it first` });
+
+    const { ideaId, topic, format = 'short' } = req.body || {};
+    let idea = null;
+    if (ideaId) {
+      idea = await one({ text: `SELECT * FROM content_ideas WHERE id=$1 AND channel_id=$2`, values: [ideaId, channel.id] });
+      if (!idea) return res.status(404).json({ error: 'idea not found' });
+    }
+    const idem = `${channel.id}|${format}|${idea?.id || topic || 'adhoc'}|${Date.now()}`;
+    const gjId = genId('gj');
+    await query({
+      text: `INSERT INTO generation_jobs (id, channel_id, idea_id, format, topic, status, idempotency_key)
+             VALUES ($1,$2,$3,$4,$5,'queued',$6)`,
+      values: [gjId, channel.id, idea?.id || null, format, String(topic || idea?.title || 'New video').slice(0, 200), idem]
+    });
+    if (idea) await query({ text: `UPDATE content_ideas SET status='queued' WHERE id=$1`, values: [idea.id] });
+    await enqueue('generate', { channel_id: channel.id, payload: { generationJobId: gjId } });
+    res.status(202).json({ generationJobId: gjId });
+  }));
+
+  router.get('/:channelId/jobs', h(async (req, res) => {
+    const rows = await many({
+      text: `SELECT id, format, topic, status, stage, progress, error, production_id, created_at, completed_at
+             FROM generation_jobs WHERE channel_id=$1 ORDER BY created_at DESC LIMIT 30`,
+      values: [req.params.channelId]
+    });
+    res.json({ jobs: rows });
+  }));
+
+  router.get('/:channelId/productions', h(async (req, res) => {
+    const rows = await many({
+      text: `SELECT p.id, p.format, p.title, p.status, p.review_status, p.simulated, p.duration_seconds,
+                    p.aspect_ratio, p.mode_id, p.quality->>'score' AS quality_score, p.cost, p.created_at,
+                    p.thumbnail_path, p.video_path
+             FROM productions p WHERE p.channel_id=$1 ORDER BY p.created_at DESC LIMIT 50`,
+      values: [req.params.channelId]
+    });
+    res.json({
+      productions: rows.map(r => ({
+        ...r,
+        thumbnail_url: r.thumbnail_path ? mediaUrl(r.thumbnail_path) : null,
+        video_url: r.video_path ? mediaUrl(r.video_path) : null,
+        thumbnail_path: undefined, video_path: undefined
+      }))
+    });
+  }));
+
+  router.get('/:channelId/productions/:pid', h(async (req, res) => {
+    const p = await one({ text: `SELECT * FROM productions WHERE id=$1 AND channel_id=$2`, values: [req.params.pid, req.params.channelId] });
+    if (!p) return res.status(404).json({ error: 'production not found' });
+    const scenes = await many({ text: `SELECT * FROM production_scenes WHERE production_id=$1 ORDER BY idx`, values: [p.id] });
+    const targets = await many({ text: `SELECT id, platform, status, scheduled_for, published_at, external_url, error_message FROM publish_targets WHERE production_id=$1`, values: [p.id] });
+    const reviews = await many({ text: `SELECT r.decision, r.notes, r.created_at, u.email AS reviewer FROM content_reviews r LEFT JOIN users u ON u.id=r.reviewer_id WHERE r.production_id=$1 ORDER BY r.created_at DESC`, values: [p.id] });
+    res.json({ production: decorateProduction(p), scenes, targets, reviews });
+  }));
+
+  router.post('/:channelId/productions/:pid/approve', h(async (req, res) => {
+    const result = await approveProduction(req.params.pid, { userId: req.user?.id, ip: req.ip, notes: req.body?.notes || '' });
+    res.json(result);
+  }));
+
+  router.post('/:channelId/productions/:pid/reject', h(async (req, res) => {
+    const result = await rejectProduction(req.params.pid, { userId: req.user?.id, ip: req.ip, notes: req.body?.notes || '' });
+    res.json(result);
+  }));
+
+  // ── Calendar (next 7 days across this channel's slots) ──────────────
+  router.get('/:channelId/calendar', h(async (req, res) => {
+    const channel = await getChannel(req.params.channelId);
+    const scheduled = await many({
+      text: `SELECT pt.id, pt.platform, pt.status, pt.scheduled_for, pt.external_url, p.title, p.thumbnail_path
+             FROM publish_targets pt JOIN productions p ON p.id = pt.production_id
+             WHERE pt.channel_id=$1 AND pt.status IN ('queued','scheduled')
+             ORDER BY pt.scheduled_for ASC NULLS LAST LIMIT 50`,
+      values: [req.params.channelId]
+    });
+    const windows = {};
+    for (const f of channel?.formats || []) {
+      windows[f.format] = f.publish_windows;
+    }
+    res.json({
+      scheduled: scheduled.map(s => ({ ...s, thumbnail_url: s.thumbnail_path ? mediaUrl(s.thumbnail_path) : null, thumbnail_path: undefined })),
+      windows,
+      videosPerWeek: Object.fromEntries((channel?.formats || []).map(f => [f.format, f.videos_per_week]))
+    });
+  }));
+
+  // ── Analytics (channel) ──────────────────────────────────────────────
+  router.get('/:channelId/analytics', h(async (req, res) => {
+    res.json(await channelAnalytics(req.params.channelId, {
+      from: req.query.from || null,
+      to: req.query.to || null
+    }));
+  }));
+
+  // ── Engagement (plan §12.2) ─────────────────────────────────────────
+  router.get('/:channelId/engagement', h(async (req, res) => {
+    const comments = await many({
+      text: `SELECT id, platform, external_id, author, text, likes, status, reply_draft, created_at
+             FROM audience_comments WHERE channel_id=$1 ORDER BY created_at DESC LIMIT 50`,
+      values: [req.params.channelId]
+    });
+    const themes = {};
+    res.json({ comments, note: comments.length ? '' : 'No platform accounts connected yet — comments sync starts after the first publish.' });
+  }));
+
+  // ── Readiness (plan §12.2) ──────────────────────────────────────────
+  router.get('/:channelId/readiness', h(async (req, res) => {
+    const channel = await getChannel(req.params.channelId);
+    if (!channel) return res.status(404).json({ error: 'channel not found' });
+    const checks = [];
+
+    // providers
+    for (const cap of ['text', 'tts', 'image', 'music']) {
+      const p = await resolveProvider({ channelId: channel.id, capability: cap, costMode: channel.cost_mode, modeId: channel.mode_id });
+      checks.push({ name: `${cap} provider`, ok: Boolean(p), detail: p ? `${p.label} (${p.health})` : 'not configured' });
+    }
+    // engine
+    const eng = engineStatus(channel.engine_id);
+    checks.push({ name: 'render engine', ok: eng.available, detail: eng.reason || eng.label });
+    // formats + targets
+    checks.push({ name: 'formats', ok: Boolean(channel.formats?.length), detail: channel.formats?.map(f => f.format).join(', ') || 'none' });
+    const targets = channel.targets || [];
+    checks.push({ name: 'publish targets', ok: Boolean(targets.length), detail: targets.map(t => t.platform).join(', ') || 'none — publishing disabled' });
+    // platform accounts
+    const accounts = await many({ text: `SELECT platform, status FROM platform_accounts WHERE channel_id=$1`, values: [channel.id] });
+    checks.push({ name: 'platform accounts', ok: Boolean(accounts.length), detail: accounts.map(a => `${a.platform}:${a.status}`).join(', ') || 'none connected' });
+
+    const runId = genId('rdy');
+    await query({
+      text: `INSERT INTO readiness_runs (id, channel_id, status, checks) VALUES ($1,$2,$3,$4)`,
+      values: [runId, channel.id, checks.every(c => c.ok) ? 'pass' : 'fail', JSON.stringify(checks)]
+    });
+    res.json({ runId, status: checks.every(c => c.ok) ? 'pass' : 'fail', checks });
+  }));
+
+  // ── Guardrails (plan §12.2): budgets, spend, quality gates ──────────
+  router.get('/:channelId/guardrails', h(async (req, res) => {
+    const channelId = req.params.channelId;
+    const budgets = await many({
+      text: `SELECT * FROM cost_budgets WHERE channel_id=$1 ORDER BY category`,
+      values: [channelId]
+    });
+    const spend = await many({
+      text: `SELECT capability, COALESCE(SUM(amount),0)::float AS spent, COUNT(*)::int AS calls
+             FROM cost_journal WHERE channel_id=$1 AND created_at > now() - interval '30 days'
+             GROUP BY capability`,
+      values: [channelId]
+    });
+    const journal = await many({
+      text: `SELECT cj.capability, cj.units, cj.amount, cj.note, cj.created_at, pc.label
+             FROM cost_journal cj LEFT JOIN provider_configs pc ON pc.id=cj.provider_config_id
+             WHERE cj.channel_id=$1 ORDER BY cj.created_at DESC LIMIT 30`,
+      values: [channelId]
+    });
+    const channel = await getChannel(channelId);
+    res.json({
+      costMode: channel?.cost_mode || 'standard',
+      monthlyBudgetCap: channel?.monthly_budget_cap ?? null,
+      perVideoCap: channel?.per_video_cap ?? null,
+      dryRun: channel?.dry_run || false,
+      gates: channel?.gates || {},
+      budgets, spend, journal
+    });
+  }));
+
+  // ── Platform accounts ────────────────────────────────────────────────
+  router.get('/:channelId/platforms', h(async (req, res) => {
+    const accounts = await many({
+      text: `SELECT id, platform, external_id, display_name, status, created_at FROM platform_accounts WHERE channel_id=$1`,
+      values: [req.params.channelId]
+    });
+    const { listAdapters } = await import('../../domain/publishing/adapters.mjs');
+    res.json({ accounts, adapters: listAdapters() });
+  }));
+
+  // YouTube OAuth connect: generates the consent URL with the user's own
+  // Google OAuth client (client id+secret stored encrypted per channel)
+  router.post('/:channelId/platforms/youtube/connect', h(async (req, res) => {
+    const { clientId, clientSecret, redirectUri } = req.body || {};
+    if (!clientId || !clientSecret) return res.status(400).json({ error: 'Google OAuth client id and secret required (create a Desktop app OAuth client in Google Cloud Console)' });
+    const crypto = await import('node:crypto');
+    const { encrypt } = await import('../../security/crypto.mjs');
+    const state = crypto.randomBytes(16).toString('hex');
+    const redirect = redirectUri || `${req.headers.origin || `http://127.0.0.1:${config.apiPort}`}/api/channels/${req.params.channelId}/platforms/youtube/callback`;
+    await query({
+      text: `INSERT INTO channel_settings (channel_id, key, value) VALUES ($1,$2,$3)
+             ON CONFLICT (channel_id, key) DO UPDATE SET value=$3, updated_at=now()`,
+      values: [req.params.channelId, 'youtube_oauth_client',
+        encrypt(JSON.stringify({ clientId, clientSecret, redirect, state }))]
+    });
+    const url = `https://accounts.google.com/o/oauth2/v2/auth?` + new URLSearchParams({
+      client_id: clientId,
+      redirect_uri: redirect,
+      response_type: 'code',
+      scope: 'https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.force-ssl',
+      state,
+      access_type: 'offline',
+      prompt: 'consent'
+    });
+    res.json({ url, redirect });
+  }));
+
+  // YouTube OAuth callback: exchanges the code, verifies the channel, and
+  // stores encrypted tokens in platform_accounts.
+  router.get('/:channelId/platforms/youtube/callback', h(async (req, res) => {
+    const { code, state, error } = req.query;
+    if (error) return res.status(400).send(`Google returned: ${error}`);
+    const stored = await one({
+      text: `SELECT value FROM channel_settings WHERE channel_id=$1 AND key='youtube_oauth_client'`,
+      values: [req.params.channelId]
+    });
+    if (!stored) return res.status(400).send('OAuth client not configured for this channel');
+    const { decrypt } = await import('../../security/crypto.mjs');
+    const client = decrypt(stored.value);
+    if (!client || client.state !== state) return res.status(400).send('state mismatch (possible CSRF) — restart the connect flow');
+    const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        code: String(code),
+        client_id: client.clientId,
+        client_secret: client.clientSecret,
+        redirect_uri: client.redirect,
+        grant_type: 'authorization_code'
+      })
+    });
+    if (!tokenRes.ok) return res.status(502).send(`token exchange failed: ${await tokenRes.text()}`);
+    const tokens = await tokenRes.json();
+    const { verifyToken } = await import('../../domain/publishing/adapters.mjs');
+    const channelInfo = await verifyToken(tokens.access_token);
+    if (!channelInfo) return res.status(502).send('could not verify the YouTube account with the access token');
+    await query({
+      text: `INSERT INTO platform_accounts (id, channel_id, platform, external_id, display_name, access_token_encrypted, refresh_token_encrypted, token_expires_at, scopes, status)
+             VALUES ($1,$2,'youtube',$3,$4,$5,$6, now() + ($7::bigint * interval '1 second'), $8, 'connected')
+             ON CONFLICT (channel_id, platform, external_id) DO UPDATE SET
+               access_token_encrypted=$5, refresh_token_encrypted=$6, token_expires_at=now() + ($7::bigint * interval '1 second'), status='connected'`,
+      values: [genId('pa'), req.params.channelId, channelInfo.externalId, channelInfo.displayName,
+        encrypt(tokens.access_token), tokens.refresh_token ? encrypt(tokens.refresh_token) : null,
+        tokens.expires_in || 3600, tokens.scope || '']
+    });
+    await notify({ channelId: req.params.channelId, type: 'provider_failing', level: 'success', title: 'YouTube connected', message: `Connected ${channelInfo.displayName} — publishing is live.` });
+    res.send('YouTube account connected. You can close this tab and return to the studio.');
+  }));
+
+  return router;
+}

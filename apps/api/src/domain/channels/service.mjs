@@ -1,0 +1,301 @@
+import { one, many, query, withTransaction } from '../../db/pool.mjs';
+import { id as genId, sha256 } from '../../db/ids.mjs';
+import { getMode, getHarness, getDefaultHarness, durationBounds, capabilityAllowed } from '../modes/manifests.mjs';
+import { getHarnessClass } from '../../harness/registry.mjs';
+import { engineStatus } from '../../engines/registry.mjs';
+import { checkModeRequirements, resolveProvider } from '../providers/registry.mjs';
+import { audit } from '../audit/service.mjs';
+
+// Channels service (plan §7 + §5.6): wizard-validated creation in one
+// transaction, the mode triple lock, and the validated switch flow.
+
+export function slugify(name) {
+  const base = String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+  return base || `ch-${Date.now().toString(36)}`;
+}
+
+export async function listChannels({ includeArchived = false } = {}) {
+  return many({
+    text: `SELECT c.*,
+              (SELECT json_agg(f) FROM (SELECT * FROM channel_formats WHERE channel_id = c.id) f) AS formats,
+              (SELECT json_agg(t.platform) FROM channel_format_targets t WHERE t.channel_id = c.id AND t.enabled) AS platforms
+           FROM channels c
+           WHERE ($1 OR c.status != 'archived')
+           ORDER BY c.created_at ASC`,
+    values: [includeArchived]
+  });
+}
+
+export async function getChannel(channelId) {
+  const channel = await one({
+    text: `SELECT * FROM channels WHERE id = $1`,
+    values: [channelId]
+  });
+  if (!channel) return null;
+  channel.formats = await many({
+    text: `SELECT * FROM channel_formats WHERE channel_id=$1 ORDER BY format DESC`,
+    values: [channelId]
+  });
+  channel.targets = await many({
+    text: `SELECT * FROM channel_format_targets WHERE channel_id=$1 ORDER BY format, platform`,
+    values: [channelId]
+  });
+  channel.settings = Object.fromEntries((await many({
+    text: `SELECT key, value FROM channel_settings WHERE channel_id=$1`,
+    values: [channelId]
+  })).map(r => [r.key, r.value]));
+  return channel;
+}
+
+const MODE_LOCKED_ERR = 422;
+
+export async function validateChannelDraft(input) {
+  const errors = [];
+  const warnings = [];
+
+  if (!input.name || String(input.name).trim().length < 2) errors.push('name is required (2+ chars)');
+  if (input.slug && !/^[a-z0-9-]{2,40}$/.test(input.slug)) errors.push('slug must be 2-40 chars of a-z, 0-9, -');
+
+  const mode = getMode(input.mode_id);
+  if (!mode) { errors.push(`unknown mode "${input.mode_id}"`); }
+  else {
+    const harness = getHarness(input.mode_id, input.harness_id) || getDefaultHarness(input.mode_id);
+    if (!harness) { errors.push(`mode ${input.mode_id} has no harnesses`); }
+    else {
+      const engine = engineStatus(input.engine_id || harness.engine);
+      if (!engine.available) errors.push(`engine "${engine.label}" is not installed on this machine`);
+    }
+  }
+
+  for (const fmt of input.formats || []) {
+    const { format, max_duration_seconds, aspect_ratio } = fmt;
+    if (!['short', 'long'].includes(format)) { errors.push(`invalid format "${format}"`); continue; }
+    if (mode) {
+      if (!mode.formats.includes(format)) errors.push(`mode ${mode.id} does not support format ${format}`);
+      const bounds = durationBounds(mode.id, format);
+      if (bounds && (max_duration_seconds < bounds.min || max_duration_seconds > bounds.max)) {
+        errors.push(`${format} duration ${max_duration_seconds}s outside mode bounds ${bounds.min}-${bounds.max}s`);
+      }
+      if (!mode.aspectRatios.includes(aspect_ratio)) errors.push(`aspect ${aspect_ratio} not supported by mode ${mode.id}`);
+    }
+    for (const platform of fmt.targets || []) {
+      const rule = PLATFORM_RULES[platform];
+      if (!rule) { errors.push(`unknown platform "${platform}"`); continue; }
+      if (rule.aspect && !rule.aspect.includes(aspect_ratio)) errors.push(`${platform} needs ${rule.aspect.join('/')} but ${format} is ${aspect_ratio}`);
+      if (rule.maxDuration && max_duration_seconds > rule.maxDuration) errors.push(`${platform} max duration is ${rule.maxDuration}s`);
+    }
+  }
+  if (!(input.formats || []).length) errors.push('at least one format (short or long) is required');
+
+  return { errors, warnings };
+}
+
+export const PLATFORM_RULES = {
+  youtube: { label: 'YouTube', aspect: null, maxDuration: null, live: true },
+  tiktok: { label: 'TikTok', aspect: ['9:16'], maxDuration: 600, live: false, note: 'Content Posting API app audit required' },
+  x: { label: 'X (Twitter)', aspect: ['16:9', '9:16'], maxDuration: 140, live: false, note: 'API v2 media upload; paid tier for volume' },
+  instagram: { label: 'Instagram Reels', aspect: ['9:16'], maxDuration: 90, live: false, note: 'Requires a public media URL + Business account' }
+};
+
+export async function createChannel(input, { userId, ip } = {}) {
+  const validation = await validateChannelDraft(input);
+  if (validation.errors.length) {
+    const err = new Error(validation.errors.join('; '));
+    err.status = 400;
+    err.detail = validation.errors;
+    throw err;
+  }
+
+  // Mode requirements must resolve against existing global providers
+  const reqCheck = await checkModeRequirements({
+    channelId: '__new__',
+    modeId: input.mode_id,
+    costMode: input.cost_mode || 'standard'
+  });
+  // __new__ has no bindings; check against global-only resolution
+  const globalsOk = await checkGlobalRequirements(input);
+  if (!globalsOk.ok) {
+    const err = new Error(`missing required providers: ${globalsOk.missing.join(', ')}`);
+    err.status = 409;
+    err.code = 'MODE_REQUIREMENTS_MISSING';
+    err.detail = { missing: globalsOk.missing };
+    throw err;
+  }
+
+  const channelId = genId('ch');
+  const harness = getHarness(input.mode_id, input.harness_id) || getDefaultHarness(input.mode_id);
+  const engineId = input.engine_id || harness.engine;
+
+  await withTransaction(async tx => {
+    await tx.query({
+      text: `INSERT INTO channels (id, name, slug, niche_id, niche_custom, description, language, timezone,
+              mode_id, harness_id, engine_id, mode_locked, status, cost_mode, brand, gates,
+              monthly_budget_cap, per_video_cap, dry_run, created_by)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,TRUE,'active',$12,$13,$14,$15,$16,$17,$18)`,
+      values: [
+        channelId, input.name, input.slug || slugify(input.name),
+        input.niche_id || null, input.niche_custom || null,
+        input.description || '', input.language || 'en', input.timezone || 'UTC',
+        input.mode_id, harness.id, engineId,
+        input.cost_mode || 'standard',
+        JSON.stringify(input.brand || {}), JSON.stringify(input.gates || {}),
+        input.monthly_budget_cap ?? null, input.per_video_cap ?? null,
+        Boolean(input.dry_run), userId || null
+      ]
+    });
+
+    for (const fmt of input.formats || []) {
+      await tx.query({
+        text: `INSERT INTO channel_formats (id, channel_id, format, max_duration_seconds, aspect_ratio, caption_style, videos_per_week, publish_windows, enabled)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,TRUE)`,
+        values: [genId('cf'), channelId, fmt.format, fmt.max_duration_seconds || (fmt.format === 'short' ? 60 : 600),
+          fmt.aspect_ratio || (fmt.format === 'short' ? '9:16' : '16:9'),
+          fmt.caption_style || 'kinetic-pop', fmt.videos_per_week || 3,
+          JSON.stringify(fmt.publish_windows || (fmt.format === 'short' ? ['09:00', '18:00'] : ['10:00']))]
+      });
+      for (const platform of fmt.targets || []) {
+        await tx.query({
+          text: `INSERT INTO channel_format_targets (channel_id, format, platform, enabled) VALUES ($1,$2,$3,TRUE)`,
+          values: [channelId, fmt.format, platform]
+        });
+      }
+    }
+
+    for (const [key, value] of Object.entries(input.settings || {})) {
+      await tx.query({
+        text: `INSERT INTO channel_settings (channel_id, key, value) VALUES ($1,$2,$3)`,
+        values: [channelId, key, String(value)]
+      });
+    }
+
+    // archive revision 1
+    await tx.query({
+      text: `INSERT INTO channel_mode_revisions (id, channel_id, mode_id, harness_id, engine_id, config_snapshot, reason, created_by)
+             VALUES ($1,$2,$3,$4,$5,$6,'channel created',$7)`,
+      values: [genId('rev'), channelId, input.mode_id, harness.id, engineId,
+        JSON.stringify({ formats: input.formats, cost_mode: input.cost_mode || 'standard' }), userId || null]
+    });
+  });
+
+  await audit({ userId, channelId, action: 'channel.create', targetType: 'channel', targetId: channelId, detail: { name: input.name, mode: input.mode_id }, ip });
+  return getChannel(channelId);
+}
+
+async function checkGlobalRequirements(input) {
+  const mode = getMode(input.mode_id);
+  const missing = [];
+  for (const [cap, level] of Object.entries(mode.capabilities)) {
+    if (level !== 'required') continue;
+    const p = await resolveProvider({ channelId: null, capability: cap, costMode: input.cost_mode || 'standard', modeId: input.mode_id });
+    if (!p) missing.push(cap);
+  }
+  return { ok: missing.length === 0, missing };
+}
+
+// ── Mode switch (plan §5.6): pause → validate → archive → update → resume ─
+export async function switchChannelMode(channelId, { mode_id, harness_id, engine_id, confirm = false, reason = '' }, { userId, ip } = {}) {
+  const channel = await one({ text: `SELECT * FROM channels WHERE id=$1`, values: [channelId] });
+  if (!channel) { const e = new Error('channel not found'); e.status = 404; throw e; }
+  if (!confirm) { const e = new Error('mode switch requires confirm: true'); e.status = 400; throw e; }
+
+  const mode = getMode(mode_id);
+  if (!mode) { const e = new Error(`unknown mode "${mode_id}"`); e.status = 400; throw e; }
+  const harness = getHarness(mode_id, harness_id) || getDefaultHarness(mode_id);
+  if (!harness) { const e = new Error(`harness "${harness_id}" does not belong to mode ${mode_id}`); e.status = 400; throw e; }
+  const engine = engineStatus(engine_id || harness.engine);
+  if (!engine.available) { const e = new Error(`engine "${engine.label}" is not installed`); e.status = 400; throw e; }
+
+  // Requirements must resolve (against this channel's bindings + globals)
+  const req = await checkModeRequirements({ channelId, modeId: mode_id, costMode: channel.cost_mode });
+  if (!req.ok) {
+    const e = new Error(`missing required providers: ${req.missing.join(', ')}`);
+    e.status = 409; e.code = 'MODE_REQUIREMENTS_MISSING'; e.detail = { missing: req.missing };
+    throw e;
+  }
+
+  // Existing formats must be supported by the new mode
+  const formats = await many({ text: `SELECT * FROM channel_formats WHERE channel_id=$1`, values: [channelId] });
+  for (const f of formats) {
+    if (!mode.formats.includes(f.format)) {
+      const e = new Error(`channel has format "${f.format}" which mode ${mode_id} does not support; disable that format first`);
+      e.status = 409; e.code = 'MODE_FORMAT_UNSUPPORTED';
+      throw e;
+    }
+  }
+
+  // Forbidden capability check for existing bindings
+  const bindings = await many({
+    text: `SELECT b.*, pc.capability AS pc_capability, pc.provider_id FROM channel_provider_bindings b
+           JOIN provider_configs pc ON pc.id = b.provider_config_id WHERE b.channel_id=$1`,
+    values: [channelId]
+  });
+  for (const b of bindings) {
+    const gate = capabilityAllowed(mode_id, b.pc_capability, { stockOnly: ['pexels', 'pixabay', 'local_procedural', 'uploaded'].includes(b.provider_id) });
+    if (!gate.allowed) {
+      const e = new Error(`provider binding for "${b.pc_capability}" is forbidden in mode ${mode_id}: ${gate.reason}`);
+      e.status = MODE_LOCKED_ERR; e.code = 'MODE_PROVIDER_FORBIDDEN';
+      throw e;
+    }
+  }
+
+  await withTransaction(async tx => {
+    if (channel.status === 'active') {
+      await tx.query({ text: `UPDATE channels SET status='paused' WHERE id=$1`, values: [channelId] });
+    }
+    // archive current triple
+    await tx.query({
+      text: `INSERT INTO channel_mode_revisions (id, channel_id, mode_id, harness_id, engine_id, config_snapshot, reason, created_by)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      values: [genId('rev'), channelId, channel.mode_id, channel.harness_id, channel.engine_id,
+        JSON.stringify({ previous: true }), reason || 'mode switch', userId || null]
+    });
+    await tx.query({
+      text: `UPDATE channels SET mode_id=$1, harness_id=$2, engine_id=$3, mode_revision = mode_revision + 1,
+             updated_at = now() ${channel.status === 'active' ? ", status='active'" : ''} WHERE id=$4`,
+      values: [mode_id, harness.id, engine_id || harness.engine, channelId]
+    });
+    // cancel queued jobs that have not started
+    await tx.query({
+      text: `UPDATE jobs SET status='cancelled' WHERE channel_id=$1 AND status='queued'`,
+      values: [channelId]
+    });
+  });
+
+  await audit({ userId, channelId, action: 'mode.switch', targetType: 'channel', targetId: channelId, detail: { from: `${channel.mode_id}/${channel.harness_id}`, to: `${mode_id}/${harness.id}`, reason }, ip });
+  return getChannel(channelId);
+}
+
+export async function updateChannel(channelId, patch, { userId, ip } = {}) {
+  const allowed = ['name', 'description', 'language', 'timezone', 'status', 'cost_mode', 'brand', 'gates', 'monthly_budget_cap', 'per_video_cap', 'dry_run'];
+  const sets = [];
+  const values = [];
+  let n = 0;
+  for (const key of allowed) {
+    if (patch[key] === undefined) continue;
+    n++;
+    sets.push(`${key} = $${n}`);
+    values.push(typeof patch[key] === 'object' ? JSON.stringify(patch[key]) : patch[key]);
+  }
+  if (!sets.length) return getChannel(channelId);
+  n++;
+  values.push(channelId);
+  await query({ text: `UPDATE channels SET ${sets.join(', ')}, updated_at=now() WHERE id=$${n}`, values });
+  await audit({ userId, channelId, action: 'channel.update', targetType: 'channel', targetId: channelId, detail: patch, ip });
+  return getChannel(channelId);
+}
+
+export async function channelCapabilities(channelId) {
+  const channel = await one({ text: `SELECT * FROM channels WHERE id=$1`, values: [channelId] });
+  if (!channel) return null;
+  const mode = getMode(channel.mode_id);
+  const resolved = {};
+  for (const cap of ['text', 'tts', 'image', 'video', 'music']) {
+    const provider = await resolveProvider({ channelId, capability: cap, costMode: channel.cost_mode, modeId: channel.mode_id });
+    const allowed = capabilityAllowed(channel.mode_id, cap, {});
+    resolved[cap] = {
+      level: mode?.capabilities[cap] || 'optional',
+      provider: provider ? { id: provider.providerId, label: provider.label, health: provider.health } : null
+    };
+  }
+  return { mode: { id: mode?.id, label: mode?.label, capabilities: mode?.capabilities }, providers: resolved, locked: channel.mode_locked };
+}

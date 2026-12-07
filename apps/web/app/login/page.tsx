@@ -1,0 +1,77 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { api, setCsrf } from "@/lib/api";
+
+export default function LoginPage() {
+  const router = useRouter();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [setupRequired, setSetupRequired] = useState(false);
+
+  useEffect(() => {
+    api("/api/auth/me").then(me => {
+      if (me.setupRequired) setSetupRequired(true);
+      else if (me.user) router.replace("/overview");
+    }).catch(() => {});
+  }, [router]);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await api("/api/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ email, password })
+      });
+      setCsrf(res.csrfToken);
+      router.replace("/overview");
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="min-h-screen grid place-items-center bg-[#110e08] text-white px-4">
+      <div className="w-full max-w-sm">
+        <div className="flex items-center gap-3 justify-center mb-10">
+          <span className="grid place-items-center w-10 h-10 rounded-[12px] bg-[#ccff00] text-[#110e08] font-bold">C</span>
+          <span className="t-heading-md">Content Creation Agent</span>
+        </div>
+
+        {setupRequired && (
+          <div className="card p-5 mb-6">
+            <p className="t-body-md text-[#d9d9d9]">No owner account yet. Create the studio owner first.</p>
+            <Link href="/setup" className="btn-primary mt-4 w-full">Create owner account</Link>
+          </div>
+        )}
+
+        <form onSubmit={submit} className="card p-7 flex flex-col gap-4">
+          <h1 className="t-heading-md">Log in</h1>
+          <label className="flex flex-col gap-1.5">
+            <span className="t-caption">Email</span>
+            <input className="field" type="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="owner@studio.local" autoComplete="email" />
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className="t-caption">Password</span>
+            <input className="field" type="password" required value={password} onChange={e => setPassword(e.target.value)} placeholder="••••••••••••" autoComplete="current-password" />
+          </label>
+          {error && <p className="text-[13px] text-[#ff6b5e]">{error}</p>}
+          <button className="btn-primary w-full mt-2" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
+          <p className="t-caption">Demo sandbox: owner@studio.local / studio-demo-2026</p>
+        </form>
+
+        <p className="t-caption mt-6 text-center">
+          <Link href="/" className="a-lime">← back to the landing page</Link>
+        </p>
+      </div>
+    </main>
+  );
+}

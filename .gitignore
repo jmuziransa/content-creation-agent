@@ -100,3 +100,15 @@ data/workspaces/
 
 # OpenCode local config
 opencode.json
+
+# Monorepo
+node_modules/
+.turbo/
+.data/
+data/
+apps/web/.next/
+apps/web/node_modules/
+*.log
+.env
+.env.local
+.dev-logs/

@@ -1,5 +1,6 @@
 const ui = {
   state: null,
+  workspaceId: sessionStorage.getItem('yaa_workspace_id') || null,
   currentView: 'overview',
   refreshing: false,
   toastTimer: null,
@@ -11,7 +12,10 @@ const ui = {
   feedLayout: 'desktop',
   activeExportTab: 'tiktok',
   lastReceipt: null,
-  lastExportPack: null
+  lastExportPack: null,
+  sse: null,
+  sseConnected: false,
+  sseDebounceTimer: null
 };
 
 const $ = selector => document.querySelector(selector);
@@ -38,11 +42,13 @@ function requestApiKey() {
 
 async function api(url, options = {}, retry = true) {
   const key = apiKey();
+  const isGlobalPortfolioRoute = String(url).startsWith('/api/workspaces');
   const response = await fetch(url, {
     ...options,
     headers: {
       ...(options.body ? { 'Content-Type': 'application/json' } : {}),
       ...(key ? { 'x-api-key': key } : {}),
+      ...(!isGlobalPortfolioRoute && ui.workspaceId ? { 'x-workspace-id': ui.workspaceId } : {}),
       ...(options.headers || {})
     }
   });
@@ -103,8 +109,18 @@ async function refreshDashboard(silent = false) {
   if (!silent) $('#loading').classList.add('active');
   try {
     ui.state = await api('/api/dashboard');
+    if (ui.state?.workspaceId) {
+      ui.workspaceId = ui.state.workspaceId;
+      sessionStorage.setItem('yaa_workspace_id', ui.workspaceId);
+    }
     renderDashboard();
   } catch (error) {
+    if (error.data?.code === 'WORKSPACE_NOT_FOUND' && ui.workspaceId) {
+      sessionStorage.removeItem('yaa_workspace_id');
+      ui.workspaceId = null;
+      ui.refreshing = false;
+      return refreshDashboard(silent);
+    }
     $('#system-label').textContent = 'Dashboard unavailable';
     $('#system-dot').classList.remove('online');
     if (!silent) showToast(error.message, 'error');
@@ -151,6 +167,8 @@ function renderDashboard() {
   $('#stat-score').textContent = state.analytics.averagePerformanceScore ? `${state.analytics.averagePerformanceScore}/100` : '—';
 
   renderReviews(reviews);
+  renderWorkspaceSwitcher(state.portfolio, state.workspaceId || 'default');
+  renderPortfolio(state.portfolio, state.workspaceId || 'default', state.system);
   renderJobs(actionableJobs.length ? actionableJobs : state.jobs.slice(0, 5));
   renderSchedule(state.schedule.slice(0, 5), '#next-schedule');
   renderNotifications(state.notifications, state.events);
@@ -165,7 +183,7 @@ function renderDashboard() {
   renderActivation(state.activation);
   renderReadiness(state.readiness);
   renderOperator(state.channelStrategy, state.operatorRuns || [], { ...state.system, readiness: state.readiness });
-  populateSettings(state.profile, state.settings, state.system.videoProviders || []);
+  populateSettings(state.profile, state.settings, state.system.videoProviders || [], state.system);
 }
 
 function renderReadiness(readiness = {}) {
@@ -815,7 +833,7 @@ function renderOperator(strategy, runs, system) {
   }).join('') : empty('Research and planning will appear here when the run begins.');
 }
 
-function populateSettings(profile = {}, settings = {}, providers = []) {
+function populateSettings(profile = {}, settings = {}, providers = [], system = {}) {
   const form = $('#profile-form');
   const mapping = {
     channelName: profile.channel_name,
@@ -833,11 +851,21 @@ function populateSettings(profile = {}, settings = {}, providers = []) {
   }
   $('#approval-required').checked = settings.approval_required !== 'false';
   $('#notifications-enabled').checked = settings.notification_enabled !== 'false';
+  if ($('#stock-broll-enabled')) $('#stock-broll-enabled').checked = settings.stock_broll_enabled !== 'false';
+  if ($('#audio-loudnorm')) $('#audio-loudnorm').checked = settings.audio_loudnorm !== 'false';
   const videoMapping = {
+    aiTextModel: settings.ai_text_model || '',
+    ttsProvider: settings.tts_provider || 'auto',
+    ttsVoice: settings.tts_voice || '',
+    defaultCaptionStyle: settings.default_caption_style || 'clean-bottom',
+    videoMotionEffect: settings.video_motion_effect || 'kenburns',
     videoProvider: settings.video_provider || 'slideshow',
     videoGenerationMode: settings.video_generation_mode || 'hybrid',
     videoClipDuration: settings.video_clip_duration || '8',
-    videoMaxGeneratedSeconds: settings.video_max_generated_seconds || '60'
+    videoMaxGeneratedSeconds: settings.video_max_generated_seconds || '60',
+    bgmTrackPath: settings.bgm_track_path || '',
+    bgmVolume: settings.bgm_volume || '0.16',
+    pronunciationLexicon: settings.pronunciation_lexicon || ''
   };
   for (const [name, value] of Object.entries(videoMapping)) {
     if (form.elements[name] && document.activeElement !== form.elements[name]) form.elements[name].value = value;
@@ -860,6 +888,28 @@ function populateSettings(profile = {}, settings = {}, providers = []) {
   const generativeToggle = $('#generative-video-enabled');
   if (generativeToggle) generativeToggle.checked = settings.generative_video_enabled === 'true';
   renderCostOverview();
+
+  const ttsProviders = system.ttsProviders || [];
+  const availableTts = ttsProviders.filter(item => item.available);
+  const ttsStatusEl = $('#tts-provider-status');
+  if (ttsStatusEl) {
+    if (videoMapping.ttsProvider === 'auto' || videoMapping.ttsProvider === 'local') {
+      ttsStatusEl.textContent = availableTts.length
+        ? `${availableTts.length} real TTS provider(s) ready (${availableTts.map(item => item.label).join(' → ')}).`
+        : 'No live TTS provider configured yet; configure Gemini, ElevenLabs, Kokoro, Edge-TTS, or Piper.';
+    } else {
+      const chosenTts = ttsProviders.find(item => item.id === videoMapping.ttsProvider);
+      ttsStatusEl.textContent = chosenTts?.available
+        ? `${chosenTts.label} ready (${chosenTts.model}); remaining configured providers act as fallback.`
+        : `${label(videoMapping.ttsProvider)} is not configured; will fall back if another TTS provider is available.`;
+    }
+  }
+  const textStatusEl = $('#text-provider-status');
+  if (textStatusEl) {
+    textStatusEl.textContent = system.textProvider?.provider
+      ? `Active: ${system.textProvider.provider} (${system.textProvider.model || 'default'}).`
+      : 'Configure any AI text provider or local Ollama via npm run walkthrough.';
+  }
 }
 
 async function renderCostOverview() {
@@ -892,6 +942,7 @@ function switchView(view) {
   $$('.view').forEach(item => item.classList.toggle('active', item.id === `${view}-view`));
   const titles = {
     overview: ['OPERATOR OVERVIEW', 'Know what happens next.'],
+    portfolio: ['MULTI-CHANNEL COMMAND CENTER', 'Run every channel with strict isolation.'],
     operator: ['AUTONOMOUS OPERATOR', 'Give YouTube Automation Agent the strategy.'],
     pipeline: ['CONTENT OPERATIONS', 'From idea to published.'],
     radar: ['OUTLIER RADAR', 'Find proven demand before producing.'],
@@ -910,6 +961,99 @@ function switchView(view) {
   if (view === 'analytics') loadChannelSnapshot();
   if (view === 'modes') loadModesView();
   if (view === 'guardrails') loadGuardrailsView();
+}
+
+function renderWorkspaceSwitcher(portfolio = {}, currentId = 'default') {
+  const select = $('#workspace-switcher');
+  const channels = portfolio?.channels || [];
+  const badge = $('#portfolio-badge');
+  if (badge) {
+    badge.textContent = channels.length;
+    badge.classList.toggle('hidden', channels.length <= 1);
+  }
+  if (!select) return;
+  if (!channels.length) {
+    select.innerHTML = '<option value="default">Primary Channel</option>';
+    return;
+  }
+  select.innerHTML = channels.map(ch =>
+    `<option value="${escapeHTML(ch.id)}" ${ch.id === currentId ? 'selected' : ''}>${escapeHTML(ch.name)} (${escapeHTML(ch.id)})</option>`
+  ).join('');
+}
+
+function renderPortfolio(portfolio = {}, currentId = 'default', system = {}) {
+  const list = $('#portfolio-list');
+  if (!list) return;
+  const totals = portfolio?.totals || {};
+  const channels = portfolio?.channels || [];
+  $('#portfolio-stat-channels').textContent = totals.channels ?? channels.length ?? 1;
+  $('#portfolio-stat-published').textContent = totals.totalPublished ?? 0;
+  $('#portfolio-stat-review').textContent = totals.totalNeedsReview ?? 0;
+  $('#portfolio-stat-ready').textContent = `${totals.channelsReady ?? 0}/${totals.channels ?? channels.length ?? 1}`;
+  if (portfolio?.isolationPolicy && $('#portfolio-policy')) {
+    $('#portfolio-policy').textContent = portfolio.isolationPolicy;
+  }
+
+  if (!channels.length) {
+    list.innerHTML = empty('No channel workspaces configured.');
+    return;
+  }
+
+  list.innerHTML = channels.map(ch => {
+    const isCurrent = ch.id === currentId;
+    const budgetText = ch.gates?.monthlyBudget !== null && ch.gates?.monthlyBudget !== undefined
+      ? `${ch.gates.outcomeCurrency || 'USD'} ${Number(ch.gates.monthlyBudget).toLocaleString()}/mo`
+      : 'No cap set';
+    const kpiText = ch.metrics?.primaryKpi
+      ? `${label(ch.metrics.primaryKpi)}${ch.metrics.targetValue ? ` · ${ch.metrics.targetValue}` : ''}`
+      : 'Mandate pending';
+    const credLabel = ch.credentials?.youtubeAuthenticated
+      ? 'YouTube OAuth isolated'
+      : ch.isolatedCredentials ? 'Strict isolated keys' : 'Local studio / isolated DB';
+    return `<article class="panel portfolio-card ${isCurrent ? 'is-active-workspace' : ''}">
+      <div class="radar-card-head">
+        <div class="radar-badges">
+          ${isCurrent ? '<span class="outlier-badge">Active workspace</span>' : ''}
+          ${statusChip(ch.gates?.readinessStatus || 'unverified')}
+          <span class="status">${escapeHTML(credLabel)}</span>
+        </div>
+        <code class="workspace-slug">${escapeHTML(ch.id)}</code>
+      </div>
+      <h3>${escapeHTML(ch.name)}</h3>
+      <p class="radar-angle">${escapeHTML(ch.metrics?.objective || 'Independent channel workspace with fail-closed review and publishing gates.')}</p>
+      <div class="radar-scores">
+        <span><small>Published</small><b>${escapeHTML(ch.metrics?.published ?? 0)}</b></span>
+        <span><small>Review</small><b>${escapeHTML(ch.metrics?.needsReview ?? 0)}</b></span>
+        <span><small>Scheduled</small><b>${escapeHTML(ch.metrics?.scheduled ?? 0)}</b></span>
+        <span><small>Learnings</small><b>${escapeHTML(ch.metrics?.approvedLearnings ?? 0)}</b></span>
+      </div>
+      <div class="meta-line">KPI: ${escapeHTML(kpiText)} · Budget: ${escapeHTML(budgetText)} · Approval gate: ${ch.gates?.approvalRequired !== false ? 'Required' : 'Off'}</div>
+      <div class="radar-actions">
+        ${isCurrent
+          ? '<button type="button" class="button secondary small" data-go="settings">Configure channel</button>'
+          : `<button type="button" class="button primary small" data-switch-workspace="${escapeHTML(ch.id)}">Switch to channel</button>`}
+        <button type="button" class="button secondary small" data-workspace-automation="${escapeHTML(ch.id)}" data-action="${ch.gates?.automationPaused ? 'resume' : 'pause'}" ${system.demoMode || ch.setupRequired ? 'disabled' : ''}>
+          ${ch.gates?.automationPaused ? 'Resume automation' : 'Pause automation'}
+        </button>
+        ${!ch.isDefault && !isCurrent ? `<button type="button" class="text-button danger-text" data-archive-workspace="${escapeHTML(ch.id)}">Archive</button>` : ''}
+      </div>
+    </article>`;
+  }).join('');
+}
+
+async function switchWorkspace(nextId) {
+  if (!nextId) return;
+  ui.workspaceId = nextId;
+  sessionStorage.setItem('yaa_workspace_id', nextId);
+  try {
+    await api(`/api/workspaces/${encodeURIComponent(nextId)}/select`, { method: 'POST' });
+  } catch (_error) {
+    // Tab-local header still scopes requests even if server default selection requires API key
+  }
+  connectLiveEvents(nextId);
+  await refreshDashboard();
+  const chName = ui.state?.profile?.channel_name || nextId;
+  showToast(`Switched workspace to ${chName}.`);
 }
 
 function selectOptions(options, selected) {
@@ -1878,6 +2022,14 @@ document.addEventListener('change', event => {
 });
 
 $('#generate-button').addEventListener('click', async () => {
+  const form = $('#generate-form');
+  const settings = ui.state?.settings || {};
+  if (form?.elements?.captionStyle && settings.default_caption_style) {
+    form.elements.captionStyle.value = settings.default_caption_style;
+  }
+  if (form?.elements?.motionEffect && settings.video_motion_effect) {
+    form.elements.motionEffect.value = settings.video_motion_effect;
+  }
   populateGenerateVisualModes();
   $('#generate-dialog').showModal();
 });
@@ -1891,8 +2043,7 @@ async function populateGenerateVisualModes() {
     select.innerHTML = `<option value="">Use channel default (${escapeHTML(label(current))})</option>` +
       modes.map(mode => `<option value="${escapeHTML(mode.id)}">${escapeHTML(mode.label)} · ${escapeHTML(mode.costProfile)}</option>`).join('');
   } catch (error) { /* select stays with channel default */ }
-}
-$('#add-idea-button').addEventListener('click', () => $('#idea-dialog').showModal());
+}$('#add-idea-button').addEventListener('click', () => $('#idea-dialog').showModal());
 $('#refresh-button').addEventListener('click', () => refreshDashboard());
 $('#channel-snapshot-refresh').addEventListener('click', () => loadChannelSnapshot(true));
 $('#pipeline-filter').addEventListener('change', () => renderPipeline(ui.state?.pipeline || []));
@@ -2460,15 +2611,24 @@ $('#profile-form').addEventListener('submit', async event => {
     await mutate('/api/settings', 'PUT', {
       approval_required: $('#approval-required').checked,
       notification_enabled: $('#notifications-enabled').checked,
+      stock_broll_enabled: $('#stock-broll-enabled') ? $('#stock-broll-enabled').checked : true,
+      audio_loudnorm: $('#audio-loudnorm') ? $('#audio-loudnorm').checked : true,
       channel_timezone: values.timezone,
+      ai_text_model: values.aiTextModel || '',
+      tts_provider: values.ttsProvider || 'auto',
+      tts_voice: values.ttsVoice || '',
+      default_caption_style: values.defaultCaptionStyle || 'clean-bottom',
+      video_motion_effect: values.videoMotionEffect || 'kenburns',
       video_provider: values.videoProvider,
       video_generation_mode: values.videoGenerationMode,
       video_clip_duration: Number(values.videoClipDuration),
       video_max_generated_seconds: Number(values.videoMaxGeneratedSeconds),
       visual_mode: values.visualMode,
       cost_mode: values.costMode,
-      generative_video_enabled: $('#generative-video-enabled').checked
-    }, 'Operator settings saved.');
+      generative_video_enabled: $('#generative-video-enabled').checked,
+      bgm_track_path: values.bgmTrackPath || '',
+      bgm_volume: values.bgmVolume ? Number(values.bgmVolume) : 0.16,
+      pronunciation_lexicon: values.pronunciationLexicon || ''    }, 'Operator settings saved.');
     renderCostOverview();
   } catch (_error) { /* toast already shown */ }
 });

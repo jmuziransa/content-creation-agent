@@ -1,0 +1,15 @@
+{
+  "bgm": {
+    "mood": [
+      "documentary",
+      "neutral"
+    ],
+    "library": "procedural",
+    "lufs": -19,
+    "duckUnder": 9
+  },
+  "sfx": {
+    "cut": "camera",
+    "emphasis": "riser"
+  }
+}

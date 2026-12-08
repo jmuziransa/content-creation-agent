@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useApi, fmt, fmtWatchTime, timeAgo } from "@/lib/api";
 import { AuthGate } from "@/components/auth-gate";
-import { CHANNEL_PAGES } from "@/components/app-shell";
+import { CHANNEL_TABS } from "@/components/channel-shell";
 
 // Global overview (plan §12.1): KPIs → views by platform / channel →
 // review queue + activity → channels (last). Data auto-syncs every few
@@ -198,7 +198,7 @@ function ChannelCard({ c }: { c: any }) {
               <>
                 <div className="fixed inset-0 z-10" onClick={() => setMenuOpen(false)} />
                 <div className="absolute right-0 top-9 z-20 w-44 card p-1.5 shadow-xl bg-[#16120c]">
-                  {CHANNEL_PAGES.map(([slug, label]) => (
+                  {CHANNEL_TABS.map(([slug, label]) => (
                     <Link key={slug} href={`/channels/${c.id}/${slug}`} onClick={() => setMenuOpen(false)}
                       className="block px-3 py-2 rounded-lg hover:bg-[#1c180d] t-body-md text-[#d9d9d9]">
                       {label}
@@ -214,7 +214,6 @@ function ChannelCard({ c }: { c: any }) {
         <div className="flex flex-wrap gap-2 mt-4">
           <span className="chip chip-lime">{(c.mode_id || "").replace(/_/g, " ")}</span>
           {contentType(c.formats) && <span className="chip">{contentType(c.formats)}</span>}
-          {(c.platforms || []).map((p: string) => <span key={p} className="chip">{p}</span>)}
         </div>
       </Link>
     </div>

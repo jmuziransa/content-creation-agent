@@ -160,6 +160,8 @@ export async function channelAnalytics(channelId, { from = null, to = null } = {
     values
   });
 
+  // NB: the shared `where` carries a bare `channel_id` — inside this join
+  // it must be qualified to m.channel_id or Postgres rejects it as ambiguous.
   const byVideo = await many({
     text: `SELECT m.external_video_id, p.title,
                   COALESCE(SUM(m.views),0)::int AS views,
@@ -167,7 +169,7 @@ export async function channelAnalytics(channelId, { from = null, to = null } = {
                   COALESCE(SUM(m.comments),0)::int AS comments
            FROM platform_metrics_daily m
            LEFT JOIN productions p ON p.id IN (SELECT production_id FROM publish_targets pt WHERE pt.external_video_id = m.external_video_id)
-           WHERE ${where} AND m.external_video_id IS NOT NULL
+           WHERE ${where.replaceAll('channel_id =', 'm.channel_id =')} AND m.external_video_id IS NOT NULL
            GROUP BY m.external_video_id, p.title ORDER BY views DESC LIMIT 20`,
     values
   });

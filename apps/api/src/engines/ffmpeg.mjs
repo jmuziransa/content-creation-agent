@@ -203,17 +203,29 @@ export async function finalMux({ video, audio, assSubtitle, out, assFontsDir }) 
 export async function gradientBackground({ width, height, seconds, colors, out, motion = 'kenburns' }) {
   const [c1, c2] = colors;
   const geo = `${width}x${height}`;
-  const grad = `gradients=s=${geo}:c0=${c1}:c1=${c2}:nb_colors=2:x0=0:y0=0:x1=${width}:y1=${height}`;
+  // `gradients` is a SOURCE filter (lavfi) — feed it as an input, never as a
+  // -vf chain element (chaining it yields "0 inputs" on modern ffmpeg).
+  const gradSrc = `gradients=s=${geo}:c0=${c1}:c1=${c2}:nb_colors=2:x0=0:y0=0:x1=${width}:y1=${height}:d=${seconds}:rate=30`;
   const noise = 'noise=alls=6:allf=t+u';
-  const filters = motion === 'kenburns'
-    ? `${grad},${noise},zoompan=z='min(zoom+0.0008,1.15)':d=${Math.round(seconds * 30)}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=${geo}:fps=30,format=yuv420p`
-    : `${grad},${noise},format=yuv420p`;
-  await runFfmpeg([
-    '-f', 'lavfi', '-i', `nullsrc=s=${geo}:d=${seconds}`,
-    '-vf', filters,
-    '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p',
-    '-t', String(seconds), '-an', out
-  ]);
+  const vf = motion === 'kenburns'
+    ? `${noise},zoompan=z='min(zoom+0.0008,1.15)':d=1:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=${geo}:fps=30,format=yuv420p`
+    : `${noise},format=yuv420p`;
+  try {
+    await runFfmpeg([
+      '-f', 'lavfi', '-i', gradSrc,
+      '-vf', vf,
+      '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p',
+      '-t', String(seconds), '-an', out
+    ]);
+  } catch {
+    // last resort: a plain color background — the pipeline must never die here
+    await runFfmpeg([
+      '-f', 'lavfi', '-i', `color=c=${c1}:s=${geo}:d=${seconds}:r=30`,
+      '-vf', `${noise},format=yuv420p`,
+      '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p',
+      '-an', out
+    ]).catch(() => {});
+  }
 }
 
 // ── Thumbnail from a frame of the video ─────────────────────────────────

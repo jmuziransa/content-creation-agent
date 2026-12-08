@@ -20,12 +20,12 @@ export async function main() {
   }
 
   const niches = [
-    ['money-stories', 'Money & Cons', 'Stories of cons, gambling, lotteries, loopholes and fortunes', 'stickman_code', JSON.stringify(['Cons & scams', 'Lotteries', 'Heists']), JSON.stringify(['The con that emptied a casino', 'Why the second draw always wins'])],
-    ['what-if', 'What If History', 'Counterfactual history with stick-figure storytelling', 'stickman_code', JSON.stringify(['Alternate history', 'Odd facts']), JSON.stringify(['What if Rome never fell', 'What if the moon was habitable'])],
+    ['money-stories', 'Money & Cons', 'Stories of cons, gambling, lotteries, loopholes and fortunes', 'stickman', JSON.stringify(['Cons & scams', 'Lotteries', 'Heists']), JSON.stringify(['The con that emptied a casino', 'Why the second draw always wins'])],
+    ['what-if', 'What If History', 'Counterfactual history with stick-figure storytelling', 'stickman', JSON.stringify(['Alternate history', 'Odd facts']), JSON.stringify(['What if Rome never fell', 'What if the moon was habitable'])],
     ['money-psychology', 'Money Psychology', 'The brain quirks behind wallets', 'kinetic', JSON.stringify(['Biases', 'Spending traps']), JSON.stringify(['Why your brain hates saving', 'The lottery tax on hope'])],
     ['deep-dives', 'Engineering Deep Dives', 'Long-form explainers on systems', 'stock_slideshow', JSON.stringify(['Infrastructure', 'Failures']), JSON.stringify(['Why perfect railroads don\'t work', 'The grid\'s hidden backup'])],
-    ['satisfying-process', 'Satisfying Process', 'Mesmerizing transformations', 'satisfying_process', JSON.stringify(['Craft', 'Restoration']), JSON.stringify(['Restoring a rusty blade', 'Leveling a wonky table'])],
-    ['ambient', 'Calm Spaces', 'Long ambient loops for focus and sleep', 'ambient_loop', JSON.stringify(['Scenery', 'Atmosphere']), JSON.stringify(['Rain on stone streets', 'Fireplace for reading'])]
+    ['satisfying-process', 'Satisfying Process', 'Mesmerizing transformations', 'b_roll', JSON.stringify(['Craft', 'Restoration']), JSON.stringify(['Restoring a rusty blade', 'Leveling a wonky table'])],
+    ['ambient', 'Calm Spaces', 'Long ambient loops for focus and sleep', 'stock_slideshow', JSON.stringify(['Scenery', 'Atmosphere']), JSON.stringify(['Rain on stone streets', 'Fireplace for reading'])]
   ];
   for (const [id, label, description, mode, pillars, examples] of niches) {
     await query({
@@ -59,19 +59,19 @@ export async function main() {
     {
       name: 'What If Lab', slug: 'what-if-lab', niche: 'what-if',
       description: 'Counterfactual history shorts with a stick-figure cast',
-      mode: 'stickman_code', harness: 'stickman_svg', engine: 'svg',
+      mode: 'stickman', harness: 'stickman', engine: 'svg',
       format: { format: 'short', max: 60, aspect: '9:16', targets: ['youtube', 'tiktok'] }
     },
     {
       name: 'Money Curiosities', slug: 'money-curiosities', niche: 'money-psychology',
       description: 'Kinetic-typography money psychology shorts',
-      mode: 'kinetic', harness: 'kinetic_captions', engine: 'ffmpeg',
+      mode: 'kinetic', harness: 'kinetic', engine: 'ffmpeg',
       format: { format: 'short', max: 45, aspect: '9:16', targets: ['youtube', 'tiktok', 'x'] }
     },
     {
       name: 'Deep Divers', slug: 'deep-divers', niche: 'deep-dives',
       description: 'Long-form engineering explainers over stock motion',
-      mode: 'stock_slideshow', harness: 'slideshow_ffmpeg', engine: 'ffmpeg',
+      mode: 'stock_slideshow', harness: 'stock_slideshow', engine: 'ffmpeg',
       format: { format: 'long', max: 300, aspect: '16:9', targets: ['youtube'] }
     }
   ];
@@ -88,7 +88,7 @@ export async function main() {
     });
     await query({
       text: `INSERT INTO channel_formats (id, channel_id, format, max_duration_seconds, aspect_ratio, caption_style, videos_per_week, publish_windows)
-             VALUES ($1,$2,$3,$4,$5,'kinetic-pop',3,$6)`,
+             VALUES ($1,$2,$3,$4,$5,'auto',3,$6)`,
       values: [genId('cf'), cid, ch.format.format, ch.format.max, ch.format.aspect, JSON.stringify(['09:00', '18:00'])]
     });
     for (const platform of ch.format.targets) {

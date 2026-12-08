@@ -1,7 +1,7 @@
 "use client";
 
 import { use } from "react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AuthGate } from "@/components/auth-gate";
 import { ChannelShell } from "@/components/channel-shell";
 import { api, useApi, fmt } from "@/lib/api";
@@ -9,11 +9,12 @@ import { api, useApi, fmt } from "@/lib/api";
 // Channel settings — everything configurable for one channel, split into
 // categories (was: Basics page + Mode page + Guardrails page).
 
-const SECTIONS = ["basics", "mode", "guardrails", "platforms", "flags", "clone"] as const;
+const SECTIONS = ["basics", "mode", "formats", "guardrails", "platforms", "flags", "clone"] as const;
 type Section = typeof SECTIONS[number];
 const SECTION_LABELS: Record<Section, string> = {
   basics: "Basics",
   mode: "Mode & Engine",
+  formats: "Formats",
   guardrails: "Guardrails",
   platforms: "Platforms",
   flags: "Feature flags",
@@ -44,6 +45,7 @@ export default function ChannelSettingsPage({ params }: { params: Promise<{ id: 
             <div className="flex-1 min-w-0 max-w-3xl">
               {section === "basics" && <Basics channelId={id} channel={channel} />}
               {section === "mode" && <ModeEngine channelId={id} />}
+              {section === "formats" && <Formats channelId={id} channel={channel} />}
               {section === "guardrails" && <Guardrails channelId={id} />}
               {section === "platforms" && <Platforms channelId={id} />}
               {section === "flags" && <Flags channelId={id} />}
@@ -498,6 +500,131 @@ function Clone({ channelId, channel }: { channelId: string; channel: any }) {
         </label>
         {importState.result && <span className="t-caption text-[#9bd94e]">{importState.result}</span>}
         {importState.error && <span className="t-caption text-[#ff6b5e]">{importState.error}</span>}
+      </div>
+    </div>
+  );
+}
+
+/* ── Formats: enable short/long, params, shorts strategy ─────────────── */
+
+function Formats({ channelId, channel }: { channelId: string; channel: any }) {
+  const { data, refresh } = useApi<any>(`/api/channels/${channelId}/formats`);
+  const rows = (data?.formats || []);
+  const [draft, setDraft] = useState<any[] | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => { setDraft(null); }, [data]);
+
+  const working = draft ?? rows.map((r: any) => ({
+    format: r.format,
+    max_duration_seconds: r.max_duration_seconds,
+    aspect_ratio: r.aspect_ratio,
+    videos_per_week: r.videos_per_week,
+    publish_windows: r.publish_windows || [],
+    shorts_hook: Boolean(r.shorts_hook),
+    targets: [],
+    enabled: r.enabled !== false
+  }));
+
+  function update(format: string, patch: any) {
+    setDraft(working.map((f: any) => f.format === format ? { ...f, ...patch } : f));
+  }
+
+  function toggle(format: string) {
+    const row = working.find((f: any) => f.format === format);
+    if (row) {
+      update(format, { enabled: !row.enabled });
+    } else {
+      // enable a new format with mode defaults: long = 16:9 @ 900s, short = 9:16 @ 60s
+      const isLong = format === "long";
+      setDraft([...working, {
+        format,
+        max_duration_seconds: isLong ? 900 : 60,
+        aspect_ratio: isLong ? "16:9" : "9:16",
+        videos_per_week: isLong ? 3 : 5,
+        publish_windows: isLong ? ["10:00"] : ["09:00", "18:00"],
+        shorts_hook: isLong,
+        targets: [],
+        enabled: true
+      }]);
+    }
+  }
+
+  async function save() {
+    setSaved(null); setError(null);
+    try {
+      await api(`/api/channels/${channelId}/formats`, { method: "PUT", body: JSON.stringify({ formats: working }) });
+      setSaved("Formats saved.");
+      setDraft(null);
+      refresh();
+    } catch (e: any) { setError(e.message); }
+  }
+
+  const modeFormats = ["short", "long"];
+
+  return (
+    <div className="card p-6">
+      <h2 className="t-heading-md">Formats</h2>
+      <p className="t-caption mt-1">
+        A channel only renders the formats enabled here. Long form defaults to 16:9 at 900s; shorts to 9:16 at 60s.
+        Hook shorts: every long video also generates a companion short that leaves the viewer in suspense to click over.
+      </p>
+      <div className="flex flex-col gap-4 mt-5">
+        {modeFormats.map(f => {
+          const row = working.find((r: any) => r.format === f);
+          const isLong = f === "long";
+          const active = Boolean(row && row.enabled !== false);
+          return (
+            <div key={f} className={`tile p-5 transition ${active ? "border-[#9bd94e]" : "opacity-70"}`}>
+              <label className="flex items-center gap-3 cursor-pointer">
+                <input type="checkbox" checked={active} onChange={() => toggle(f)} />
+                <span className="t-body-lg text-white capitalize">{isLong ? "long form" : "short form"}</span>
+                {!active && <span className="chip">off — enable to render</span>}
+              </label>
+              {active && row && (
+                <div className="grid sm:grid-cols-3 gap-4 mt-4">
+                  <label className="flex flex-col gap-1.5">
+                    <span className="t-caption">Max duration (s)</span>
+                    <input className="field" type="number" value={row.max_duration_seconds}
+                      onChange={e => update(f, { max_duration_seconds: Number(e.target.value) })} />
+                  </label>
+                  <label className="flex flex-col gap-1.5">
+                    <span className="t-caption">Aspect</span>
+                    <select className="field" value={row.aspect_ratio} onChange={e => update(f, { aspect_ratio: e.target.value })}>
+                      {["9:16", "16:9", "1:1"].map(a => <option key={a}>{a}</option>)}
+                    </select>
+                  </label>
+                  <label className="flex flex-col gap-1.5">
+                    <span className="t-caption">Videos / week</span>
+                    <input className="field" type="number" value={row.videos_per_week}
+                      onChange={e => update(f, { videos_per_week: Number(e.target.value) })} />
+                  </label>
+                </div>
+              )}
+              {active && row && isLong && (
+                <div className="tile p-4 mt-4">
+                  <span className="t-caption block mb-2">Shorts strategy</span>
+                  <div className="flex flex-col gap-2">
+                    <label className="flex items-start gap-3 p-2 rounded-lg cursor-pointer">
+                      <input type="radio" name="fmt_hook" checked={Boolean(row.shorts_hook)} onChange={() => update(f, { shorts_hook: true })} />
+                      <span className="t-caption">Hook shorts — every long video also generates a suspense-summary short that drives viewers to the long video.</span>
+                    </label>
+                    <label className="flex items-start gap-3 p-2 rounded-lg cursor-pointer">
+                      <input type="radio" name="fmt_hook" checked={!row.shorts_hook} onChange={() => update(f, { shorts_hook: false })} />
+                      <span className="t-caption">Standalone — no hook shorts derived; every short is fully independent.</span>
+                    </label>
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <div className="flex items-center gap-4 mt-5">
+        <button className="btn-primary" onClick={save}>Save formats</button>
+        {saved && <span className="t-caption text-[#9bd94e]">{saved}</span>}
+        {error && <span className="t-caption text-[#ff6b5e]">{error}</span>}
       </div>
     </div>
   );

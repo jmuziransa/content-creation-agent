@@ -14,6 +14,23 @@ import { h } from '../middleware.mjs';
 
 const CAPABILITIES = Object.keys(PROVIDER_CATALOG);
 
+// Curated Edge-TTS voice catalog (subset that sounds good for narration);
+// any other edge-tts voice id still works via extra.voice.
+const VOICES = [
+  { id: 'en-US-ChristopherNeural', label: 'Christopher', gender: 'male', tone: 'deep, documentary', language: 'en-US' },
+  { id: 'en-US-GuyNeural', label: 'Guy', gender: 'male', tone: 'plain, matter-of-fact', language: 'en-US' },
+  { id: 'en-US-AndrewNeural', label: 'Andrew', gender: 'male', tone: 'warm, storyteller', language: 'en-US' },
+  { id: 'en-US-RogerNeural', label: 'Roger', gender: 'male', tone: 'calm, explainy', language: 'en-US' },
+  { id: 'en-US-AriaNeural', label: 'Aria', gender: 'female', tone: 'bright, energetic', language: 'en-US' },
+  { id: 'en-US-JennyNeural', label: 'Jenny', gender: 'female', tone: 'conversational', language: 'en-US' },
+  { id: 'en-US-MichelleNeural', label: 'Michelle', gender: 'female', tone: 'warm, documentary', language: 'en-US' },
+  { id: 'en-GB-RyanNeural', label: 'Ryan', gender: 'male', tone: 'british, dry', language: 'en-GB' },
+  { id: 'en-GB-SoniaNeural', label: 'Sonia', gender: 'female', tone: 'british, crisp', language: 'en-GB' },
+  { id: 'en-AU-NatashaNeural', label: 'Natasha', gender: 'female', tone: 'australian, friendly', language: 'en-AU' },
+  { id: 'en-KE-AsaphNeural', label: 'Asaph', gender: 'male', tone: 'kenyan english', language: 'en-KE' },
+  { id: 'en-IN-NeerjaNeural', label: 'Neerja', gender: 'female', tone: 'indian english', language: 'en-IN' }
+];
+
 export function providersRouter() {
   const router = Router();
 
@@ -33,6 +50,29 @@ export function providersRouter() {
       catalog: PROVIDER_CATALOG,
       capabilities: CAPABILITIES
     });
+  }));
+
+  // ── Voice catalog (TTS): curated Edge-TTS voices + preview synthesis ──
+  router.get('/voices', h(async (req, res) => {
+    res.json({ voices: VOICES });
+  }));
+
+  router.get('/voices/preview', h(async (req, res) => {
+    const voice = String(req.query.voice || '');
+    const meta = VOICES.find(v => v.id === voice);
+    if (!meta) return res.status(404).json({ error: 'unknown voice' });
+    const { execFile } = await import('node:child_process');
+    const os = await import('node:os');
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const out = path.join(os.tmpdir(), `voice-preview-${voice}.mp3`);
+    await new Promise((resolve, reject) => {
+      execFile('edge-tts', ['--text', 'This is how I sound. Every word lands on its beat.', '--write-media', out, '--voice', voice],
+        { timeout: 30_000 }, (err, _so, se) => err ? reject(new Error(String(se || err).slice(0, 300))) : resolve(void 0));
+    });
+    res.setHeader('content-type', 'audio/mpeg');
+    res.setHeader('cache-control', 'public, max-age=86400');
+    fs.createReadStream(out).pipe(res);
   }));
 
   router.post('/', h(async (req, res) => {

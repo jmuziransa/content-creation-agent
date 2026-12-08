@@ -1,0 +1,16 @@
+{
+  "bgm": {
+    "mood": [
+      "energetic",
+      "punchy"
+    ],
+    "library": "procedural",
+    "lufs": -16,
+    "duckUnder": 6
+  },
+  "sfx": {
+    "word": "tick",
+    "emphasis": "thump",
+    "punchline": "snap"
+  }
+}

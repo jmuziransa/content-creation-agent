@@ -1,11 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { AuthGate } from "@/components/auth-gate";
 import { api, useApi, timeAgo } from "@/lib/api";
 
 export default function ProvidersPage() {
-  return <AuthGate><Providers /></AuthGate>;
+  return <Providers />;
 }
 
 function Providers() {
@@ -45,10 +44,10 @@ function Providers() {
   const caps = Object.keys(catalog);
 
   return (
-    <main className="max-w-5xl mx-auto px-6 py-10">
-      <div className="flex items-center justify-between">
+    <div>
+<div className="flex items-center justify-between">
         <div>
-          <h1 className="t-heading-lg">Providers</h1>
+          <h2 className="t-heading-md">Providers</h2>
           <p className="t-body-md text-[#8a8781] mt-1">Global configs, encrypted at rest. Secrets are never returned by the API.</p>
         </div>
         <button className="btn-primary" onClick={() => setAdding(a => !a)}>+ Add provider</button>
@@ -141,6 +140,6 @@ function Providers() {
         $0 pipeline. Add paid keys per capability as channels need them — the mode lock
         filters what a channel can even resolve.
       </p>
-    </main>
+    </div>
   );
 }

@@ -69,6 +69,29 @@ export async function authenticate(req) {
 
 function safeJson(s, d) { try { return JSON.parse(s); } catch { return d; } }
 
+// Trusted CORS origins for the same-origin check (comma-separated env list).
+// Default: the public surfaces of this app — any Cloudflare quick tunnel,
+// the sandbox preview host, and plain localhost. The x-csrf-token must still
+// be valid, so this only widens *which front-ends* may call us.
+const trustedOrigins = (process.env.APP_TRUSTED_ORIGINS || '')
+  .split(',').map(s => s.trim()).filter(Boolean);
+const defaultTrusted = [
+  '*.trycloudflare.com',
+  '*.space-z.ai',
+  'localhost',
+  '127.0.0.1'
+];
+const allTrustedOrigins = [...new Set([...defaultTrusted, ...trustedOrigins])];
+
+function hostMatches(host, pattern) {
+  if (!host || !pattern) return false;
+  if (pattern.startsWith('*.')) {
+    const suffix = pattern.slice(1); // ".trycloudflare.com"
+    return host.endsWith(suffix) && host.length > suffix.length;
+  }
+  return host === pattern;
+}
+
 export function requireAuth() {
   return (req, res, next) => {
     (async () => {
@@ -87,14 +110,35 @@ export function requireAuth() {
         if (!supplied || !safeEqual(supplied, auth.csrfToken)) {
           return res.status(403).json({ error: 'CSRF token missing or invalid' });
         }
-        // same-origin enforcement
+        // Same-origin enforcement.
+        //
+        // The browser always talks to the *Next.js* origin (localhost:3000 or a
+        // *.trycloudflare.com tunnel); the Express API only ever sees requests
+        // that the Next server proxied to 127.0.0.1:4000. So the raw Host
+        // header on arrival is "127.0.0.1:4000" while Origin is the public
+        // origin — a naive `origin.host !== host` check blocks EVERY mutation
+        // with "cross-origin request blocked". Compare against the forwarded
+        // host chain too, and trust the well-known local/quick-tunnel origins
+        // (configurable via APP_TRUSTED_ORIGINS, comma-separated, `*.`-wildcards
+        // allowed). The CSRF token above already proves this is our own app.
         const origin = req.headers.origin;
         if (origin) {
+          let allowed = false;
           try {
             const o = new URL(origin);
-            const host = req.headers.host || '';
-            if (o.host !== host) return res.status(403).json({ error: 'cross-origin request blocked' });
-          } catch { return res.status(403).json({ error: 'invalid origin' }); }
+            const hosts = new Set([
+              req.headers.host || '',
+              req.headers['x-forwarded-host'] || '',
+              ...(req.headers['x-forwarded-host'] || '').split(',').map(s => s.trim()),
+              'localhost:3000', 'localhost:4000', 'localhost',
+              '127.0.0.1:3000', '127.0.0.1:4000', '127.0.0.1'
+            ]);
+            if (hosts.has(o.host)) allowed = true;
+            for (const pattern of allTrustedOrigins) {
+              if (hostMatches(o.host, pattern)) { allowed = true; break; }
+            }
+          } catch { allowed = false; }
+          if (!allowed) return res.status(403).json({ error: 'cross-origin request blocked' });
         }
       }
       // scope enforcement for token auth

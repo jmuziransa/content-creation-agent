@@ -5,14 +5,21 @@ import Link from "next/link";
 import { AuthGate } from "@/components/auth-gate";
 import { api, useApi, timeAgo } from "@/lib/api";
 
+// Notification inbox: the live (unread) items up top; everything already
+// read collapses into its own "Earlier notifications" section at the bottom
+// (user call — marked-read items move down there).
+
 export default function NotificationsPage() {
   return <AuthGate><Inbox /></AuthGate>;
 }
 
 function Inbox() {
   const { data, refresh } = useApi<any>("/api/notifications");
-  const list = data?.notifications || [];
+  const all = data?.notifications || [];
+  const unread = all.filter((n: any) => n.status === "unread");
+  const read = all.filter((n: any) => n.status !== "unread");
   const [busy, setBusy] = useState<string | null>(null);
+  const [showEarlier, setShowEarlier] = useState(true);
 
   async function markRead(id: string) {
     setBusy(id);
@@ -24,38 +31,73 @@ function Inbox() {
 
   return (
     <main className="max-w-3xl mx-auto px-6 py-10">
-      <h1 className="t-heading-lg">Notifications</h1>
-      <p className="t-body-md text-[#8a8781] mt-1">review required · publish results · provider health · budgets · jobs</p>
+      <div className="flex items-end justify-between flex-wrap gap-4">
+        <div>
+          <h1 className="t-heading-lg">Notifications</h1>
+          <p className="t-body-md text-[#8a8781] mt-1">review required · publish results · provider health · budgets · jobs</p>
+        </div>
+        {unread.length > 0 && <span className="chip chip-warn">{unread.length} new</span>}
+      </div>
 
-      {list.length === 0 ? (
+      {all.length === 0 ? (
         <div className="card p-10 text-center mt-8">
           <p className="t-body-lg text-[#d9d9d9]">Inbox zero.</p>
           <p className="t-caption mt-1">Notifications arrive when videos need review, publishes land or fail, providers fail, or budgets hit thresholds.</p>
         </div>
       ) : (
         <div className="flex flex-col gap-3 mt-8">
-          {list.map((n: any) => (
-            <div key={n.id} className={`card p-5 ${n.status === "unread" ? "border-[#4d4a46]" : "opacity-60"}`}>
-              <div className="flex items-center gap-3">
-                <span className={`chip ${n.level === "error" ? "chip-error" : n.level === "warn" ? "chip-warn" : n.level === "success" ? "chip-ok" : ""}`}>
-                  {n.type.replace(/_/g, " ")}
-                </span>
-                {n.channel_id && (
-                  <Link href={`/channels/${n.channel_id}/overview`} className="t-caption a-lime">channel view →</Link>
-                )}
-                <span className="t-caption ml-auto">{timeAgo(n.created_at)}</span>
-              </div>
-              <div className="t-body-md text-white mt-2">{n.title}</div>
-              <div className="t-caption mt-1">{n.message}</div>
-              {n.status === "unread" && (
-                <button className="btn-ghost mt-3" disabled={busy === n.id} onClick={() => markRead(n.id)}>
-                  {busy === n.id ? "…" : "Mark read"}
-                </button>
-              )}
+          {unread.map((n: any) => <Row key={n.id} n={n} busy={busy === n.id} onRead={() => markRead(n.id)} />)}
+          {unread.length === 0 && (
+            <div className="card p-8 text-center">
+              <p className="t-body-md text-[#d9d9d9]">You're all caught up.</p>
+              <p className="t-caption mt-1">New notifications appear here — the bell at the top right shows the latest of them.</p>
             </div>
-          ))}
+          )}
         </div>
       )}
+
+      {read.length > 0 && (
+        <section className="mt-10">
+          <button
+            className="flex items-center gap-2 t-caption text-[#8a8781] uppercase tracking-wider hover:text-[#d9d9d9]"
+            onClick={() => setShowEarlier(s => !s)}
+            aria-expanded={showEarlier}
+          >
+            <span>{showEarlier ? "▾" : "▸"}</span>
+            Earlier notifications · {read.length}
+          </button>
+          {showEarlier && (
+            <div className="flex flex-col gap-2 mt-4 opacity-60">
+              {read.map((n: any) => <Row key={n.id} n={n} compact />)}
+            </div>
+          )}
+        </section>
+      )}
     </main>
+  );
+}
+
+function Row({ n, busy, onRead, compact }: { n: any; busy?: boolean; onRead?: () => void; compact?: boolean }) {
+  return (
+    <div className={`card ${compact ? "p-4" : "p-5"} ${n.status === "unread" ? "border-[#4d4a46]" : ""}`}>
+      <div className="flex items-center gap-3 flex-wrap">
+        <span className={`chip ${n.level === "error" ? "chip-error" : n.level === "warn" ? "chip-warn" : n.level === "success" ? "chip-ok" : ""}`}>
+          {String(n.type || "").replace(/_/g, " ")}
+        </span>
+        {n.channel_name ? (
+          <span className="chip chip-lime">{n.channel_name}</span>
+        ) : n.channel_id && (
+          <Link href={`/channels/${n.channel_id}/overview`} className="t-caption a-lime">channel view →</Link>
+        )}
+        <span className="t-caption ml-auto">{timeAgo(n.created_at)}</span>
+      </div>
+      <div className="t-body-md text-white mt-2">{n.title}</div>
+      <div className="t-caption mt-1">{n.message}</div>
+      {onRead && (
+        <button className="btn-ghost mt-3" disabled={busy} onClick={onRead}>
+          {busy ? "…" : "Mark read"}
+        </button>
+      )}
+    </div>
   );
 }

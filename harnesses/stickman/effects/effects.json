@@ -1,0 +1,6 @@
+{
+  "motion": "cut 1.5-2.5s",
+  "camera": "never-stopping",
+  "depth": "2d|3d",
+  "face": "unlit-white"
+}

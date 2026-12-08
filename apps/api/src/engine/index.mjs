@@ -1,44 +1,54 @@
-// Engine registry — one engine per mode (the mode IS the engine; the
-// harness lives inside the engine file). Old harness ids from before the
-// restructure resolve through ALIASES so existing channels keep running.
+// Engine registry — one engine per mode (the mode IS the engine). Since the
+// harness restructure the engines live in /harnesses/<mode>/engine.mjs at
+// the repo root (each with its own README.md + AGENTS.md + sounds + effects).
+// Old harness/mode ids from before the restructure resolve through ALIASES
+// so existing channels keep running.
 
-import { StockSlideshowEngine } from './stock_slideshow.mjs';
-import { AiImageSlideshowEngine } from './ai_image_slideshow.mjs';
-import { HybridEngine } from './hybrid.mjs';
-import { AiVideoEngine } from './ai_video.mjs';
-import { KineticEngine } from './kinetic.mjs';
-import { ScreenDemoEngine } from './screen_demo.mjs';
-import { StickmanEngine } from './stickman_code.mjs';
-import { StickmanHybridEngine } from './stickman_hybrid.mjs';
-import { SatisfyingProcessEngine } from './satisfying_process.mjs';
-import { AmbientLoopEngine } from './ambient_loop.mjs';
-import { ProgrammaticEngine } from './programmatic.mjs';
-import { PaperExplainerEngine } from './paper_explainer.mjs';
+import { StockSlideshowEngine } from '../../../../harnesses/stock_slideshow/engine.mjs';
+import { AiImageSlideshowEngine } from '../../../../harnesses/ai_image_slideshow/engine.mjs';
+import { StickmanEngine } from '../../../../harnesses/stickman/engine.mjs';
+import { AnimationsEngine } from '../../../../harnesses/animations/engine.mjs';
+import { ScreenDemoEngine } from '../../../../harnesses/screen_demo/engine.mjs';
+import { KineticEngine } from '../../../../harnesses/kinetic/engine.mjs';
+import { AiVideoEngine } from '../../../../harnesses/b_roll/engine.mjs';
+import { ProgrammaticEngine } from '../../../../harnesses/programmatic/engine.mjs';
 
 const ENGINES = [
-  StockSlideshowEngine, AiImageSlideshowEngine, HybridEngine, AiVideoEngine,
-  KineticEngine, ScreenDemoEngine, StickmanEngine, StickmanHybridEngine,
-  SatisfyingProcessEngine, AmbientLoopEngine, ProgrammaticEngine, PaperExplainerEngine
+  StockSlideshowEngine, AiImageSlideshowEngine, StickmanEngine,
+  AnimationsEngine, ScreenDemoEngine, KineticEngine, AiVideoEngine,
+  ProgrammaticEngine
 ];
 
-// pre-restructure harness ids → the mode engine that replaced them
+// pre-restructure harness ids AND old mode ids → the engine that replaced
+// them (removed modes map onto their closest surviving engine):
+//   hybrid → stock_slideshow, ai_video → b_roll, stickman_code/_hybrid →
+//   stickman, satisfying_process → b_roll, ambient_loop → stock_slideshow,
+//   paper_explainer → programmatic.
 const ALIASES = {
   slideshow_ffmpeg: 'stock_slideshow',
   ai_slideshow_ffmpeg: 'ai_image_slideshow',
-  hybrid_ffmpeg: 'hybrid',
-  ai_video_stitch: 'ai_video',
+  hybrid_ffmpeg: 'stock_slideshow',
+  ai_video_stitch: 'b_roll',
   kinetic_captions: 'kinetic',
   screen_capture: 'screen_demo',
-  stickman_svg: 'stickman_code',
-  stickman_remotion: 'stickman_code',
-  stickman_blender: 'stickman_code',
-  stickman_hybrid_svg: 'stickman_hybrid',
-  process_ffmpeg: 'satisfying_process',
-  ambient_ffmpeg: 'ambient_loop',
+  stickman_svg: 'stickman',
+  stickman_remotion: 'stickman',
+  stickman_blender: 'stickman',
+  stickman_hybrid_svg: 'stickman',
+  process_ffmpeg: 'b_roll',
+  ambient_ffmpeg: 'stock_slideshow',
   programmatic_remotion: 'programmatic',
   programmatic_manim: 'programmatic',
   programmatic_blender: 'programmatic',
-  manim_explainer: 'paper_explainer'
+  manim_explainer: 'programmatic',
+  // old mode ids (channels created before the consolidation)
+  hybrid: 'stock_slideshow',
+  ai_video: 'b_roll',
+  stickman_code: 'stickman',
+  stickman_hybrid: 'stickman',
+  satisfying_process: 'b_roll',
+  ambient_loop: 'stock_slideshow',
+  paper_explainer: 'programmatic'
 };
 
 const byId = new Map(ENGINES.map(E => [E.id, E]));
@@ -50,7 +60,7 @@ export function getEngineClass(engineId) {
 }
 
 export function getEngineForMode(modeId) {
-  return byId.get(modeId) || null;
+  return byId.get(modeId) || getEngineClass(modeId) || null;
 }
 
 export function listEngineModes() {

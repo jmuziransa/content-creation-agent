@@ -128,14 +128,15 @@ export function channelsRouter() {
     }
     for (const fmt of formats) {
       await query({
-        text: `INSERT INTO channel_formats (id, channel_id, format, max_duration_seconds, aspect_ratio, caption_style, videos_per_week, publish_windows, enabled)
-               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+        text: `INSERT INTO channel_formats (id, channel_id, format, max_duration_seconds, aspect_ratio, caption_style, videos_per_week, publish_windows, shorts_hook, enabled)
+               VALUES ($1,$2,$3,$4,$5,'auto',$6,$7,$8,$9)
                ON CONFLICT (channel_id, format) DO UPDATE SET
-                 max_duration_seconds=$4, aspect_ratio=$5, caption_style=$6, videos_per_week=$7, publish_windows=$8, enabled=$9`,
+                 max_duration_seconds=$4, aspect_ratio=$5, videos_per_week=$6, publish_windows=$7, shorts_hook=$8, enabled=$9`,
         values: [genId('cf'), req.params.channelId, fmt.format,
-          fmt.max_duration_seconds || 60, fmt.aspect_ratio || '9:16',
-          fmt.caption_style || 'kinetic-pop', fmt.videos_per_week || 3,
-          JSON.stringify(fmt.publish_windows || ['09:00']), fmt.enabled !== false]
+          fmt.max_duration_seconds || (fmt.format === 'long' ? 900 : 60),
+          fmt.aspect_ratio || (fmt.format === 'long' ? '16:9' : '9:16'),
+          fmt.videos_per_week || 3,
+          JSON.stringify(fmt.publish_windows || ['09:00']), Boolean(fmt.shorts_hook), fmt.enabled !== false]
       });
       for (const platform of fmt.targets || []) {
         await query({
@@ -300,24 +301,80 @@ export function channelsRouter() {
     res.json(result);
   }));
 
-  // ── Calendar (next 7 days across this channel's slots) ──────────────
+  // ── Calendar: a real month of events ─────────────────────────────────
+  // Three kinds of events (user spec):
+  //   publish   — publish_targets (upload goes out)
+  //   creation  — queued/running generation jobs (video creation starts)
+  //   planned   — content_ideas waiting in the topic queue (planning)
   router.get('/:channelId/calendar', h(async (req, res) => {
     const channel = await getChannel(req.params.channelId);
-    const scheduled = await many({
+    const monthParam = String(req.query.month || '');
+    let anchor = new Date();
+    if (/^\d{4}-\d{2}$/.test(monthParam)) anchor = new Date(`${monthParam}-01T00:00:00Z`);
+    const from = new Date(Date.UTC(anchor.getUTCFullYear(), anchor.getUTCMonth(), 1));
+    const to = new Date(Date.UTC(anchor.getUTCFullYear(), anchor.getUTCMonth() + 1, 1, 23, 59, 59));
+    const month = `${from.getUTCFullYear()}-${String(from.getUTCMonth() + 1).padStart(2, '0')}`;
+
+    // 1) publish targets in the window (queued + scheduled + recent publishes)
+    const publishes = await many({
       text: `SELECT pt.id, pt.platform, pt.status, pt.scheduled_for, pt.external_url, p.title, p.thumbnail_path
              FROM publish_targets pt JOIN productions p ON p.id = pt.production_id
-             WHERE pt.channel_id=$1 AND pt.status IN ('queued','scheduled')
-             ORDER BY pt.scheduled_for ASC NULLS LAST LIMIT 50`,
+             WHERE pt.channel_id=$1 AND pt.scheduled_for >= $2 AND pt.scheduled_for <= $3
+             ORDER BY pt.scheduled_for ASC NULLS LAST LIMIT 100`,
+      values: [req.params.channelId, from.toISOString(), to.toISOString()]
+    });
+
+    // 2) creation starts: queued generation jobs with their planned run_at
+    const creations = await many({
+      text: `SELECT gj.id, gj.topic, gj.format, gj.status, j.run_at
+             FROM generation_jobs gj LEFT JOIN jobs j
+               ON j.type='generate' AND j.payload->>'generationJobId' = gj.id
+             WHERE gj.channel_id=$1 AND gj.status IN ('queued','running')
+               AND (j.run_at IS NULL OR (j.run_at >= $2 AND j.run_at <= $3))
+             ORDER BY COALESCE(j.run_at, now()) ASC LIMIT 50`,
+      values: [req.params.channelId, from.toISOString(), to.toISOString()]
+    });
+
+    // 3) planned: ideas waiting in the queue, spread across the month's
+    //    windows by videos_per_week cadence (they are the "planning" events)
+    const ideas = await many({
+      text: `SELECT id, title, format, status, created_at FROM content_ideas
+             WHERE channel_id=$1 AND status IN ('new','queued') ORDER BY created_at ASC LIMIT 40`,
       values: [req.params.channelId]
     });
+
     const windows = {};
+    const perWeek = {};
     for (const f of channel?.formats || []) {
-      windows[f.format] = f.publish_windows;
+      windows[f.format] = f.publish_windows || [];
+      perWeek[f.format] = f.videos_per_week || 0;
     }
+
+    // spread planned ideas over upcoming window slots
+    const planned = [];
+    {
+      const fmt = (channel?.formats || []).find(f => f.enabled) || (channel?.formats || [])[0];
+      const ws = (fmt && windows[fmt.format]?.length) ? windows[fmt.format] : ['10:00'];
+      const perWeekCount = (fmt && perWeek[fmt.format]) || 3;
+      const stepDays = Math.max(1, Math.round(7 / Math.max(1, perWeekCount)));
+      const base = new Date();
+      ideas.forEach((idea, idx) => {
+        const d = new Date(base.getTime() + idx * stepDays * 86400_000);
+        const [h, m] = String(ws[idx % ws.length] || '10:00').split(':').map(Number);
+        d.setUTCHours(h || 10, m || 0, 0, 0);
+        planned.push({ id: `plan_${idea.id}`, title: idea.title, format: idea.format || (fmt && fmt.format) || 'short', status: idea.status, scheduled_for: d.toISOString() });
+      });
+    }
+
     res.json({
-      scheduled: scheduled.map(s => ({ ...s, thumbnail_url: s.thumbnail_path ? mediaUrl(s.thumbnail_path) : null, thumbnail_path: undefined })),
+      month,
+      events: {
+        publishes: publishes.map(s => ({ ...s, type: 'publish', thumbnail_url: s.thumbnail_path ? mediaUrl(s.thumbnail_path) : null, thumbnail_path: undefined })),
+        creations: creations.map(c => ({ ...c, type: 'creation' })),
+        planned: planned.map(p2 => ({ ...p2, type: 'planned' }))
+      },
       windows,
-      videosPerWeek: Object.fromEntries((channel?.formats || []).map(f => [f.format, f.videos_per_week]))
+      videosPerWeek: perWeek
     });
   }));
 
@@ -379,10 +436,18 @@ export function channelsRouter() {
     if (!channel) return res.status(404).json({ error: 'channel not found' });
     const checks = [];
 
-    // providers
+    // providers — mode-aware: a capability the mode forbids is skipped
+    // entirely (it can never resolve, by design), optional ones report
+    // info only, required ones must resolve.
+    const mode = getMode(channel.mode_id);
     for (const cap of ['text', 'tts', 'image', 'music']) {
+      const level = mode?.capabilities?.[cap];
+      if (level === 'forbidden') {
+        checks.push({ name: `${cap} provider`, ok: true, detail: 'structurally absent in this mode' });
+        continue;
+      }
       const p = await resolveProvider({ channelId: channel.id, capability: cap, costMode: channel.cost_mode, modeId: channel.mode_id });
-      checks.push({ name: `${cap} provider`, ok: Boolean(p), detail: p ? `${p.label} (${p.health})` : 'not configured' });
+      checks.push({ name: `${cap} provider`, ok: Boolean(p), detail: p ? `${p.label} (${p.health})` : (level === 'required' ? 'not configured' : 'optional — not configured') });
     }
     // engine
     const eng = engineStatus(channel.engine_id);

@@ -1,0 +1,5 @@
+{
+  "renderer": "deterministic",
+  "seedLocked": true,
+  "fps": 30
+}

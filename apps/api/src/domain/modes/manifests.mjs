@@ -1,6 +1,8 @@
-// Mode manifests — the single source of truth for the 12 visual modes.
-// Each mode IS its own engine (src/engine/<mode>.mjs): the harness lives
-// inside the engine file, so selecting a mode selects its engine.
+// Mode manifests — the single source of truth for the 8 visual modes
+// (user-locked list). Each mode IS its own engine living at
+// /harnesses/<mode>/engine.mjs with its own README.md + AGENTS.md +
+// sounds/ + effects/. Selecting a mode selects its engine.
+// Old mode ids resolve through ALIASES in engine/index.mjs.
 // Capabilities are enforced structurally: 'forbidden' capabilities never
 // get providers constructed, never appear in the UI, and the API rejects
 // binding them (422 MODE_PROVIDER_FORBIDDEN).
@@ -9,14 +11,12 @@ export const MODE_MANIFESTS = [
   {
     id: 'stock_slideshow',
     label: 'Stock Slideshow',
-    description: 'Internet-searched stock stills under narration with Ken Burns motion — free fallback that always renders.',
+    description: 'Internet-searched stock stills under narration with Ken Burns motion — free fallback that always renders. ≥5 free sources.',
     formats: ['short', 'long'],
     aspectRatios: ['9:16', '16:9', '1:1'],
     duration: { short: [15, 60], long: [120, 900] },
     capabilities: { text: 'required', tts: 'required', image: 'stock-only', video: 'forbidden', music: 'optional', render: 'required' },
-    harnesses: [
-      { id: 'stock_slideshow', engine: 'ffmpeg', paid: false, default: true }
-    ],
+    harnesses: [{ id: 'stock_slideshow', engine: 'ffmpeg', paid: false, default: true }],
     qa: ['audio_sync', 'duration_match', 'caption_safe_area'],
     disclosure: { syntheticMedia: false },
     costProfile: 'free'
@@ -24,165 +24,91 @@ export const MODE_MANIFESTS = [
   {
     id: 'ai_image_slideshow',
     label: 'AI-Image Slideshow',
-    description: 'AI-generated stills with motion — every frame is yours.',
+    description: 'AI-generated stills with motion — every frame is yours. (Beta — kept, not emphasized.)',
     formats: ['short', 'long'],
     aspectRatios: ['9:16', '16:9', '1:1'],
     duration: { short: [15, 60], long: [120, 900] },
     capabilities: { text: 'required', tts: 'required', image: 'required', video: 'forbidden', music: 'optional', render: 'required' },
-    harnesses: [
-      { id: 'ai_image_slideshow', engine: 'ffmpeg', paid: true, default: true }
-    ],
+    harnesses: [{ id: 'ai_image_slideshow', engine: 'ffmpeg', paid: true, default: true }],
     qa: ['audio_sync', 'duration_match', 'caption_safe_area', 'provenance'],
     disclosure: { syntheticMedia: true },
     costProfile: 'low-medium'
   },
   {
-    id: 'hybrid',
-    label: 'Hybrid (Stock + B-roll + AI)',
-    description: 'Stock evidence shots mixed with related video b-roll clips (and AI inserts when an image provider is bound).',
-    formats: ['short', 'long'],
-    aspectRatios: ['9:16', '16:9', '1:1'],
-    duration: { short: [15, 60], long: [120, 900] },
-    capabilities: { text: 'required', tts: 'required', image: 'optional', video: 'optional', music: 'optional', render: 'required' },
-    harnesses: [
-      { id: 'hybrid', engine: 'ffmpeg', paid: false, default: true }
-    ],
-    qa: ['audio_sync', 'duration_match', 'caption_safe_area', 'provenance'],
-    disclosure: { syntheticMedia: true },
-    costProfile: 'low'
-  },
-  {
-    id: 'ai_video',
-    label: 'B-roll Video Clips',
-    description: 'Small related video clips play while the narration runs — stock clip sources keep it free.',
+    id: 'stickman',
+    label: 'Stickman (2D / 3D)',
+    description: 'A cast of stick-figure characters acting out the script — 2D or 3D sets, chosen per video. Images and video are structurally absent.',
     formats: ['short', 'long'],
     aspectRatios: ['9:16', '16:9'],
-    duration: { short: [15, 60], long: [120, 900] },
-    capabilities: { text: 'required', tts: 'required', image: 'optional', video: 'stock-only', music: 'optional', render: 'required' },
-    harnesses: [
-      { id: 'ai_video', engine: 'ffmpeg', paid: false, default: true }
-    ],
-    qa: ['audio_sync', 'duration_match', 'caption_safe_area', 'provenance'],
+    duration: { short: [15, 66], long: [120, 900] },
+    capabilities: { text: 'required', tts: 'required', image: 'forbidden', video: 'forbidden', music: 'optional', render: 'required' },
+    harnesses: [{ id: 'stickman', engine: 'svg', paid: false, default: true }],
+    qa: ['audio_sync', 'caption_safe_area', 'deterministic_scene', 'duration_match'],
     disclosure: { syntheticMedia: false },
     costProfile: 'free'
   },
   {
-    id: 'kinetic',
-    label: 'Kinetic Captions',
-    description: 'Bold word-by-word typography — text is the visual. No images, no video.',
-    formats: ['short'],
-    aspectRatios: ['9:16', '1:1'],
-    duration: { short: [10, 60] },
+    id: 'animations',
+    label: 'Animations (Map Style)',
+    description: 'Chibi characters on an animated world map, one never-stopping camera, word-synced captions — the Geo All Day style.',
+    formats: ['short', 'long'],
+    aspectRatios: ['9:16', '16:9'],
+    duration: { short: [15, 60], long: [120, 900] },
     capabilities: { text: 'required', tts: 'required', image: 'forbidden', video: 'forbidden', music: 'optional', render: 'required' },
-    harnesses: [
-      { id: 'kinetic', engine: 'ffmpeg', paid: false, default: true }
-    ],
-    qa: ['audio_sync', 'duration_match', 'caption_safe_area', 'deterministic_scene'],
+    harnesses: [{ id: 'animations', engine: 'ffmpeg', paid: false, default: true }],
+    qa: ['audio_sync', 'caption_safe_area', 'duration_match'],
     disclosure: { syntheticMedia: false },
     costProfile: 'free'
   },
   {
     id: 'screen_demo',
     label: 'Screen Demo',
-    description: 'Recorded browser automation walkthroughs with overlays.',
+    description: 'Recorded real browser walkthroughs (playwright) with cursor overlays and keystroke effects.',
     formats: ['short', 'long'],
     aspectRatios: ['16:9', '9:16'],
     duration: { short: [15, 60], long: [120, 900] },
     capabilities: { text: 'required', tts: 'optional', image: 'forbidden', video: 'forbidden', music: 'optional', render: 'required' },
-    harnesses: [
-      { id: 'screen_demo', engine: 'playwright', paid: false, default: true }
-    ],
+    harnesses: [{ id: 'screen_demo', engine: 'playwright', paid: false, default: true }],
     qa: ['audio_sync', 'duration_match'],
     disclosure: { syntheticMedia: false },
     costProfile: 'free'
   },
   {
-    id: 'stickman_code',
-    label: 'Stickman / 2D Animated Explainer',
-    description: 'Cast of stick-figure characters acting out the script. Images and video are structurally absent.',
-    formats: ['short', 'long'],
-    aspectRatios: ['9:16', '16:9'],
-    duration: { short: [15, 66], long: [120, 900] },
+    id: 'kinetic',
+    label: 'Kinetic Captions',
+    description: 'Bold word-by-word typography — text is the visual, over a subtle 3D-gradient background. No images, no video.',
+    formats: ['short'],
+    aspectRatios: ['9:16', '1:1'],
+    duration: { short: [10, 60] },
     capabilities: { text: 'required', tts: 'required', image: 'forbidden', video: 'forbidden', music: 'optional', render: 'required' },
-    harnesses: [
-      { id: 'stickman_code', engine: 'svg', paid: false, default: true }
-    ],
-    qa: ['audio_sync', 'caption_safe_area', 'deterministic_scene', 'duration_match'],
+    harnesses: [{ id: 'kinetic', engine: 'ffmpeg', paid: false, default: true }],
+    qa: ['audio_sync', 'duration_match', 'caption_safe_area', 'deterministic_scene'],
     disclosure: { syntheticMedia: false },
     costProfile: 'free'
   },
   {
-    id: 'stickman_hybrid',
-    label: 'Stickman Hybrid',
-    description: 'Stickman cast over generated or stock backdrops with 3D-set flourishes.',
+    id: 'b_roll',
+    label: 'B-roll Clips',
+    description: 'Related small video clips play while the narration runs — ≥5 free stock clip sources keep it free.',
     formats: ['short', 'long'],
     aspectRatios: ['9:16', '16:9'],
-    duration: { short: [15, 66], long: [120, 900] },
-    capabilities: { text: 'required', tts: 'required', image: 'optional', video: 'forbidden', music: 'optional', render: 'required' },
-    harnesses: [
-      { id: 'stickman_hybrid', engine: 'svg', paid: false, default: true }
-    ],
-    qa: ['audio_sync', 'caption_safe_area', 'deterministic_scene', 'duration_match'],
-    disclosure: { syntheticMedia: false },
-    costProfile: 'free'
-  },
-  {
-    id: 'satisfying_process',
-    label: 'Satisfying Process',
-    description: 'Mesmerizing process loops — the visual is the transformation.',
-    formats: ['short', 'long'],
-    aspectRatios: ['9:16', '16:9', '1:1'],
     duration: { short: [15, 60], long: [120, 900] },
-    capabilities: { text: 'optional', tts: 'optional', image: 'stock-only', video: 'forbidden', music: 'optional', render: 'required' },
-    harnesses: [
-      { id: 'satisfying_process', engine: 'ffmpeg', paid: false, default: true }
-    ],
-    qa: ['duration_match', 'caption_safe_area'],
-    disclosure: { syntheticMedia: false },
-    costProfile: 'free'
-  },
-  {
-    id: 'ambient_loop',
-    label: 'Ambient Loop',
-    description: 'Seamless calming loops — atmosphere as content.',
-    formats: ['long'],
-    aspectRatios: ['16:9'],
-    duration: { long: [600, 3600] },
-    capabilities: { text: 'optional', tts: 'optional', image: 'stock-only', video: 'forbidden', music: 'optional', render: 'required' },
-    harnesses: [
-      { id: 'ambient_loop', engine: 'ffmpeg', paid: false, default: true }
-    ],
-    qa: ['loop_seam', 'duration_match'],
+    capabilities: { text: 'required', tts: 'required', image: 'optional', video: 'stock-only', music: 'optional', render: 'required' },
+    harnesses: [{ id: 'b_roll', engine: 'ffmpeg', paid: false, default: true }],
+    qa: ['audio_sync', 'duration_match', 'caption_safe_area', 'provenance'],
     disclosure: { syntheticMedia: false },
     costProfile: 'free'
   },
   {
     id: 'programmatic',
     label: 'Programmatic',
-    description: 'Code-rendered scenes — deterministic, reproducible motion design.',
+    description: 'Code-rendered motion design — deterministic, reproducible: same seed and script, same frames.',
     formats: ['short', 'long'],
     aspectRatios: ['9:16', '16:9'],
     duration: { short: [15, 60], long: [120, 900] },
     capabilities: { text: 'required', tts: 'required', image: 'forbidden', video: 'forbidden', music: 'optional', render: 'required' },
-    harnesses: [
-      { id: 'programmatic', engine: 'remotion', paid: false, default: true }
-    ],
+    harnesses: [{ id: 'programmatic', engine: 'remotion', paid: false, default: true }],
     qa: ['audio_sync', 'deterministic_scene', 'duration_match', 'caption_safe_area'],
-    disclosure: { syntheticMedia: false },
-    costProfile: 'free'
-  },
-  {
-    id: 'paper_explainer',
-    label: 'Paper Explainer',
-    description: 'Hand-drawn-style animated diagrams, manim-rendered.',
-    formats: ['long'],
-    aspectRatios: ['16:9'],
-    duration: { long: [300, 1800] },
-    capabilities: { text: 'required', tts: 'required', image: 'forbidden', video: 'forbidden', music: 'optional', render: 'required' },
-    harnesses: [
-      { id: 'paper_explainer', engine: 'manim', paid: false, default: true }
-    ],
-    qa: ['audio_sync', 'duration_match', 'deterministic_scene'],
     disclosure: { syntheticMedia: false },
     costProfile: 'free'
   }
@@ -190,23 +116,39 @@ export const MODE_MANIFESTS = [
 
 const byId = new Map(MODE_MANIFESTS.map(m => [m.id, m]));
 
+// Old mode ids → the surviving mode that replaced them (channels created
+// before the 8-mode consolidation keep validating and rendering).
+export const MODE_ALIASES = {
+  hybrid: 'stock_slideshow',
+  ai_video: 'b_roll',
+  stickman_code: 'stickman',
+  stickman_hybrid: 'stickman',
+  satisfying_process: 'b_roll',
+  ambient_loop: 'stock_slideshow',
+  paper_explainer: 'programmatic'
+};
+
+export function canonicalMode(modeId) {
+  return byId.has(modeId) ? modeId : (MODE_ALIASES[modeId] || modeId);
+}
+
 export function getMode(modeId) {
-  return byId.get(modeId) || null;
+  return byId.get(modeId) || byId.get(MODE_ALIASES[modeId] || '') || null;
 }
 
 export function isValidMode(modeId) {
-  return byId.has(modeId);
+  return byId.has(modeId) || Boolean(MODE_ALIASES[modeId]);
 }
 
 export function getHarness(modeId, harnessId) {
-  const mode = byId.get(modeId);
+  const mode = getMode(modeId);
   if (!mode) return null;
   // each mode has exactly one engine; the mode id is the engine id
   return mode.harnesses.find(h => h.id === harnessId) || null;
 }
 
 export function getDefaultHarness(modeId) {
-  const mode = byId.get(modeId);
+  const mode = getMode(modeId);
   if (!mode) return null;
   return mode.harnesses.find(h => h.default) || mode.harnesses[0] || null;
 }
@@ -214,7 +156,7 @@ export function getDefaultHarness(modeId) {
 // Capability check for provider binding enforcement (plan §2.4 / §5.3):
 // forbidden → reject; stock-only → only stock-class image providers allowed.
 export function capabilityAllowed(modeId, capability, providerMeta = {}) {
-  const mode = byId.get(modeId);
+  const mode = getMode(modeId);
   if (!mode) return { allowed: false, reason: 'unknown mode' };
   const cap = mode.capabilities[capability];
   if (cap === undefined) return { allowed: true };
@@ -226,7 +168,7 @@ export function capabilityAllowed(modeId, capability, providerMeta = {}) {
 }
 
 export function requiredCapabilities(modeId) {
-  const mode = byId.get(modeId);
+  const mode = getMode(modeId);
   if (!mode) return [];
   return Object.entries(mode.capabilities)
     .filter(([, level]) => level === 'required')
@@ -234,12 +176,12 @@ export function requiredCapabilities(modeId) {
 }
 
 export function formatsFor(modeId) {
-  const mode = byId.get(modeId);
+  const mode = getMode(modeId);
   return mode ? mode.formats : [];
 }
 
 export function durationBounds(modeId, format) {
-  const mode = byId.get(modeId);
+  const mode = getMode(modeId);
   if (!mode || !mode.duration[format]) return null;
   const [min, max] = mode.duration[format];
   return { min, max };

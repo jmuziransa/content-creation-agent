@@ -1,0 +1,18 @@
+{
+  "bgm": {
+    "mood": [
+      "playful",
+      "storytelling"
+    ],
+    "library": "procedural",
+    "lufs": -18,
+    "duckUnder": 10
+  },
+  "sfx": {
+    "walk": "tap",
+    "point": "pop",
+    "shock": "boing",
+    "crowd": "murmur",
+    "twist": "drumroll"
+  }
+}

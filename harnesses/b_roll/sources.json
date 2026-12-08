@@ -1,0 +1,66 @@
+{
+  "videos": [
+    {
+      "id": "pexels",
+      "url": "https://www.pexels.com/videos/",
+      "free": true,
+      "note": "search API, free key"
+    },
+    {
+      "id": "pixabay-videos",
+      "url": "https://pixabay.com/videos/",
+      "free": true,
+      "note": "search API, free key"
+    },
+    {
+      "id": "wikimedia-commons",
+      "url": "https://commons.wikimedia.org/",
+      "free": true,
+      "note": "public domain / CC"
+    },
+    {
+      "id": "coverr",
+      "url": "https://coverr.co/",
+      "free": true,
+      "note": "free stock clips"
+    },
+    {
+      "id": "openverse",
+      "url": "https://openverse.org/",
+      "free": true,
+      "note": "CC aggregator"
+    }
+  ],
+  "images": [
+    {
+      "id": "openverse",
+      "url": "https://openverse.org/",
+      "free": true,
+      "note": "CC images aggregator"
+    },
+    {
+      "id": "wikimedia-commons",
+      "url": "https://commons.wikimedia.org/",
+      "free": true,
+      "note": "public domain / CC"
+    },
+    {
+      "id": "pixabay",
+      "url": "https://pixabay.com/",
+      "free": true,
+      "note": "search API, free key"
+    },
+    {
+      "id": "pexels",
+      "url": "https://www.pexels.com/",
+      "free": true,
+      "note": "search API, free key"
+    },
+    {
+      "id": "loremflickr-fallback",
+      "url": "https://loremflickr.com/",
+      "free": true,
+      "note": "keyword fallback"
+    }
+  ]
+}

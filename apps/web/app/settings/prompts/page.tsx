@@ -1,11 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { AuthGate } from "@/components/auth-gate";
 import { api, useApi, fmtDateTime } from "@/lib/api";
 
 export default function PromptsPage() {
-  return <AuthGate><Prompts /></AuthGate>;
+  return <Prompts />;
 }
 
 function Prompts() {
@@ -50,9 +49,8 @@ function Prompts() {
   for (const p of prompts) (grouped[p.stage] ||= []).push(p);
 
   return (
-    <main className="max-w-4xl mx-auto px-6 py-10">
-      <h1 className="t-heading-lg">Prompt registry</h1>
-      <p className="t-body-md text-[#8a8781] mt-1">
+    <div>
+      <p className="t-body-md text-[#8a8781]">
         Versioned prompts per mode and stage — reproducibility when models change. The active version drives script generation;
         golden samples regression-check a template before you trust it.
       </p>
@@ -149,6 +147,6 @@ function Prompts() {
           </div>
         )}
       </div>
-    </main>
+    </div>
   );
 }

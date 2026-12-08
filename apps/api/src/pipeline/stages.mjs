@@ -470,9 +470,41 @@ export async function stageFinalize(ctx) {
   });
   ctx.videoPath = finalPath;
   ctx.thumbnailPath = path.join(ctx.dirs.run, 'thumb.jpg');
-  await thumbnailFromVideo({ video: finalPath, atSeconds: Math.min(1.2, ctx.totalDuration / 4), out: ctx.thumbnailPath }).catch(() => {});
+
+  // Thumbnail v2 (moviepy): a click-oriented composition — best-motion
+  // frame, darkened with a bottom gradient, the title in bold type and a
+  // format badge. Falls back to the plain frame grab when moviepy or the
+  // script is unavailable.
+  const title = ctx.packaging?.title || ctx.script?.title || '';
+  const scripted = await composeMoviepyThumbnail({ video: finalPath, out: ctx.thumbnailPath, title, badge: ctx.formatRow?.format === 'short' ? 'short' : '' });
+  if (!scripted) {
+    await thumbnailFromVideo({ video: finalPath, atSeconds: Math.min(1.2, ctx.totalDuration / 4), out: ctx.thumbnailPath }).catch(() => {});
+  }
   return ctx;
 }
+
+// moviepy thumbnail (scripts/thumbnail.py at the repo root) — best-effort,
+// never blocks the pipeline.
+async function composeMoviepyThumbnail({ video, out, title, badge }) {
+  const { execFile } = await import('node:child_process');
+  const root = path.resolve(new URL('../../../../', import.meta.url).pathname); // repo root
+  const script = path.join(root, 'scripts', 'thumbnail.py');
+  if (!fs.existsSync(script)) return false;
+  try {
+    await new Promise((resolve, reject) => {
+      const args = [script, video, out];
+      if (title) args.push('--title', String(title).slice(0, 90));
+      if (badge) args.push('--badge', badge);
+      execFile('python3', args, { timeout: 90_000, cwd: root }, (err, _so, se) => err ? reject(err) : resolve(void 0));
+    });
+    return fs.existsSync(out);
+  } catch (e) {
+    ctxSafeWarn(`moviepy thumbnail skipped: ${String(e).slice(0, 160)}`);
+    return false;
+  }
+}
+
+function ctxSafeWarn(msg) { try { console.warn('[finalize]', msg); } catch { /* noop */ } }
 
 // ── b-roll search: related video clips under the narration ──────────
 // Each scene searches for a related stock clip (Pexels with a key,
@@ -480,7 +512,7 @@ export async function stageFinalize(ctx) {
 // without a clip fall back to the stock-still path (searched image or
 // procedural art) with Ken Burns motion — the video always renders.
 export async function stageBroll(ctx, { onlyEvenScenes = false } = {}) {
-  const { searchBroll } = await import('../engine/_shared.mjs');
+  const { searchBroll } = await import('../../../../harnesses/_shared/index.mjs');
   const { width, height } = resolutionFor(ctx.formatRow.aspect_ratio);
   const clipDir = path.join(ctx.dirs.run, 'broll');
   const stillDir = path.join(ctx.dirs.run, 'img');

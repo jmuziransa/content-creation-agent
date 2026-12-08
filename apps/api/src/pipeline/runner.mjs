@@ -79,6 +79,12 @@ export async function runGenerationJob({ job }) {
   }
   providers.video = null; // video adapters wired per provider when implemented
 
+  // The channel's chosen narration voice (wizard Brand step) rides on the
+  // tts provider's extra so every adapter sees it (extra.voice).
+  if (providers.tts && channel.brand?.voice) {
+    providers.tts = { ...providers.tts, extra: { ...(providers.tts.extra || {}), voice: channel.brand.voice } };
+  }
+
   const ctx = makeCtx({ job, channel, formatRow, providers, logger: console });
   ctx.durationBounds = durationBounds(channel.mode_id, job.format) || { min: 0, max: formatRow.max_duration_seconds };
 
@@ -144,6 +150,41 @@ export async function runGenerationJob({ job }) {
     event: production.simulated ? 'job.dead' : 'review.required',
     payload: { production_id: production.id, title: ctx.packaging?.title || job.topic, format: job.format, simulated: production.simulated }
   });
+
+  // ── Hook shorts (user spec) ─────────────────────────────────────────
+  // A long-form production on a channel whose long format has
+  // shorts_hook = true also generates a SHORT: a suspense-summary of the
+  // long video that hooks viewers over to it. The long video is made
+  // first; the hook short is its companion.
+  if (job.format === 'long' && !production.simulated) {
+    try {
+      const shortsHook = (channel.formats || []).some(f => f.format === 'long' && f.shorts_hook);
+      const shortEnabled = (channel.formats || []).some(f => f.format === 'short' && f.enabled);
+      if (shortsHook && shortEnabled) {
+        const { enqueue } = await import('../workers/index.mjs');
+        const hookJobId = genId('gj');
+        const title = String(ctx.packaging?.title || job.topic || 'this video').slice(0, 120);
+        await query({
+          text: `INSERT INTO generation_jobs (id, channel_id, idea_id, format, topic, status, idempotency_key, brief)
+                 VALUES ($1,$2,$3,'short',$4,'queued',$5,$6)`,
+          values: [hookJobId, channel.id, job.idea_id || null,
+            `Hook short: ${title}`,
+            `hookshort|${production.id}`,
+            'Write a 25-45 second hook short that summarizes the long video and LEAVES THE VIEWER IN SUSPENSE. Open with the scenario hook, tease the twist without revealing it, and end by pointing to the full video. It must stand alone as entertainment but make the full video irresistible.']
+        });
+        await enqueue('generate', { channel_id: channel.id, payload: { generationJobId: hookJobId, linked_production_id: production.id } });
+        await notify({
+          channelId: channel.id,
+          type: 'info',
+          level: 'info',
+          title: 'Hook short queued',
+          message: `A companion short for "${title}" was queued — it summarizes the long video and drives viewers to it.`
+        });
+      }
+    } catch (e) {
+      console.warn('[runner] hook-short enqueue failed:', String(e).slice(0, 200));
+    }
+  }
 
   return { productionId: production.id, status: production.status };
 }

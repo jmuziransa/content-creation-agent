@@ -255,10 +255,11 @@ function ReviewDialog({ channelId, productionId, onClose }: { channelId: string;
   if (error || !data?.production) return null;
   const p = data.production;
   const q = p.quality || {};
+  const isVertical = p.format === "short" || String(p.aspect_ratio || "") === "9:16" || String(p.aspect_ratio || "") === "1:1";
 
   return (
     <div className="fixed inset-0 bg-black/70 grid place-items-center z-50 p-4 overflow-y-auto">
-      <div className="card p-7 max-w-3xl w-full my-8">
+      <div className="card p-7 max-w-3xl w-full my-8 max-h-[92vh] overflow-y-auto">
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 className="t-heading-md">{p.title || "untitled"}</h2>
@@ -270,11 +271,15 @@ function ReviewDialog({ channelId, productionId, onClose }: { channelId: string;
         </div>
 
         <div className="grid md:grid-cols-2 gap-5 mt-6">
-          <div className="rounded-xl overflow-hidden border border-[#35322d] bg-black">
+          <div className={`rounded-xl overflow-hidden border border-[#35322d] bg-black grid place-items-center ${isVertical ? "p-3" : ""}`}>
             {p.video_url ? (
-              <video controls src={p.video_url} poster={p.thumbnail_url} className="w-full" onPlay={onPlay} />
+              isVertical ? (
+                <video controls src={p.video_url} poster={p.thumbnail_url} className="h-[360px] w-auto max-w-full" onPlay={onPlay} />
+              ) : (
+                <video controls src={p.video_url} poster={p.thumbnail_url} className="w-full" onPlay={onPlay} />
+              )
             ) : (
-              <div className="aspect-video grid place-items-center t-caption">no video file</div>
+              <div className="aspect-video grid place-items-center t-caption w-full">no video file</div>
             )}
           </div>
           <div className="flex flex-col gap-4">

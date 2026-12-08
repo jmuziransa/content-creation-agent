@@ -1,0 +1,15 @@
+{
+  "bgm": {
+    "mood": [
+      "calm",
+      "neutral"
+    ],
+    "library": "procedural",
+    "lufs": -20,
+    "duckUnder": 8
+  },
+  "sfx": {
+    "transition": "soft-swish",
+    "emphasis": "none"
+  }
+}

@@ -1,0 +1,5 @@
+{
+  "motion": "kenburns+parallax",
+  "transition": "dissolve 0.5s",
+  "grain": 0.03
+}

@@ -20,10 +20,12 @@ export async function notify({ channelId = null, userId = null, type, level = 'i
 
 export async function listNotifications({ userId, unreadOnly = false, limit = 50 }) {
   return many({
-    text: `SELECT * FROM notifications
-           WHERE (user_id IS NULL OR user_id = $1)
-           ${unreadOnly ? "AND status = 'unread'" : ''}
-           ORDER BY created_at DESC LIMIT $2`,
+    text: `SELECT n.*, c.name AS channel_name
+           FROM notifications n
+           LEFT JOIN channels c ON c.id = n.channel_id
+           WHERE (n.user_id IS NULL OR n.user_id = $1)
+           ${unreadOnly ? "AND n.status = 'unread'" : ''}
+           ORDER BY n.created_at DESC LIMIT $2`,
     values: [userId, limit]
   });
 }

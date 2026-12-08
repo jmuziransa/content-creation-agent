@@ -1,10 +1,9 @@
 "use client";
 
-import { AuthGate } from "@/components/auth-gate";
 import { useApi, fmtDateTime } from "@/lib/api";
 
 export default function AuditPage() {
-  return <AuthGate><Audit /></AuthGate>;
+  return <Audit />;
 }
 
 function Audit() {
@@ -12,8 +11,8 @@ function Audit() {
   const entries = data?.entries || [];
 
   return (
-    <main className="max-w-5xl mx-auto px-6 py-10">
-      <h1 className="t-heading-lg">Audit log</h1>
+    <div>
+<h2 className="t-heading-md">Audit log</h2>
       <p className="t-body-md text-[#8a8781] mt-1">Who changed what — channels, modes, providers, approvals, publishes, users.</p>
       {entries.length === 0 ? (
         <p className="t-caption mt-6">No audit entries yet — they appear as the studio is used.</p>
@@ -33,6 +32,6 @@ function Audit() {
           </tbody>
         </table>
       )}
-    </main>
+    </div>
   );
 }

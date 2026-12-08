@@ -1,0 +1,16 @@
+{
+  "bgm": {
+    "mood": [
+      "synth",
+      "precise"
+    ],
+    "library": "procedural",
+    "lufs": -18,
+    "duckUnder": 8
+  },
+  "sfx": {
+    "step": "blip",
+    "reveal": "sweep",
+    "highlight": "ping"
+  }
+}

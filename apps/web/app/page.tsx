@@ -61,7 +61,7 @@ export default function LandingPage() {
 
       {/* ── hero band ────────────────────────────────────────────────── */}
       <section className="band max-w-7xl mx-auto flex flex-col lg:flex-row items-center gap-14">
-        <div className="flex-1 max-w-2xl">
+        <div className="flex-1 max-w-2xl hero-enter">
           <h1 className="t-display-hero text-white">
             One studio.<br />Every channel.
           </h1>
@@ -77,7 +77,7 @@ export default function LandingPage() {
         </div>
 
         {/* phone-frame product mockup */}
-        <div className="flex-1 flex justify-center">
+        <div className="flex-1 flex justify-center hero-enter-3">
           <div className="floaty relative w-[280px] h-[560px] rounded-[36px] border border-[#4d4a46] bg-[#35322d] p-3 shadow-2xl">
             <div className="w-full h-full rounded-[28px] bg-[#110e08] border border-[#35322d] overflow-hidden">
               <div className="p-4 border-b border-[#35322d] flex items-center justify-between">
@@ -193,12 +193,11 @@ export default function LandingPage() {
         <div className="mt-10">
           <Link href="/overview" className="btn-primary">Open the studio</Link>
         </div>
-        <p className="t-caption mt-6">fork of darkzOGx/youtube-automation-agent · MIT</p>
       </section>
 
       <footer className="border-t border-[#35322d] py-10 max-w-7xl mx-auto px-8 flex items-center justify-between">
         <Logo small />
-        <span className="t-caption">Content Creation Agent v3 · self-hosted · MIT</span>
+        <span className="t-caption">Content Creation Agent v3 · self-hosted</span>
       </footer>
     </main>
   );

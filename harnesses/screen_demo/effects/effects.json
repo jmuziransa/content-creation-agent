@@ -1,0 +1,5 @@
+{
+  "overlay": "cursor+keystrokes",
+  "zoom": "follow-cursor",
+  "highlight": "lime-box"
+}

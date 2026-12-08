@@ -125,4 +125,11 @@ apps/web/node_modules/
 
 # Same for the imported geography map animation project: its engine data
 # (world JSON, skin JPEGs) and audio are part of the source, not build output.
+# It now lives at harnesses/animations/geo (and the whole harnesses/ tree is
+# source — engine code, style kits, sounds, effects, instructions).
 !Geography-Map-Style-Animations/**
+!harnesses/**
+# geo render output for generated projects must not bloat the repo
+harnesses/animations/geo/projects/cca_*/
+# generated run dirs
+harnesses/animations/geo/projects/*/out/

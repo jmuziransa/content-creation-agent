@@ -1,0 +1,18 @@
+{
+  "bgm": {
+    "mood": [
+      "travel",
+      "documentary"
+    ],
+    "library": "geo-kit",
+    "lufs": -18,
+    "duckUnder": 10
+  },
+  "sfx": {
+    "zoom": "whoosh",
+    "pin": "drop",
+    "flag": "flutter",
+    "route": "swoosh",
+    "capital": "chime"
+  }
+}

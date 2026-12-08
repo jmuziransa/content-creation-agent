@@ -1,11 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { AuthGate } from "@/components/auth-gate";
 import { api, useApi } from "@/lib/api";
 
 export default function UsersPage() {
-  return <AuthGate><UsersAccess /></AuthGate>;
+  return <UsersAccess />;
 }
 
 function UsersAccess() {
@@ -39,8 +38,8 @@ function UsersAccess() {
   const tokens = tokensData?.tokens || [];
 
   return (
-    <main className="max-w-4xl mx-auto px-6 py-10">
-      <h1 className="t-heading-lg">Users & access</h1>
+    <div>
+<h2 className="t-heading-md">Users & access</h2>
       <p className="t-body-md text-[#8a8781] mt-1">owner · admin · editor · viewer — roles from day one.</p>
 
       <section className="mt-8">
@@ -121,6 +120,6 @@ function UsersAccess() {
           </table>
         )}
       </section>
-    </main>
+    </div>
   );
 }

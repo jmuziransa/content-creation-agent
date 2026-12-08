@@ -1,0 +1,16 @@
+{
+  "bgm": {
+    "mood": [
+      "focus",
+      "minimal"
+    ],
+    "library": "procedural",
+    "lufs": -22,
+    "duckUnder": 8
+  },
+  "sfx": {
+    "click": "tick",
+    "type": "keys",
+    "highlight": "blip"
+  }
+}

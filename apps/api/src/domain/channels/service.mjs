@@ -1,6 +1,8 @@
 import { one, many, query, withTransaction } from '../../db/pool.mjs';
 import { id as genId, sha256 } from '../../db/ids.mjs';
 import { getMode, getHarness, getDefaultHarness, durationBounds, capabilityAllowed } from '../modes/manifests.mjs';
+import { PROVIDER_CATALOG } from '../providers/catalog.mjs';
+const CAPABILITIES = Object.keys(PROVIDER_CATALOG);
 import { getHarnessClass } from '../../harness/registry.mjs';
 import { engineStatus } from '../../engines/registry.mjs';
 import { checkModeRequirements, resolveProvider } from '../providers/registry.mjs';
@@ -87,6 +89,22 @@ export async function validateChannelDraft(input) {
   }
   if (!(input.formats || []).length) errors.push('at least one format (short or long) is required');
 
+  // provider bindings from the wizard: { capability: providerConfigId }
+  for (const [cap, providerConfigId] of Object.entries(input.provider_bindings || {})) {
+    if (!providerConfigId) continue;
+    if (!CAPABILITIES.includes(cap)) { errors.push(`unknown capability "${cap}" in provider_bindings`); continue; }
+    if (mode && mode.capabilities[cap] === 'forbidden') { errors.push(`mode ${mode.id} forbids capability ${cap}`); continue; }
+    const pc = await one({
+      text: `SELECT * FROM provider_configs WHERE id=$1 AND capability=$2 AND (scope='global' OR channel_id IS NULL)`,
+      values: [providerConfigId, cap]
+    });
+    if (!pc) errors.push(`provider config "${providerConfigId}" not found for capability ${cap}`);
+    else {
+      const gate = capabilityAllowed(mode?.id || input.mode_id, cap, { stockOnly: ['pexels', 'pixabay', 'openverse', 'local_procedural', 'uploaded'].includes(pc.provider_id) });
+      if (!gate.allowed) errors.push(gate.reason);
+    }
+  }
+
   return { errors, warnings };
 }
 
@@ -146,12 +164,13 @@ export async function createChannel(input, { userId, ip } = {}) {
 
     for (const fmt of input.formats || []) {
       await tx.query({
-        text: `INSERT INTO channel_formats (id, channel_id, format, max_duration_seconds, aspect_ratio, caption_style, videos_per_week, publish_windows, enabled)
-               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,TRUE)`,
+        text: `INSERT INTO channel_formats (id, channel_id, format, max_duration_seconds, aspect_ratio, caption_style, videos_per_week, publish_windows, shorts_hook, enabled)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,TRUE)`,
         values: [genId('cf'), channelId, fmt.format, fmt.max_duration_seconds || (fmt.format === 'short' ? 60 : 600),
           fmt.aspect_ratio || (fmt.format === 'short' ? '9:16' : '16:9'),
-          fmt.caption_style || 'kinetic-pop', fmt.videos_per_week || 3,
-          JSON.stringify(fmt.publish_windows || (fmt.format === 'short' ? ['09:00', '18:00'] : ['10:00']))]
+          'auto', fmt.videos_per_week || 3,
+          JSON.stringify(fmt.publish_windows || (fmt.format === 'short' ? ['09:00', '18:00'] : ['10:00'])),
+          Boolean(fmt.shorts_hook)]
       });
       for (const platform of fmt.targets || []) {
         await tx.query({
@@ -159,6 +178,16 @@ export async function createChannel(input, { userId, ip } = {}) {
           values: [channelId, fmt.format, platform]
         });
       }
+    }
+
+    // wizard provider bindings (capability → provider_config_id)
+    for (const [cap, providerConfigId] of Object.entries(input.provider_bindings || {})) {
+      if (!providerConfigId) continue;
+      await tx.query({
+        text: `INSERT INTO channel_provider_bindings (channel_id, capability, provider_config_id, priority, required)
+               VALUES ($1,$2,$3,10,$4) ON CONFLICT (channel_id, capability, provider_config_id) DO NOTHING`,
+        values: [channelId, cap, providerConfigId, true]
+      });
     }
 
     for (const [key, value] of Object.entries(input.settings || {})) {
@@ -276,10 +305,52 @@ export async function updateChannel(channelId, patch, { userId, ip } = {}) {
     sets.push(`${key} = $${n}`);
     values.push(typeof patch[key] === 'object' ? JSON.stringify(patch[key]) : patch[key]);
   }
-  if (!sets.length) return getChannel(channelId);
-  n++;
-  values.push(channelId);
-  await query({ text: `UPDATE channels SET ${sets.join(', ')}, updated_at=now() WHERE id=$${n}`, values });
+  if (!sets.length && !Array.isArray(patch.formats)) return getChannel(channelId);
+  if (sets.length) {
+    n++;
+    values.push(channelId);
+    await query({ text: `UPDATE channels SET ${sets.join(', ')}, updated_at=now() WHERE id=$${n}`, values });
+  }
+
+  // formats patch (channel settings): upsert format rows + targets
+  if (Array.isArray(patch.formats)) {
+    const channel = await one({ text: `SELECT * FROM channels WHERE id=$1`, values: [channelId] });
+    const mode = getMode(channel?.mode_id);
+    for (const fmt of patch.formats) {
+      if (!['short', 'long'].includes(fmt.format)) continue;
+      if (fmt.enabled === false) {
+        await query({ text: `UPDATE channel_formats SET enabled=FALSE WHERE channel_id=$1 AND format=$2`, values: [channelId, fmt.format] });
+        continue;
+      }
+      // mode support check on add
+      if (mode && !mode.formats.includes(fmt.format)) continue;
+      const bounds = mode ? durationBounds(mode.id, fmt.format) : null;
+      const dur = Math.min(Math.max(fmt.max_duration_seconds || (fmt.format === 'short' ? 60 : 900), bounds?.min || 1), bounds?.max || 3600);
+      const aspect = fmt.aspect_ratio || (fmt.format === 'short' ? '9:16' : '16:9');
+      await query({
+        text: `INSERT INTO channel_formats (id, channel_id, format, max_duration_seconds, aspect_ratio, caption_style, videos_per_week, publish_windows, shorts_hook, enabled)
+               VALUES ($1,$2,$3,$4,$5,'auto',$6,$7,$8,TRUE)
+               ON CONFLICT (channel_id, format) DO UPDATE SET
+                 max_duration_seconds = EXCLUDED.max_duration_seconds,
+                 aspect_ratio = EXCLUDED.aspect_ratio,
+                 videos_per_week = EXCLUDED.videos_per_week,
+                 publish_windows = EXCLUDED.publish_windows,
+                 shorts_hook = EXCLUDED.shorts_hook,
+                 enabled = TRUE`,
+        values: [genId('cf'), channelId, fmt.format, dur, aspect,
+          fmt.videos_per_week ?? 3,
+          JSON.stringify(fmt.publish_windows || (fmt.format === 'short' ? ['09:00', '18:00'] : ['10:00'])),
+          Boolean(fmt.shorts_hook)]
+      });
+      if (Array.isArray(fmt.targets)) {
+        await query({ text: `DELETE FROM channel_format_targets WHERE channel_id=$1 AND format=$2`, values: [channelId, fmt.format] });
+        for (const platform of fmt.targets) {
+          await query({ text: `INSERT INTO channel_format_targets (channel_id, format, platform, enabled) VALUES ($1,$2,$3,TRUE)`, values: [channelId, fmt.format, platform] });
+        }
+      }
+    }
+  }
+
   await audit({ userId, channelId, action: 'channel.update', targetType: 'channel', targetId: channelId, detail: patch, ip });
   return getChannel(channelId);
 }

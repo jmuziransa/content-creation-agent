@@ -39,19 +39,21 @@ export function writeKineticAss({ events, scenes = [], width = 1080, height = 19
   const lines = [ASS_HEADER(width, height)];
 
   if (events?.length) {
-    // Group words into caption chunks of 3-4 words
-    const CHUNK = 3;
+    // ONE event per chunk with karaoke \k timing: each word lights up in
+    // sequence inside a single line — no overlapping stacked events (the
+    // old per-word events rendered 3 near-identical lines at once, which
+    // looked like duplicated subtitles).
+    const CHUNK = 4;
     for (let i = 0; i < events.length; i += CHUNK) {
       const chunk = events.slice(i, i + CHUNK);
       const start = chunk[0].start;
       const end = chunk[chunk.length - 1].end;
-      for (const w of chunk) {
-        const activeText = chunk.map(c =>
-          c === w ? `{\\c${LIME}\\b1}${esc(c.word)}{\\b0}` : esc(c.word)
-        ).join(' ');
-        const pre = style === 'kinetic-pop' ? '{\\fscx90\\fscy90\\t(0,60,\\fscx100\\fscy100)}' : '';
-        lines.push(`Dialogue: 0,${ts(w.start)},${ts(w.end)},Base,,0,0,0,,${pre}${activeText}`);
-      }
+      const karaoke = chunk.map(w => {
+        const dur = Math.max(6, Math.round((w.end - w.start) * 100));
+        return '{\\k' + dur + '}{\\c' + LIME + '\\b1}' + esc(w.word) + '{\\b0\\c&HFFFFFF&}';
+      }).join(' ');
+      const pre = style === 'kinetic-pop' ? '{\\fscx90\\fscy90\\t(0,60,\\fscx100\\fscy100)}' : '';
+      lines.push('Dialogue: 0,' + ts(start) + ',' + ts(end) + ',Base,,0,0,0,,' + pre + karaoke);
     }
   } else if (scenes?.length) {
     // scene-level captions: phrase chunks without word timing

@@ -1,0 +1,15 @@
+{
+  "motion": "one-shot camera",
+  "zoom": [
+    1,
+    1.8
+  ],
+  "fx": [
+    "zoom",
+    "pan",
+    "flag",
+    "pin",
+    "route"
+  ],
+  "wordCaptions": true
+}

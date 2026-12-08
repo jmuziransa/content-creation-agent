@@ -39,7 +39,16 @@ if [[ "$fresh" -eq 1 ]]; then
   rm -rf node_modules apps/web/.next apps/web/node_modules apps/api/node_modules
 fi
 
+# Install when the tree is missing, and also when package.json/package-lock changed
+# since the last install — otherwise a newly declared dependency never lands.
+needs_install=0
 if [[ ! -d "$ROOT/node_modules/next" ]]; then
+  needs_install=1
+elif { [[ "$ROOT/package.json" -nt "$ROOT/node_modules" ]] || [[ "$ROOT/package-lock.json" -nt "$ROOT/node_modules" ]]; }; then
+  needs_install=1
+fi
+
+if [[ "$needs_install" -eq 1 ]]; then
   log "installing workspace dependencies"
   npm install --ignore-scripts --no-audit --no-fund || fail "npm install failed"
 fi

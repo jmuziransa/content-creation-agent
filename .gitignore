@@ -77,7 +77,9 @@ build/
 # Backup files
 *.backup
 *.bak
-backup/
+# Root-level legacy backup folder only — must not swallow source dirs such as
+# apps/api/src/domain/backup/
+/backup/
 
 # Cache
 .cache/
@@ -106,6 +108,7 @@ node_modules/
 .turbo/
 .data/
 data/
+.venv/
 apps/web/.next/
 apps/web/node_modules/
 *.log

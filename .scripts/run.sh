@@ -8,9 +8,14 @@
 # Requires a build: ./.scripts/build.sh (or use ./.scripts/startup.sh).
 # Logs and pid files live in ./.scripts/logs/.
 #
-# Usage: ./.scripts/run.sh [--seed] [--restart]
+# Usage: ./.scripts/run.sh [--seed] [--restart] [--detach]
 #   --seed     load the demo data even if the database already has users
 #   --restart  stop anything this script started earlier, then start fresh
+#   --detach   run the stack outside this process tree (systemd user unit, or
+#              setsid as a fallback) so it survives closing the terminal, the
+#              editor or the agent session that launched it
+#   --status   show what is running and on which ports
+#   --stop     stop the stack (detached supervisor and every service)
 set -Eeuo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -24,11 +29,17 @@ fail() { log "ERROR: $*"; exit 1; }
 
 seed_force=0
 restart=0
+detach=0
+stop=0
+status=0
 for arg in "$@"; do
   case "$arg" in
     --seed) seed_force=1 ;;
     --restart) restart=1 ;;
-    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
+    --detach) detach=1 ;;
+    --stop) stop=1 ;;
+    --status) status=1 ;;
+    -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
     *) fail "unknown argument: $arg (use --help)" ;;
   esac
 done
@@ -112,6 +123,80 @@ stop_pidfile() {
   fi
   rm -f "$LOG_DIR/$name.pid"
 }
+
+if [[ "$stop" -eq 1 ]]; then
+  trap - EXIT INT TERM
+  # shellcheck disable=SC1091
+  source "$ROOT/.scripts/detach.sh"
+  detach_stop cca-stack stack
+  for name in web api db; do stop_pidfile "$name"; done
+  log "stack stopped"
+  exit 0
+fi
+
+if [[ "$status" -eq 1 ]]; then
+  trap - EXIT INT TERM
+  for name in db api web; do
+    if pid="$(pid_alive "$name")"; then
+      printf '  %-4s running  pid %s  %s\n' "$name" "$pid" "$(ps -o args= -p "$pid" 2>/dev/null | cut -c1-60)"
+    else
+      printf '  %-4s stopped\n' "$name"
+    fi
+  done
+  command -v systemctl >/dev/null 2>&1 \
+    && systemctl --user is-active cca-stack >/dev/null 2>&1 \
+    && printf '  supervisor: systemd user unit cca-stack (active)\n' \
+    || printf '  supervisor: not a systemd unit (foreground or setsid)\n'
+  exit 0
+fi
+
+# ── detached mode ──────────────────────────────────────────────────────────
+# Re-exec outside the caller's process tree, then wait until the stack answers
+# so the caller still gets a usable result instead of a background pid.
+if [[ "$detach" -eq 1 && -z "${CC_AGENT_DETACHED:-}" ]]; then
+  trap - EXIT INT TERM
+  # shellcheck disable=SC1091
+  source "$ROOT/.scripts/detach.sh"
+
+  forward=(--restart)
+  [[ "$seed_force" -eq 1 ]] && forward+=(--seed)
+
+  how="$(detach_spawn cca-stack stack env CC_AGENT_DETACHED=1 CC_AGENT_NO_TAIL=1 \
+    "$ROOT/.scripts/run.sh" "${forward[@]}")"
+  log "stack started detached ($how) — it outlives this terminal and agent session"
+
+  ready=0
+  for _ in $(seq 1 180); do
+    if http_ok "http://127.0.0.1:${API_PORT}/health" && http_ok "http://127.0.0.1:${WEB_PORT}/"; then
+      ready=1
+      break
+    fi
+    sleep 1
+  done
+  if [[ "$ready" -ne 1 ]]; then
+    log "ERROR: the detached stack never became healthy — last output:"
+    tail -n 40 "$LOG_DIR/stack.out" 2>/dev/null || true
+    exit 1
+  fi
+
+  cat <<EOF
+
+  Content Creation Agent is running (detached)
+
+    http://localhost:${WEB_PORT}          web app (also proxies /api and /health)
+    http://127.0.0.1:${API_PORT}/health   API health (internal)
+    postgres://localhost:5433            embedded Postgres (PGlite)
+
+    supervisor:  $how
+    logs:        ./.scripts/logs/{stack.out,db.log,api.log,web.log}
+    status:      ./.scripts/run.sh --status
+    stop:        ./.scripts/run.sh --stop
+
+  Public link:  ./.scripts/tunnel.sh --detach
+
+EOF
+  exit 0
+fi
 
 if [[ "$restart" -eq 1 ]]; then
   for name in web api db; do stop_pidfile "$name"; done

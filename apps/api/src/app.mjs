@@ -9,6 +9,7 @@ import { notificationsRouter, SseHub } from './http/routes/notifications.mjs';
 import { usersRouter, tokensRouter, auditRouter, settingsRouter } from './http/routes/users.mjs';
 import { webhooksRouter } from './http/routes/webhooks.mjs';
 import { promptsRouter } from './http/routes/prompts.mjs';
+import { clipsRouter } from './http/routes/clips.mjs';
 import { adminRouter } from './http/routes/admin.mjs';
 import { registerMediaRoute } from './media/storage.mjs';
 import { globalAnalytics } from './domain/analytics/service.mjs';
@@ -73,6 +74,7 @@ export async function createApp() {
   app.use('/api/settings', settingsRouter());
   app.use('/api/webhooks', webhooksRouter());
   app.use('/api/prompts', promptsRouter());
+  app.use('/api/clips', clipsRouter());
   app.use('/api/admin', adminRouter());
 
   app.get('/api/analytics/global', h(async (req, res) => {

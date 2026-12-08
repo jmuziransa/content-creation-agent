@@ -42,6 +42,13 @@ else
   log "WARNING: edge-tts not found — narration will fail."
   log "         Create the project venv: python3 -m venv .venv && .venv/bin/pip install edge-tts"
 fi
+# Clip Studio needs yt-dlp to pull YouTube video + subtitles.
+if command -v yt-dlp >/dev/null 2>&1; then
+  log "yt-dlp: $(yt-dlp --version 2>&1 | head -1)"
+else
+  log "WARNING: yt-dlp not found — Clip Studio imports will fail."
+  log "         pip install -U yt-dlp"
+fi
 
 # ── .env bootstrap (never overwrite an existing file) ──────────────────────
 if [[ ! -f "$ROOT/.env" ]]; then

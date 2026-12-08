@@ -25,6 +25,7 @@ export interface ChannelSummary {
 
 const MAIN_NAV = [
   { href: "/overview", label: "Overview", icon: "◈" },
+  { href: "/clips", label: "Clip Studio", icon: "✂" },
   { href: "/notifications", label: "Notifications", icon: "●" }
 ];
 

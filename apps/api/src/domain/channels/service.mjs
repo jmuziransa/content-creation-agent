@@ -83,8 +83,14 @@ export async function validateChannelDraft(input) {
     for (const platform of fmt.targets || []) {
       const rule = PLATFORM_RULES[platform];
       if (!rule) { errors.push(`unknown platform "${platform}"`); continue; }
+      // platform aspect mismatches are still hard errors (the render would be
+      // unusable), but max-duration is only a WARNING now: the publish step
+      // can cap/re-post, so it must not block channel creation (user call —
+      // X's 140s limit kept rejecting 900s long-form channels).
       if (rule.aspect && !rule.aspect.includes(aspect_ratio)) errors.push(`${platform} needs ${rule.aspect.join('/')} but ${format} is ${aspect_ratio}`);
-      if (rule.maxDuration && max_duration_seconds > rule.maxDuration) errors.push(`${platform} max duration is ${rule.maxDuration}s`);
+      if (rule.maxDuration && max_duration_seconds > rule.maxDuration) {
+        warnings.push(`${platform} accepts up to ${rule.maxDuration}s — longer videos get trimmed or split at publish time`);
+      }
     }
   }
   if (!(input.formats || []).length) errors.push('at least one format (short or long) is required');

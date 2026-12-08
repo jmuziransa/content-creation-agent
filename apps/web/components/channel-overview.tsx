@@ -107,9 +107,11 @@ export function ChannelOverviewBody({ channelId, channel }: { channelId: string;
         </div>
       ) : (
         <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-5">
-          {recent.map((p: any) => (
+          {recent.map((p: any) => {
+            const vertical = p.format === "short" || p.aspect_ratio === "9:16";
+            return (
             <Link key={p.id} href={`/channels/${channelId}/pipeline?production=${p.id}`} className="card overflow-hidden block hover:border-[#4d4a46]">
-              <div className="aspect-video bg-[#1c180d] relative">
+              <div className={`${vertical ? "aspect-[9/16]" : "aspect-video"} bg-[#1c180d] relative`}>
                 {p.thumbnail_url ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={p.thumbnail_url} alt={p.title} className="w-full h-full object-cover" />
@@ -128,7 +130,8 @@ export function ChannelOverviewBody({ channelId, channel }: { channelId: string;
                 </div>
               </div>
             </Link>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

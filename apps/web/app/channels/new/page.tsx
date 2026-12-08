@@ -548,20 +548,25 @@ function StepBrand({ draft, set }: any) {
   const { data } = useApi<any>("/api/providers/voices");
   const voices = data?.voices || [];
   const [playing, setPlaying] = useState<string | null>(null);
+  const [loading, setLoading] = useState<string | null>(null);
   const [audio, setAudio] = useState<HTMLAudioElement | null>(null);
 
   function preview(voiceId: string) {
-    if (playing === voiceId) {
+    if (playing === voiceId || loading === voiceId) {
       audio?.pause();
       setPlaying(null);
+      setLoading(null);
       return;
     }
     audio?.pause();
+    setPlaying(null);
+    setLoading(voiceId); // honest state: fetching + synthesizing the sample
     const a = new Audio(`/api/providers/voices/preview?voice=${encodeURIComponent(voiceId)}`);
     a.onended = () => setPlaying(null);
-    a.play().catch(() => setPlaying(null));
+    a.oncanplay = () => { setLoading(null); setPlaying(voiceId); };
+    a.onerror = () => { setLoading(null); setPlaying(null); };
+    a.play().catch(() => { setLoading(null); setPlaying(null); });
     setAudio(a);
-    setPlaying(voiceId);
   }
 
   return (
@@ -579,10 +584,10 @@ function StepBrand({ draft, set }: any) {
             >
               <button
                 aria-label={`Play ${v.label}`}
-                className={`w-8 h-8 grid place-items-center rounded-full shrink-0 ${playing === v.id ? "bg-[#ccff00] text-[#110e08]" : "bg-[#35322d] text-white hover:bg-[#4d4a46]"}`}
+                className={`w-8 h-8 grid place-items-center rounded-full shrink-0 ${loading === v.id ? "bg-[#9bd94e] text-[#110e08] animate-pulse" : playing === v.id ? "bg-[#ccff00] text-[#110e08]" : "bg-[#35322d] text-white hover:bg-[#4d4a46]"}`}
                 onClick={e => { e.stopPropagation(); preview(v.id); }}
               >
-                {playing === v.id ? "■" : "▶"}
+                {loading === v.id ? "…" : playing === v.id ? "■" : "▶"}
               </button>
               <span className="min-w-0 flex-1">
                 <span className="t-body-md block truncate">{v.label} · {v.gender}</span>

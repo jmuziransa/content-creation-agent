@@ -62,14 +62,26 @@ export function providersRouter() {
     const meta = VOICES.find(v => v.id === voice);
     if (!meta) return res.status(404).json({ error: 'unknown voice' });
     const { execFile } = await import('node:child_process');
-    const os = await import('node:os');
     const fs = await import('node:fs');
     const path = await import('node:path');
-    const out = path.join(os.tmpdir(), `voice-preview-${voice}.mp3`);
-    await new Promise((resolve, reject) => {
-      execFile('edge-tts', ['--text', 'This is how I sound. Every word lands on its beat.', '--write-media', out, '--voice', voice],
-        { timeout: 30_000 }, (err, _so, se) => err ? reject(new Error(String(se || err).slice(0, 300))) : resolve(void 0));
-    });
+    const os = await import('node:os');
+    // resolve edge-tts the same way the render stack does: project venv first
+    const edgeBin = ['/home/z/.venv/bin/edge-tts', '/usr/local/bin/edge-tts', '/usr/bin/edge-tts']
+      .find(p => fs.existsSync(p)) || 'edge-tts';
+    const dir = path.join(os.tmpdir(), 'cca-voice-previews');
+    fs.mkdirSync(dir, { recursive: true });
+    const out = path.join(dir, `${voice}.mp3`);
+    // cached preview (same text every time) — instant replays
+    if (!fs.existsSync(out) || fs.statSync(out).size < 1024) {
+      await new Promise((resolve, reject) => {
+        execFile(edgeBin, ['--text', 'This is how I sound. Every word lands on its beat.', '--write-media', out, '--voice', voice],
+          { timeout: 30_000 }, (err, _so, se) => err ? reject(new Error(String(se || err).slice(0, 300))) : resolve(void 0));
+      }).catch(e => {
+        const err = new Error(`voice preview unavailable: ${e.message}`);
+        err.status = 503;
+        throw err;
+      });
+    }
     res.setHeader('content-type', 'audio/mpeg');
     res.setHeader('cache-control', 'public, max-age=86400');
     fs.createReadStream(out).pipe(res);

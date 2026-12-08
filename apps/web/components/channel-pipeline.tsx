@@ -183,10 +183,11 @@ export function PipelineBody({ channelId, channel, initialProduction }: { channe
 
 function ProductionCard({ channelId, p, onReview }: { channelId: string; p: any; onReview: () => void }) {
   const statusChip = p.status === "needs_review" ? "chip-warn" : p.status === "needs_attention" ? "chip-error" : p.status === "published" ? "chip-ok" : "";
+  const vertical = p.format === "short" || p.aspect_ratio === "9:16";
   return (
     <div className="card overflow-hidden">
       <button onClick={onReview} className="block w-full text-left">
-        <div className="aspect-video bg-[#1c180d] relative">
+        <div className={`${vertical ? "aspect-[9/16]" : "aspect-video"} bg-[#1c180d] relative`}>
           {p.thumbnail_url ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={p.thumbnail_url} alt={p.title} className="w-full h-full object-cover" />

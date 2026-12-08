@@ -121,3 +121,8 @@ apps/web/node_modules/
 # The checked-in Claude config (.claude/) carries its own assets and data
 # files; the media rules above would otherwise strip them.
 !.claude/**
+!.claude/**
+
+# Same for the imported geography map animation project: its engine data
+# (world JSON, skin JPEGs) and audio are part of the source, not build output.
+!Geography-Map-Style-Animations/**

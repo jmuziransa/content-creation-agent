@@ -1,0 +1,3 @@
+logs/
+*.pid
+public-url.txt

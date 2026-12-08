@@ -1,0 +1,325 @@
+## An XML tree for the editor exporters and the FCP7 importer. std/xmltree
+## stores each element's attributes in a StringTable that starts at 64 slots
+## (~4 KB), which dominates memory on large timelines; a seq of pairs costs only
+## what it holds. Output matches xmltree's `$` except that attributes keep
+## insertion order.
+
+import std/tables
+import std/macros except error
+import ../log
+import ../lib/xmllexer
+
+type
+  XmlAttributes* = seq[(string, string)]
+
+  XmlNodeKind* = enum
+    xnElement
+    xnText
+    xnVerbatimText # written without escaping
+
+  # A tree, never a cycle: acyclic spares ORC tracking every node as a
+  # possible cycle root, which costs more than parsing on large imports.
+  XmlNode* {.acyclic.} = ref object
+    kind*: XmlNodeKind
+    str: string # the element name, or a text node's text
+    attrs*: XmlAttributes
+    children: seq[XmlNode]
+
+func newElement*(tag: string): XmlNode {.inline.} =
+  XmlNode(str: tag)
+
+func newText*(text: string): XmlNode {.inline.} =
+  XmlNode(kind: xnText, str: text)
+
+func newVerbatimText*(text: string): XmlNode {.inline.} =
+  XmlNode(kind: xnVerbatimText, str: text)
+
+func newXmlTree*(tag: string, children: openArray[XmlNode],
+    attrs: XmlAttributes = @[]): XmlNode {.inline.} =
+  XmlNode(str: tag, attrs: attrs, children: @children)
+
+func toXmlAttributes*(pairs: varargs[(string, string)]): XmlAttributes {.inline.} =
+  @pairs
+
+func add*(parent, child: XmlNode) {.inline.} =
+  parent.children.add child
+
+func len*(n: XmlNode): int {.inline.} =
+  ## The number of children.
+  n.children.len
+
+func tag*(n: XmlNode): string {.inline.} =
+  n.str
+
+iterator items*(n: XmlNode): XmlNode =
+  for c in n.children:
+    yield c
+
+func attr*(n: XmlNode, name: string): string =
+  ## The value of attribute `name`, or "" if `n` has none.
+  for (key, val) in n.attrs:
+    if key == name: return val
+  ""
+
+func innerText*(n: XmlNode): string =
+  ## The text of `n` and everything under it, in document order.
+  if n.kind != xnElement: return n.str
+  for c in n.children:
+    result.add c.innerText
+
+macro `<>`*(x: untyped): untyped =
+  ## `<>tag(key = value, child)` builds an element, as in std/xmltree.
+  if x.kind != nnkCall:
+    return newCall(bindSym"newXmlTree", toStrLit(x), newNimNode(nnkBracket))
+  var children = newNimNode(nnkBracket)
+  var attrs = newNimNode(nnkBracket)
+  for i in 1 ..< x.len:
+    if x[i].kind == nnkExprEqExpr:
+      attrs.add newTree(nnkTupleConstr, newStrLitNode($x[i][0]), x[i][1])
+    else:
+      children.add x[i]
+  result = newCall(bindSym"newXmlTree", newStrLitNode($x[0]), children)
+  if attrs.len > 0:
+    result.add newCall(bindSym"toXmlAttributes", attrs)
+
+type XmlWriter = object
+  f: File # nil when only building a string
+  buf: string
+
+const flushSize = 1 shl 16
+
+proc addEscaped(buf: var string, s: string) =
+  for c in s:
+    case c
+    of '<': buf.add "&lt;"
+    of '>': buf.add "&gt;"
+    of '&': buf.add "&amp;"
+    of '"': buf.add "&quot;"
+    of '\'': buf.add "&apos;"
+    else: buf.add c
+
+proc addEscapedAttr(buf: var string, s: string) =
+  # A parser turns a literal tab, line feed or carriage return in an attribute
+  # value into a space, so those are written as character references.
+  for c in s:
+    case c
+    of '<': buf.add "&lt;"
+    of '>': buf.add "&gt;"
+    of '&': buf.add "&amp;"
+    of '"': buf.add "&quot;"
+    of '\t': buf.add "&#9;"
+    of '\n': buf.add "&#10;"
+    of '\r': buf.add "&#13;"
+    else: buf.add c
+
+func hasText(n: XmlNode): bool =
+  for c in n.children:
+    if c.kind != xnElement: return true
+  false
+
+proc addIndent(buf: var string, indent: int, addNewLines: bool) =
+  if addNewLines:
+    buf.add '\n'
+  for _ in 1 .. indent:
+    buf.add ' '
+
+proc write(w: var XmlWriter, n: XmlNode, indent: int, addNewLines,
+    lastNodeIsText: bool) {.raises: [IOError].} =
+  # Mirrors xmltree's layout: an element holding text keeps all its children on
+  # one line, and indentation stops growing at 80 columns.
+  case n.kind
+  of xnText:
+    w.buf.addEscaped n.str
+    return
+  of xnVerbatimText:
+    w.buf.add n.str
+    return
+  of xnElement: discard
+  if indent > 0 and not lastNodeIsText:
+    w.buf.addIndent(indent, addNewLines)
+  let inline = n.hasText
+  let addNewLines = addNewLines and not inline
+
+  w.buf.add '<'
+  w.buf.add n.str
+  for (key, val) in n.attrs:
+    w.buf.add ' '
+    w.buf.add key
+    w.buf.add "=\""
+    w.buf.addEscapedAttr val
+    w.buf.add '"'
+  if n.children.len == 0:
+    w.buf.add " />"
+    return
+  w.buf.add '>'
+
+  let indentNext = if inline: indent else: min(indent + 2, max(indent, 80))
+  var lastNodeIsText = false
+  for c in n.children:
+    w.write(c, indentNext, addNewLines, lastNodeIsText)
+    lastNodeIsText = c.kind != xnElement
+  if not inline:
+    w.buf.addIndent(indent, addNewLines)
+  w.buf.add "</"
+  w.buf.add n.str
+  w.buf.add '>'
+
+  if w.f != nil and w.buf.len >= flushSize:
+    w.f.write w.buf
+    w.buf.setLen 0
+
+proc `$`*(n: XmlNode): string =
+  var w = XmlWriter()
+  try:
+    w.write(n, 0, true, false)
+  except IOError:
+    discard # unreachable: nothing is written to a file without one
+  w.buf
+
+proc writeXml*(root: XmlNode, output: string) {.raises: [AutoEditorError].} =
+  ## Streams `root` to `output` with an XML declaration, or to stdout without
+  ## one when `output` is "-".
+  if output == "-":
+    try:
+      var w = XmlWriter(f: stdout)
+      w.write(root, 0, true, false)
+      w.buf.add '\n'
+      stdout.write w.buf
+      stdout.flushFile()
+    except IOError:
+      error "Cannot write to stdout"
+    return
+  var f: File
+  if not open(f, output, fmWrite):
+    error "Cannot write to: " & output
+  try:
+    var w = XmlWriter(f: f)
+    w.buf.add "<?xml version='1.0' encoding='utf-8'?>\n"
+    w.write(root, 0, true, false)
+    f.write w.buf
+  except IOError:
+    error "Cannot write to: " & output
+  finally:
+    f.close()
+
+# As in std/xmlparser: deeper documents could exhaust the stack.
+const xmlMaxDepth = 256
+
+type
+  XmlReader = object
+    x: XmlLexer
+    errors: seq[string]
+    tags: seq[string] # literals: a copy shares their storage
+    tagIds: Table[string, int]
+    tooDeep: bool # nesting passed xmlMaxDepth; every level stops reading
+
+proc parseElement(r: var XmlReader, depth: int): XmlNode
+    {.raises: [IOError].}
+
+template addError(r: var XmlReader, msg: string) =
+  # Only the first error is reported, and `errorMsg` rereads the file up to
+  # the error, so a template skips that for the rest of a broken document.
+  if r.errors.len == 0:
+    r.errors.add msg
+
+proc addText(parent: XmlNode, text: string) =
+  # Adjacent runs share one node: innerText reads the same, with fewer nodes.
+  if parent.children.len > 0 and parent.children[^1].kind == xnText:
+    parent.children[^1].str.add text
+  else:
+    parent.children.add newText(text)
+
+proc parseChildren(r: var XmlReader, n: XmlNode, depth: int)
+    {.raises: [IOError].} =
+  if depth > xmlMaxDepth:
+    r.addError errorMsg(r.x, "elements nested deeper than " &
+      $xmlMaxDepth & " levels")
+    r.tooDeep = true
+  while not r.tooDeep:
+    case r.x.kind
+    of xmlElementEnd:
+      if r.x.elementName == n.str:
+        r.x.next()
+      else:
+        r.addError errorMsg(r.x, "</" & n.str & "> expected")
+      return
+    of xmlEof:
+      r.addError errorMsg(r.x, "</" & n.str & "> expected")
+      return
+    of xmlCharData, xmlWhitespace, xmlCData:
+      n.addText r.x.charData
+      r.x.next()
+    of xmlEntity:
+      # As in std/xmltree's innerText, an unknown entity reads as its name.
+      n.addText r.x.entityName
+      r.x.next()
+    of xmlComment, xmlPI, xmlSpecial:
+      r.x.next()
+    of xmlError:
+      r.addError errorMsg(r.x)
+      r.x.next()
+    of xmlElementStart, xmlElementOpen:
+      n.children.add r.parseElement(depth)
+    of xmlAttribute, xmlElementClose:
+      r.addError errorMsg(r.x, "<some_tag> expected")
+      r.x.next()
+
+proc parseElement(r: var XmlReader, depth: int): XmlNode
+    {.raises: [IOError].} =
+  let id = r.tagIds.getOrDefault(r.x.elementName, -1)
+  result = newElement(if id >= 0: r.tags[id] else: r.x.elementName)
+  if r.x.kind == xmlElementOpen:
+    r.x.next()
+    while true:
+      case r.x.kind
+      of xmlAttribute:
+        result.attrs.add (r.x.attrKey, r.x.attrValue)
+        r.x.next()
+      of xmlElementClose:
+        r.x.next()
+        break
+      of xmlError:
+        r.addError errorMsg(r.x)
+        r.x.next()
+        break
+      else:
+        r.addError errorMsg(r.x, "'>' expected")
+        r.x.next()
+        break
+  else:
+    r.x.next()
+  r.parseChildren(result, depth + 1)
+
+proc parseXmlFile*(path: string, knownTags: openArray[string] = []): XmlNode
+    {.raises: [AutoEditorError].} =
+  ## Reads the XML file at `path`, streaming it rather than loading it whole.
+  ## CDATA reads as text; comments and processing instructions are left out.
+  ## Elements named in `knownTags`, a const list, share its strings instead
+  ## of each holding a copy of its name.
+  var r: XmlReader
+  try:
+    r.x.open(path)
+  except IOError:
+    error "Cannot read: " & path
+  for i, tag in knownTags:
+    r.tags.add tag
+    r.tagIds[tag] = i
+  try:
+    while true:
+      r.x.next()
+      case r.x.kind
+      of xmlElementOpen, xmlElementStart:
+        result = r.parseElement(0)
+        break
+      of xmlWhitespace, xmlSpecial, xmlPI: discard
+      of xmlError:
+        r.addError errorMsg(r.x)
+      else:
+        r.addError errorMsg(r.x, "<some_tag> expected")
+        break
+  except IOError:
+    error "Cannot read: " & path
+  finally:
+    r.x.close()
+  if r.errors.len > 0:
+    error "Failed to parse XML: " & r.errors[0]

@@ -1,0 +1,7 @@
+.videoContainer {
+    margin-left: 20px;
+}
+.videoEl {
+    max-width: calc(100vw - 800px);
+    max-height: calc(100vw - 800px);
+}

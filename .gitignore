@@ -133,3 +133,15 @@ apps/web/node_modules/
 harnesses/animations/geo/projects/cca_*/
 # generated run dirs
 harnesses/animations/geo/projects/*/out/
+
+# ── support branch only: vendored upstream repos ──────────────────────────
+# support/ holds full source snapshots of the research/support repos
+# (MoneyPrinterTurbo, stickman repos, …). Their files are source, not our
+# build output — the generic rules above (media/dist/coverage/uploads/…)
+# must not strip anything inside that tree. This rule must stay LAST so it
+# wins over every earlier pattern.
+!support/**
+# …except our own transient clone state, which never belongs in a commit
+support/.clone-state.tsv
+support/.tmp-*
+

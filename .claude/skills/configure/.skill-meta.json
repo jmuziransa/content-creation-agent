@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/anthropics/claude-plugins-official",
+  "repo": "anthropics/claude-plugins-official",
+  "ref": null,
+  "subpath": "external_plugins/discord/skills/configure",
+  "installSource": "anthropics/claude-plugins-official/external_plugins/discord/skills/configure",
+  "skillName": "configure",
+  "scope": "global",
+  "installedAt": "2026-12-02T05:19:16.001Z",
+  "updatedAt": "2026-12-02T05:19:16.001Z"
+}

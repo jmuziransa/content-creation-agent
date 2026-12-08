@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/anthropics/claude-plugins-official",
+  "repo": "anthropics/claude-plugins-official",
+  "ref": null,
+  "subpath": "plugins/claude-for-manufacturing/skills/rfq-to-quote",
+  "installSource": "anthropics/claude-plugins-official/plugins/claude-for-manufacturing/skills/rfq-to-quote",
+  "skillName": "rfq-to-quote",
+  "scope": "global",
+  "installedAt": "2026-12-02T05:19:16.027Z",
+  "updatedAt": "2026-12-02T05:19:16.027Z"
+}

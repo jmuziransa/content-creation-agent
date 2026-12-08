@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/mattpocock/skills",
+  "repo": "mattpocock/skills",
+  "ref": null,
+  "subpath": "skills/misc/scaffold-exercises",
+  "installSource": "mattpocock/skills/skills/misc/scaffold-exercises",
+  "skillName": "scaffold-exercises",
+  "scope": "global",
+  "installedAt": "2026-12-02T05:18:51.018Z",
+  "updatedAt": "2026-12-02T05:18:51.018Z"
+}

@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/hindsightai/hindsight-skills",
+  "repo": "hindsightai/hindsight-skills",
+  "ref": null,
+  "subpath": "skills/hindsight-docs",
+  "installSource": "hindsightai/hindsight-skills/skills/hindsight-docs",
+  "skillName": "hindsight-docs",
+  "scope": "global",
+  "installedAt": "2026-12-02T05:18:43.826Z",
+  "updatedAt": "2026-12-02T05:18:43.826Z"
+}

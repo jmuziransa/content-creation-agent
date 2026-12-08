@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/anthropics/claude-plugins-official",
+  "repo": "anthropics/claude-plugins-official",
+  "ref": null,
+  "subpath": "plugins/project-artifact/skills/project-artifact",
+  "installSource": "anthropics/claude-plugins-official/plugins/project-artifact/skills/project-artifact",
+  "skillName": "project-artifact",
+  "scope": "global",
+  "installedAt": "2026-12-02T05:19:16.024Z",
+  "updatedAt": "2026-12-02T05:19:16.024Z"
+}

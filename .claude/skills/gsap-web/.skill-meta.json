@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/iart-ai/web-animation-skills",
+  "repo": "iart-ai/web-animation-skills",
+  "ref": null,
+  "subpath": "skills/gsap-web",
+  "installSource": "iart-ai/web-animation-skills/skills/gsap-web",
+  "skillName": "gsap-web",
+  "scope": "global",
+  "installedAt": "2026-12-02T06:10:14.285Z",
+  "updatedAt": "2026-12-02T06:10:14.285Z"
+}

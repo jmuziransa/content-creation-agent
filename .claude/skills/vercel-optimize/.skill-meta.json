@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/vercel-labs/agent-skills",
+  "repo": "vercel-labs/agent-skills",
+  "ref": null,
+  "subpath": "skills/vercel-optimize",
+  "installSource": "vercel-labs/agent-skills/skills/vercel-optimize",
+  "skillName": "vercel-optimize",
+  "scope": "global",
+  "installedAt": "2026-12-02T05:18:21.007Z",
+  "updatedAt": "2026-12-02T05:18:21.007Z"
+}

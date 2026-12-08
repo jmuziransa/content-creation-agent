@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/openai/skills",
+  "repo": "openai/skills",
+  "ref": null,
+  "subpath": "skills/.curated/jupyter-notebook",
+  "installSource": "openai/skills/skills/.curated/jupyter-notebook",
+  "skillName": "jupyter-notebook",
+  "scope": "global",
+  "installedAt": "2026-12-02T04:49:06.279Z",
+  "updatedAt": "2026-12-02T04:49:06.279Z"
+}

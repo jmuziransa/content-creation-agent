@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/mattpocock/skills",
+  "repo": "mattpocock/skills",
+  "ref": null,
+  "subpath": "skills/engineering/setup-matt-pocock-skills",
+  "installSource": "mattpocock/skills/skills/engineering/setup-matt-pocock-skills",
+  "skillName": "setup-matt-pocock-skills",
+  "scope": "global",
+  "installedAt": "2026-12-02T05:18:51.019Z",
+  "updatedAt": "2026-12-02T05:18:51.019Z"
+}

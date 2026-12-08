@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/openai/skills",
+  "repo": "openai/skills",
+  "ref": null,
+  "subpath": "skills/.system/skill-installer",
+  "installSource": "openai/skills/skills/.system/skill-installer",
+  "skillName": "skill-installer",
+  "scope": "global",
+  "installedAt": "2026-12-02T04:49:06.340Z",
+  "updatedAt": "2026-12-02T04:49:06.340Z"
+}

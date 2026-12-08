@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/openai/skills",
+  "repo": "openai/skills",
+  "ref": null,
+  "subpath": "skills/.curated/chatgpt-apps",
+  "installSource": "openai/skills/skills/.curated/chatgpt-apps",
+  "skillName": "chatgpt-apps",
+  "scope": "global",
+  "installedAt": "2026-12-02T04:49:06.179Z",
+  "updatedAt": "2026-12-02T04:49:06.179Z"
+}

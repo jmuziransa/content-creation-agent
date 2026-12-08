@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/MoizIbnYousaf/marketing-cli",
+  "repo": "MoizIbnYousaf/marketing-cli",
+  "ref": null,
+  "subpath": "skills/send-email",
+  "installSource": "MoizIbnYousaf/marketing-cli/skills/send-email",
+  "skillName": "send-email",
+  "scope": "global",
+  "installedAt": "2026-12-02T04:54:36.389Z",
+  "updatedAt": "2026-12-02T04:54:36.389Z"
+}

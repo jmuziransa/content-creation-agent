@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/anthropics/claude-plugins-official",
+  "repo": "anthropics/claude-plugins-official",
+  "ref": null,
+  "subpath": "plugins/plugin-dev/skills/hook-development",
+  "installSource": "anthropics/claude-plugins-official/plugins/plugin-dev/skills/hook-development",
+  "skillName": "hook-development",
+  "scope": "global",
+  "installedAt": "2026-12-02T05:19:16.010Z",
+  "updatedAt": "2026-12-02T05:19:16.010Z"
+}

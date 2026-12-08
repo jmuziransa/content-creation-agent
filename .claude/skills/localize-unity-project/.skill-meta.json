@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/Unity-Technologies/skills",
+  "repo": "Unity-Technologies/skills",
+  "ref": null,
+  "subpath": "skills/localize-unity-project",
+  "installSource": "Unity-Technologies/skills/skills/localize-unity-project",
+  "skillName": "localize-unity-project",
+  "scope": "global",
+  "installedAt": "2026-12-02T05:17:56.769Z",
+  "updatedAt": "2026-12-02T05:17:56.769Z"
+}

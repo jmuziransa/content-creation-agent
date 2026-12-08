@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/anthropics/skills",
+  "repo": "anthropics/skills",
+  "ref": null,
+  "subpath": "skills/brand-guidelines",
+  "installSource": "anthropics/skills/skills/brand-guidelines",
+  "skillName": "brand-guidelines",
+  "scope": "global",
+  "installedAt": "2026-12-02T04:55:54.156Z",
+  "updatedAt": "2026-12-02T04:55:54.156Z"
+}

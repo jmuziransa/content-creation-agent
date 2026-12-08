@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/mattpocock/skills",
+  "repo": "mattpocock/skills",
+  "ref": null,
+  "subpath": "skills/misc/setup-pre-commit",
+  "installSource": "mattpocock/skills/skills/misc/setup-pre-commit",
+  "skillName": "setup-pre-commit",
+  "scope": "global",
+  "installedAt": "2026-12-02T05:18:51.020Z",
+  "updatedAt": "2026-12-02T05:18:51.020Z"
+}

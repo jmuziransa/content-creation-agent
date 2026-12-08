@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/anthropics/claude-plugins-official",
+  "repo": "anthropics/claude-plugins-official",
+  "ref": null,
+  "subpath": "plugins/claude-security/skills/claude-security",
+  "installSource": "anthropics/claude-plugins-official/plugins/claude-security/skills/claude-security",
+  "skillName": "claude-security",
+  "scope": "global",
+  "installedAt": "2026-12-02T05:19:15.998Z",
+  "updatedAt": "2026-12-02T05:19:15.998Z"
+}

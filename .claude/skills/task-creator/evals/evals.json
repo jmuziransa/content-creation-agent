@@ -1,0 +1,21 @@
+{
+  "skill_name": "task-creator",
+  "evals": [
+    {
+      "id": 1,
+      "eval_name": "express-rate-limit-tasks-standalone",
+      "prompt": "Add rate limiting middleware to our Express API — 100 requests per minute per API key, and when exceeded return 429 with a Retry-After header. Turn this into session-sized coding tasks I can work through.",
+      "expected_output": "TASK-NN-*.md files saved under docs/tasks/ (sandbox has NO .claude/, so fallback applies), Parent Plan marked 'Standalone (No plan file)', each task session-sized with concrete file paths, step checklist, acceptance criteria; Required MCPs section honestly says none needed (only an irrelevant figma MCP exists).",
+      "files": [],
+      "assertions": []
+    },
+    {
+      "id": 2,
+      "eval_name": "auth-milestone-2-tasks-from-plan",
+      "prompt": "Using the auth plan in .claude/plans/, create the tasks for Milestone 2 (JWT middleware & user scoping). I want session-sized task files ready to execute.",
+      "expected_output": "TASK-NN-*.md files under .claude/tasks/ linked to 01-backend-multi-user-auth.md in Parent Plan, covering jwtAuth middleware + user_id scoping, inheriting/using postgres MCP for migration verification per the plan's tool table, with dependencies, estimates, and acceptance criteria.",
+      "files": [],
+      "assertions": []
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/vercel-labs/agent-skills",
+  "repo": "vercel-labs/agent-skills",
+  "ref": null,
+  "subpath": "skills/react-view-transitions",
+  "installSource": "vercel-labs/agent-skills/skills/react-view-transitions",
+  "skillName": "vercel-react-view-transitions",
+  "scope": "global",
+  "installedAt": "2026-12-02T05:18:21.034Z",
+  "updatedAt": "2026-12-02T05:18:21.034Z"
+}

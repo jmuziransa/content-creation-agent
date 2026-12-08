@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/anthropics/claude-plugins-official",
+  "repo": "anthropics/claude-plugins-official",
+  "ref": null,
+  "subpath": "plugins/claude-for-manufacturing/skills/breakdown-to-next-report",
+  "installSource": "anthropics/claude-plugins-official/plugins/claude-for-manufacturing/skills/breakdown-to-next-report",
+  "skillName": "breakdown-to-next-report",
+  "scope": "global",
+  "installedAt": "2026-12-02T05:19:15.986Z",
+  "updatedAt": "2026-12-02T05:19:15.986Z"
+}

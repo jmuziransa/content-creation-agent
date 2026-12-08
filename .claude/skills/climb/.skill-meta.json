@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/anthropics/claude-plugins-official",
+  "repo": "anthropics/claude-plugins-official",
+  "ref": null,
+  "subpath": "plugins/champion-kit/skills/climb",
+  "installSource": "anthropics/claude-plugins-official/plugins/champion-kit/skills/climb",
+  "skillName": "climb",
+  "scope": "global",
+  "installedAt": "2026-12-02T05:19:15.998Z",
+  "updatedAt": "2026-12-02T05:19:15.998Z"
+}

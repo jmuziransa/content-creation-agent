@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/mattpocock/skills",
+  "repo": "mattpocock/skills",
+  "ref": null,
+  "subpath": "skills/misc/migrate-to-shoehorn",
+  "installSource": "mattpocock/skills/skills/misc/migrate-to-shoehorn",
+  "skillName": "migrate-to-shoehorn",
+  "scope": "global",
+  "installedAt": "2026-12-02T05:18:51.014Z",
+  "updatedAt": "2026-12-02T05:18:51.014Z"
+}

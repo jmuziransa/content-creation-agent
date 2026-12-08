@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/iart-ai/web-animation-skills",
+  "repo": "iart-ai/web-animation-skills",
+  "ref": null,
+  "subpath": "skills/page-transition-animation",
+  "installSource": "iart-ai/web-animation-skills/skills/page-transition-animation",
+  "skillName": "page-transition-animation",
+  "scope": "global",
+  "installedAt": "2026-12-02T06:10:14.288Z",
+  "updatedAt": "2026-12-02T06:10:14.288Z"
+}

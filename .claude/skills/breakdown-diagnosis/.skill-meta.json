@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/anthropics/claude-plugins-official",
+  "repo": "anthropics/claude-plugins-official",
+  "ref": null,
+  "subpath": "plugins/claude-for-manufacturing/skills/breakdown-diagnosis",
+  "installSource": "anthropics/claude-plugins-official/plugins/claude-for-manufacturing/skills/breakdown-diagnosis",
+  "skillName": "breakdown-diagnosis",
+  "scope": "global",
+  "installedAt": "2026-12-02T05:19:15.985Z",
+  "updatedAt": "2026-12-02T05:19:15.985Z"
+}

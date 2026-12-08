@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/anthropics/skills",
+  "repo": "anthropics/skills",
+  "ref": null,
+  "subpath": "skills/academy-guide",
+  "installSource": "anthropics/skills/skills/academy-guide",
+  "skillName": "academy-guide",
+  "scope": "global",
+  "installedAt": "2026-12-02T04:55:54.153Z",
+  "updatedAt": "2026-12-02T04:55:54.153Z"
+}

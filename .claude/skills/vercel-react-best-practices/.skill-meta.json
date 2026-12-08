@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/vercel-labs/agent-skills",
+  "repo": "vercel-labs/agent-skills",
+  "ref": null,
+  "subpath": "skills/react-best-practices",
+  "installSource": "vercel-labs/agent-skills/skills/react-best-practices",
+  "skillName": "vercel-react-best-practices",
+  "scope": "global",
+  "installedAt": "2026-12-02T05:18:21.024Z",
+  "updatedAt": "2026-12-02T05:18:21.024Z"
+}

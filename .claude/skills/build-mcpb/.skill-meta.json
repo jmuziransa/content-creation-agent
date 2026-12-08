@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/anthropics/claude-plugins-official",
+  "repo": "anthropics/claude-plugins-official",
+  "ref": null,
+  "subpath": "plugins/mcp-server-dev/skills/build-mcpb",
+  "installSource": "anthropics/claude-plugins-official/plugins/mcp-server-dev/skills/build-mcpb",
+  "skillName": "build-mcpb",
+  "scope": "global",
+  "installedAt": "2026-12-02T05:19:15.989Z",
+  "updatedAt": "2026-12-02T05:19:15.989Z"
+}

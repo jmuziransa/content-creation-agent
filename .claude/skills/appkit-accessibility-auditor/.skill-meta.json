@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/rgmez/apple-accessibility-skills",
+  "repo": "rgmez/apple-accessibility-skills",
+  "ref": null,
+  "subpath": "skills/appkit-accessibility-auditor",
+  "installSource": "rgmez/apple-accessibility-skills/skills/appkit-accessibility-auditor",
+  "skillName": "appkit-accessibility-auditor",
+  "scope": "global",
+  "installedAt": "2026-12-02T04:50:08.914Z",
+  "updatedAt": "2026-12-02T04:50:08.914Z"
+}

@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/mattpocock/skills",
+  "repo": "mattpocock/skills",
+  "ref": null,
+  "subpath": "skills/productivity/handoff",
+  "installSource": "mattpocock/skills/skills/productivity/handoff",
+  "skillName": "handoff",
+  "scope": "global",
+  "installedAt": "2026-12-02T05:18:51.009Z",
+  "updatedAt": "2026-12-02T05:18:51.009Z"
+}

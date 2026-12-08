@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/firebase/agent-skills",
+  "repo": "firebase/agent-skills",
+  "ref": null,
+  "subpath": "skills/xcode-project-setup",
+  "installSource": "firebase/agent-skills/skills/xcode-project-setup",
+  "skillName": "xcode-project-setup",
+  "scope": "global",
+  "installedAt": "2026-12-02T06:10:08.555Z",
+  "updatedAt": "2026-12-02T06:10:08.555Z"
+}

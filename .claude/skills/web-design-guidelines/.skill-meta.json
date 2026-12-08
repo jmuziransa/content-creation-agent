@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/vercel-labs/agent-skills",
+  "repo": "vercel-labs/agent-skills",
+  "ref": null,
+  "subpath": "skills/web-design-guidelines",
+  "installSource": "vercel-labs/agent-skills/skills/web-design-guidelines",
+  "skillName": "web-design-guidelines",
+  "scope": "global",
+  "installedAt": "2026-12-02T05:18:21.035Z",
+  "updatedAt": "2026-12-02T05:18:21.035Z"
+}

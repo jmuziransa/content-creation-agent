@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/anthropics/claude-plugins-official",
+  "repo": "anthropics/claude-plugins-official",
+  "ref": null,
+  "subpath": "plugins/claude-md-management/skills/claude-md-improver",
+  "installSource": "anthropics/claude-plugins-official/plugins/claude-md-management/skills/claude-md-improver",
+  "skillName": "claude-md-improver",
+  "scope": "global",
+  "installedAt": "2026-12-02T05:19:15.995Z",
+  "updatedAt": "2026-12-02T05:19:15.995Z"
+}

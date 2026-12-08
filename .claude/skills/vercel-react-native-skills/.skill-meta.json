@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/vercel-labs/agent-skills",
+  "repo": "vercel-labs/agent-skills",
+  "ref": null,
+  "subpath": "skills/react-native-skills",
+  "installSource": "vercel-labs/agent-skills/skills/react-native-skills",
+  "skillName": "vercel-react-native-skills",
+  "scope": "global",
+  "installedAt": "2026-12-02T05:18:21.030Z",
+  "updatedAt": "2026-12-02T05:18:21.030Z"
+}

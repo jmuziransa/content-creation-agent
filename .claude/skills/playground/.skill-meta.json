@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/anthropics/claude-plugins-official",
+  "repo": "anthropics/claude-plugins-official",
+  "ref": null,
+  "subpath": "plugins/playground/skills/playground",
+  "installSource": "anthropics/claude-plugins-official/plugins/playground/skills/playground",
+  "skillName": "playground",
+  "scope": "global",
+  "installedAt": "2026-12-02T05:19:16.020Z",
+  "updatedAt": "2026-12-02T05:19:16.020Z"
+}

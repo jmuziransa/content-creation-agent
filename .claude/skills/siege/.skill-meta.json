@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/anthropics/claude-plugins-official",
+  "repo": "anthropics/claude-plugins-official",
+  "ref": null,
+  "subpath": "plugins/math-proof/skills/siege",
+  "installSource": "anthropics/claude-plugins-official/plugins/math-proof/skills/siege",
+  "skillName": "siege",
+  "scope": "global",
+  "installedAt": "2026-12-02T05:19:16.030Z",
+  "updatedAt": "2026-12-02T05:19:16.030Z"
+}

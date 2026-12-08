@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/Unity-Technologies/skills",
+  "repo": "Unity-Technologies/skills",
+  "ref": null,
+  "subpath": "skills/levelplay-unity-integration",
+  "installSource": "Unity-Technologies/skills/skills/levelplay-unity-integration",
+  "skillName": "levelplay-unity-integration",
+  "scope": "global",
+  "installedAt": "2026-12-02T05:17:56.765Z",
+  "updatedAt": "2026-12-02T05:17:56.765Z"
+}

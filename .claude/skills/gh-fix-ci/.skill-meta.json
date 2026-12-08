@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/openai/skills",
+  "repo": "openai/skills",
+  "ref": null,
+  "subpath": "skills/.curated/gh-fix-ci",
+  "installSource": "openai/skills/skills/.curated/gh-fix-ci",
+  "skillName": "gh-fix-ci",
+  "scope": "global",
+  "installedAt": "2026-12-02T04:49:06.274Z",
+  "updatedAt": "2026-12-02T04:49:06.274Z"
+}

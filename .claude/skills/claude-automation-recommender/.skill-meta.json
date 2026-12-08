@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/anthropics/claude-plugins-official",
+  "repo": "anthropics/claude-plugins-official",
+  "ref": null,
+  "subpath": "plugins/claude-code-setup/skills/claude-automation-recommender",
+  "installSource": "anthropics/claude-plugins-official/plugins/claude-code-setup/skills/claude-automation-recommender",
+  "skillName": "claude-automation-recommender",
+  "scope": "global",
+  "installedAt": "2026-12-02T05:19:15.993Z",
+  "updatedAt": "2026-12-02T05:19:15.993Z"
+}

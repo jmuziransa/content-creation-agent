@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/anthropics/skills",
+  "repo": "anthropics/skills",
+  "ref": null,
+  "subpath": "skills/web-artifacts-builder",
+  "installSource": "anthropics/skills/skills/web-artifacts-builder",
+  "skillName": "web-artifacts-builder",
+  "scope": "global",
+  "installedAt": "2026-12-02T04:55:54.233Z",
+  "updatedAt": "2026-12-02T04:55:54.233Z"
+}

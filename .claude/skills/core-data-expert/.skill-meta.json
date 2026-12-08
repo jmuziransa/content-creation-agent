@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/AvdLee/Core-Data-Agent-Skill",
+  "repo": "AvdLee/Core-Data-Agent-Skill",
+  "ref": null,
+  "subpath": "core-data-expert",
+  "installSource": "AvdLee/Core-Data-Agent-Skill/core-data-expert",
+  "skillName": "core-data-expert",
+  "scope": "global",
+  "installedAt": "2026-12-02T04:50:25.117Z",
+  "updatedAt": "2026-12-02T04:50:25.117Z"
+}

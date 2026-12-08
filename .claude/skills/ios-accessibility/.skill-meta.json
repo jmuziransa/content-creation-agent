@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/dadederk/iOS-Accessibility-Agent-Skill",
+  "repo": "dadederk/iOS-Accessibility-Agent-Skill",
+  "ref": null,
+  "subpath": "ios-accessibility",
+  "installSource": "dadederk/iOS-Accessibility-Agent-Skill/ios-accessibility",
+  "skillName": "ios-accessibility",
+  "scope": "global",
+  "installedAt": "2026-12-02T04:50:00.727Z",
+  "updatedAt": "2026-12-02T04:50:00.727Z"
+}

@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/openai/skills",
+  "repo": "openai/skills",
+  "ref": null,
+  "subpath": "skills/.curated/playwright-interactive",
+  "installSource": "openai/skills/skills/.curated/playwright-interactive",
+  "skillName": "playwright-interactive",
+  "scope": "global",
+  "installedAt": "2026-12-02T04:49:06.310Z",
+  "updatedAt": "2026-12-02T04:49:06.310Z"
+}

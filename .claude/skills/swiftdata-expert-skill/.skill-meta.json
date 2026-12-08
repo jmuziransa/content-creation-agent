@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/vanab/swiftdata-agent-skill",
+  "repo": "vanab/swiftdata-agent-skill",
+  "ref": null,
+  "subpath": "swiftdata-expert-skill",
+  "installSource": "vanab/swiftdata-agent-skill/swiftdata-expert-skill",
+  "skillName": "swiftdata-expert-skill",
+  "scope": "global",
+  "installedAt": "2026-12-02T04:49:28.539Z",
+  "updatedAt": "2026-12-02T04:49:28.539Z"
+}

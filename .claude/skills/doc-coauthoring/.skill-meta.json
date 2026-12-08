@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/anthropics/skills",
+  "repo": "anthropics/skills",
+  "ref": null,
+  "subpath": "skills/doc-coauthoring",
+  "installSource": "anthropics/skills/skills/doc-coauthoring",
+  "skillName": "doc-coauthoring",
+  "scope": "global",
+  "installedAt": "2026-12-02T04:55:54.196Z",
+  "updatedAt": "2026-12-02T04:55:54.196Z"
+}

@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/Roblox/roblox-studio-agent-plugin",
+  "repo": "Roblox/roblox-studio-agent-plugin",
+  "ref": null,
+  "subpath": "skills/roblox-get-started",
+  "installSource": "Roblox/roblox-studio-agent-plugin/skills/roblox-get-started",
+  "skillName": "roblox-get-started",
+  "scope": "global",
+  "installedAt": "2026-12-02T05:18:08.794Z",
+  "updatedAt": "2026-12-02T05:18:08.794Z"
+}

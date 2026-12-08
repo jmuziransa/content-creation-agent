@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/mattpocock/skills",
+  "repo": "mattpocock/skills",
+  "ref": null,
+  "subpath": "skills/engineering/domain-modeling",
+  "installSource": "mattpocock/skills/skills/engineering/domain-modeling",
+  "skillName": "domain-modeling",
+  "scope": "global",
+  "installedAt": "2026-12-02T05:18:51.004Z",
+  "updatedAt": "2026-12-02T05:18:51.004Z"
+}

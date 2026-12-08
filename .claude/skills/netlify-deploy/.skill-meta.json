@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/openai/skills",
+  "repo": "openai/skills",
+  "ref": null,
+  "subpath": "skills/.curated/netlify-deploy",
+  "installSource": "openai/skills/skills/.curated/netlify-deploy",
+  "skillName": "netlify-deploy",
+  "scope": "global",
+  "installedAt": "2026-12-02T04:49:06.288Z",
+  "updatedAt": "2026-12-02T04:49:06.288Z"
+}

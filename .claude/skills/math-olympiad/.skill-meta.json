@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/anthropics/claude-plugins-official",
+  "repo": "anthropics/claude-plugins-official",
+  "ref": null,
+  "subpath": "plugins/math-olympiad/skills/math-olympiad",
+  "installSource": "anthropics/claude-plugins-official/plugins/math-olympiad/skills/math-olympiad",
+  "skillName": "math-olympiad",
+  "scope": "global",
+  "installedAt": "2026-12-02T05:19:16.013Z",
+  "updatedAt": "2026-12-02T05:19:16.013Z"
+}

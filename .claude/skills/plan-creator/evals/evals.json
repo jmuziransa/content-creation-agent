@@ -1,0 +1,13 @@
+{
+  "skill_name": "plan-creator",
+  "evals": [
+    {
+      "id": 0,
+      "eval_name": "fastapi-jwt-auth-plan",
+      "prompt": "We're adding multi-user JWT authentication to our FastAPI backend (Python 3.11, Postgres). Users register and log in, we issue access + refresh tokens, and every tenant-owned table needs a user_id column. Write the plan for this phase of work.",
+      "expected_output": "A Markdown plan file named with a two-digit prefix, saved under .claude/plans/ (sandbox has .claude/), containing objective, MCP/skill table (postgres kept, slack/figma filtered out), architecture, data model/contracts, milestones with session estimates, security section, verification, and rollback.",
+      "files": [],
+      "assertions": []
+    }
+  ]
+}

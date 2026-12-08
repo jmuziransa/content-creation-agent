@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/vercel-labs/agent-skills",
+  "repo": "vercel-labs/agent-skills",
+  "ref": null,
+  "subpath": "skills/composition-patterns",
+  "installSource": "vercel-labs/agent-skills/skills/composition-patterns",
+  "skillName": "vercel-composition-patterns",
+  "scope": "global",
+  "installedAt": "2026-12-02T05:18:20.963Z",
+  "updatedAt": "2026-12-02T05:18:20.963Z"
+}

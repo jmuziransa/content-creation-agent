@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/vercel-labs/agent-skills",
+  "repo": "vercel-labs/agent-skills",
+  "ref": null,
+  "subpath": "skills/writing-guidelines",
+  "installSource": "vercel-labs/agent-skills/skills/writing-guidelines",
+  "skillName": "writing-guidelines",
+  "scope": "global",
+  "installedAt": "2026-12-02T05:18:21.035Z",
+  "updatedAt": "2026-12-02T05:18:21.035Z"
+}

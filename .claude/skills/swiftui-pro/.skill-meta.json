@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/twostraws/SwiftUI-Agent-Skill",
+  "repo": "twostraws/SwiftUI-Agent-Skill",
+  "ref": null,
+  "subpath": "swiftui-pro",
+  "installSource": "twostraws/SwiftUI-Agent-Skill/swiftui-pro",
+  "skillName": "swiftui-pro",
+  "scope": "global",
+  "installedAt": "2026-12-02T04:49:11.402Z",
+  "updatedAt": "2026-12-02T04:49:11.402Z"
+}

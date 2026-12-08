@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/twostraws/SwiftData-Agent-Skill",
+  "repo": "twostraws/SwiftData-Agent-Skill",
+  "ref": null,
+  "subpath": "swiftdata-pro",
+  "installSource": "twostraws/SwiftData-Agent-Skill/swiftdata-pro",
+  "skillName": "swiftdata-pro",
+  "scope": "global",
+  "installedAt": "2026-12-02T04:49:24.780Z",
+  "updatedAt": "2026-12-02T04:49:24.780Z"
+}

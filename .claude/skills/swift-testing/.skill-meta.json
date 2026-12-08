@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/bocato/swift-testing-agent-skill",
+  "repo": "bocato/swift-testing-agent-skill",
+  "ref": null,
+  "subpath": "swift-testing",
+  "installSource": "bocato/swift-testing-agent-skill/swift-testing",
+  "skillName": "swift-testing",
+  "scope": "global",
+  "installedAt": "2026-12-02T04:49:47.952Z",
+  "updatedAt": "2026-12-02T04:49:47.952Z"
+}

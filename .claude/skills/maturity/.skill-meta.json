@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/anthropics/claude-plugins-official",
+  "repo": "anthropics/claude-plugins-official",
+  "ref": null,
+  "subpath": "plugins/champion-kit/skills/maturity",
+  "installSource": "anthropics/claude-plugins-official/plugins/champion-kit/skills/maturity",
+  "skillName": "maturity",
+  "scope": "global",
+  "installedAt": "2026-12-02T05:19:16.014Z",
+  "updatedAt": "2026-12-02T05:19:16.014Z"
+}

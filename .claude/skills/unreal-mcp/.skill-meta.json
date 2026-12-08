@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/EpicGames/unreal-engine-skills-for-claude-code-plugin",
+  "repo": "EpicGames/unreal-engine-skills-for-claude-code-plugin",
+  "ref": null,
+  "subpath": "skills/unreal-mcp",
+  "installSource": "EpicGames/unreal-engine-skills-for-claude-code-plugin/skills/unreal-mcp",
+  "skillName": "unreal-mcp",
+  "scope": "global",
+  "installedAt": "2026-12-02T05:18:02.717Z",
+  "updatedAt": "2026-12-02T05:18:02.717Z"
+}

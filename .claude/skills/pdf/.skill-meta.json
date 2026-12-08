@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/anthropics/skills",
+  "repo": "anthropics/skills",
+  "ref": null,
+  "subpath": "skills/pdf",
+  "installSource": "anthropics/skills/skills/pdf",
+  "skillName": "pdf",
+  "scope": "global",
+  "installedAt": "2026-12-02T04:56:03.927Z",
+  "updatedAt": "2026-12-02T04:56:03.927Z"
+}

@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/iart-ai/motion-design-skills",
+  "repo": "iart-ai/motion-design-skills",
+  "ref": null,
+  "subpath": "skills/remotion-video",
+  "installSource": "iart-ai/motion-design-skills/skills/remotion-video",
+  "skillName": "remotion-video",
+  "scope": "global",
+  "installedAt": "2026-12-02T06:10:19.357Z",
+  "updatedAt": "2026-12-02T06:10:19.357Z"
+}

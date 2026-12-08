@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/iart-ai/web-animation-skills",
+  "repo": "iart-ai/web-animation-skills",
+  "ref": null,
+  "subpath": "skills/micro-interaction",
+  "installSource": "iart-ai/web-animation-skills/skills/micro-interaction",
+  "skillName": "micro-interaction",
+  "scope": "global",
+  "installedAt": "2026-12-02T06:10:14.287Z",
+  "updatedAt": "2026-12-02T06:10:14.287Z"
+}

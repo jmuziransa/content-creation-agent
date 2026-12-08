@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/AvdLee/Swift-Concurrency-Agent-Skill",
+  "repo": "AvdLee/Swift-Concurrency-Agent-Skill",
+  "ref": null,
+  "subpath": "swift-concurrency",
+  "installSource": "AvdLee/Swift-Concurrency-Agent-Skill/swift-concurrency",
+  "skillName": "swift-concurrency",
+  "scope": "global",
+  "installedAt": "2026-12-02T04:49:40.165Z",
+  "updatedAt": "2026-12-02T04:49:40.165Z"
+}

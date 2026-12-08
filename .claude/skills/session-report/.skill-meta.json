@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/anthropics/claude-plugins-official",
+  "repo": "anthropics/claude-plugins-official",
+  "ref": null,
+  "subpath": "plugins/session-report/skills/session-report",
+  "installSource": "anthropics/claude-plugins-official/plugins/session-report/skills/session-report",
+  "skillName": "session-report",
+  "scope": "global",
+  "installedAt": "2026-12-02T05:19:16.029Z",
+  "updatedAt": "2026-12-02T05:19:16.029Z"
+}

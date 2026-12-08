@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/openai/skills",
+  "repo": "openai/skills",
+  "ref": null,
+  "subpath": "skills/.curated/security-ownership-map",
+  "installSource": "openai/skills/skills/.curated/security-ownership-map",
+  "skillName": "security-ownership-map",
+  "scope": "global",
+  "installedAt": "2026-12-02T04:49:06.319Z",
+  "updatedAt": "2026-12-02T04:49:06.319Z"
+}

@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/remotion-dev/skills",
+  "repo": "remotion-dev/skills",
+  "ref": null,
+  "subpath": "skills/remotion-saas",
+  "installSource": "remotion-dev/skills/skills/remotion-saas",
+  "skillName": "remotion-saas",
+  "scope": "global",
+  "installedAt": "2026-12-02T06:07:41.404Z",
+  "updatedAt": "2026-12-02T06:07:41.404Z"
+}

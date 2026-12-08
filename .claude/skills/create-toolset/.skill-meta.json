@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/EpicGames/unreal-engine-skills-for-claude-code-plugin",
+  "repo": "EpicGames/unreal-engine-skills-for-claude-code-plugin",
+  "ref": null,
+  "subpath": "skills/create-toolset",
+  "installSource": "EpicGames/unreal-engine-skills-for-claude-code-plugin/skills/create-toolset",
+  "skillName": "create-toolset",
+  "scope": "global",
+  "installedAt": "2026-12-02T05:18:02.715Z",
+  "updatedAt": "2026-12-02T05:18:02.715Z"
+}

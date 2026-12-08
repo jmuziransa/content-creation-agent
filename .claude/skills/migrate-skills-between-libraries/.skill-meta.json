@@ -1,0 +1,16 @@
+{
+  "sourceType": "catalog",
+  "source": "catalog",
+  "skillName": "migrate-skills-between-libraries",
+  "scope": "global",
+  "libraryMode": "bundled",
+  "libraryRoot": "/home/muzi/.npm/_npx/4e9ecf152e4596af/node_modules/ai-agent-skills",
+  "librarySlug": null,
+  "libraryName": "AI Agent Skills",
+  "installedAt": "2026-12-02T04:41:53.840Z",
+  "updatedAt": "2026-12-02T04:41:53.840Z",
+  "repo": null,
+  "ref": null,
+  "subpath": null,
+  "installSource": null
+}

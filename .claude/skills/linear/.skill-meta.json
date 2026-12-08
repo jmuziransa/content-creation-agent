@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/openai/skills",
+  "repo": "openai/skills",
+  "ref": null,
+  "subpath": "skills/.curated/linear",
+  "installSource": "openai/skills/skills/.curated/linear",
+  "skillName": "linear",
+  "scope": "global",
+  "installedAt": "2026-12-02T04:49:06.281Z",
+  "updatedAt": "2026-12-02T04:49:06.281Z"
+}

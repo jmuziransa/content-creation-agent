@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/AvdLee/Swift-Testing-Agent-Skill",
+  "repo": "AvdLee/Swift-Testing-Agent-Skill",
+  "ref": null,
+  "subpath": "swift-testing-expert",
+  "installSource": "AvdLee/Swift-Testing-Agent-Skill/swift-testing-expert",
+  "skillName": "swift-testing-expert",
+  "scope": "global",
+  "installedAt": "2026-12-02T04:49:51.936Z",
+  "updatedAt": "2026-12-02T04:49:51.936Z"
+}

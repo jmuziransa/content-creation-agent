@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/openai/skills",
+  "repo": "openai/skills",
+  "ref": null,
+  "subpath": "skills/.curated/figma-generate-design",
+  "installSource": "openai/skills/skills/.curated/figma-generate-design",
+  "skillName": "figma-generate-design",
+  "scope": "global",
+  "installedAt": "2026-12-02T04:49:06.261Z",
+  "updatedAt": "2026-12-02T04:49:06.261Z"
+}

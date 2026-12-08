@@ -1,0 +1,13 @@
+{
+  "sourceType": "github",
+  "source": "github",
+  "url": "https://github.com/twostraws/Swift-Concurrency-Agent-Skill",
+  "repo": "twostraws/Swift-Concurrency-Agent-Skill",
+  "ref": null,
+  "subpath": "swift-concurrency-pro",
+  "installSource": "twostraws/Swift-Concurrency-Agent-Skill/swift-concurrency-pro",
+  "skillName": "swift-concurrency-pro",
+  "scope": "global",
+  "installedAt": "2026-12-02T04:49:32.331Z",
+  "updatedAt": "2026-12-02T04:49:32.331Z"
+}

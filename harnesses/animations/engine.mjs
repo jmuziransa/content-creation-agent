@@ -36,8 +36,9 @@ export class AnimationsEngine extends ModeHarness {
       const projDir = path.join(geoRoot, 'projects', projName);
       fs.mkdirSync(projDir, { recursive: true });
 
-      // words.json — the kit reads word timing for beat `t` values ("w12")
-      const words = (ctx.narrationEvents || []).map(w => ({ word: w.word, start: +w.start.toFixed(3), end: +w.end.toFixed(3) }));
+      // words.json — the kit's tuple format [start, end, "word"], the
+      // index in the LAST tuple's end drives total video length.
+      const words = (ctx.narrationEvents || []).map(w => [+w.start.toFixed(3), +w.end.toFixed(3), w.word]);
       fs.writeFileSync(path.join(projDir, 'words.json'), JSON.stringify(words, null, 2));
 
       // voice file for the mixer (the kit mixes narration + sfx + music)
@@ -45,17 +46,27 @@ export class AnimationsEngine extends ModeHarness {
         fs.copyFileSync(ctx.narrationPath, path.join(projDir, 'voice.mp3'));
       }
 
-      // beats.json — camera keys per scene + beats per scene
+      // beats.json — the kit's grammar: skin + clouds intro, then per scene
+      // a camera key (coordinates are valid places) + label/chibi/fill beats
+      // tied to word times. All beat types carry an `at` place.
       const camera = [];
-      const beats = [];
-      const zooms = [24, 60, 110, 180];
+      const beats = [
+        { t: 0, type: 'skin', kind: 'sat' },
+        { t: 0, type: 'clouds', dur: 0.75 }
+      ];
+      const zooms = [14, 30, 55, 90];
+      // spread camera targets across the world map (lon, lat)
+      const spots = [[10, 25], [-60, -10], [80, 30], [135, 45], [20, 0], [-100, 40]];
       (ctx.script.scenes || []).forEach((scene, i) => {
         const t = +(scene.start || 0).toFixed(2);
-        const wordIdx = Math.max(0, Math.floor((words.filter(w => w.start < t).length)) - 1);
-        camera.push({ t: `w${wordIdx}`, zoom: zooms[i % zooms.length], fit: 'auto' });
-        const text = String(scene.on_screen || scene.narration || '').split(/\s+/).slice(0, 4).join(' ');
-        beats.push({ t: `w${wordIdx}`, type: 'label', text, per: 3.4 });
-        if (i % 2 === 1) beats.push({ t: `w${wordIdx}`, type: 'chibi', chibi: 'default', count: 1, entrance: 'pop' });
+        const wordIdx = Math.max(0, (words.filter(w => w.start < t).length) - 1);
+        const spot = spots[i % spots.length];
+        camera.push({ t: `w${wordIdx}`, at: spot, zoom: zooms[i % zooms.length] });
+        const text = String(scene.on_screen || scene.narration || 'story').split(/\s+/).slice(0, 3).join(' ');
+        // typed label at the camera spot
+        beats.push({ t: `w${wordIdx}`, type: 'label', text, at: spot, per: 3.4, fontSize: 42 });
+        // pulse rings on every other scene
+        if (i % 2 === 1) beats.push({ t: `w${wordIdx}`, type: 'ring', at: spot, color: '#ff6b5e', count: 3 });
       });
       const beatsJson = {
         meta: { title: ctx.packaging?.title || ctx.script?.title || 'story', words: 'words.json' },

@@ -1,11 +1,23 @@
 #!/usr/bin/env bash
 # One-command startup: prerequisites → .env bootstrap → build (if needed) → serve.
 #
-# Usage: ./.scripts/startup.sh
+# Usage: ./.scripts/startup.sh [--detach] [--restart] [--seed] [--tunnel]
+#   --detach   keep the stack running after this terminal/agent session ends
+#   --tunnel   also open the public Cloudflare link (needs --detach)
+#   (other flags are passed straight to run.sh)
 set -Eeuo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
+
+with_tunnel=0
+pass_args=()
+for arg in "$@"; do
+  case "$arg" in
+    --tunnel) with_tunnel=1 ;;
+    *) pass_args+=("$arg") ;;
+  esac
+done
 
 log() { printf '[startup %s] %s\n' "$(date '+%H:%M:%S')" "$*"; }
 fail() { log "ERROR: $*"; exit 1; }
@@ -61,4 +73,13 @@ else
   log "reusing the existing build ($stamp)"
 fi
 
-exec bash "$ROOT/.scripts/run.sh" "$@"
+if [[ "$with_tunnel" -eq 1 && " ${pass_args[*]-} " != *" --detach "* ]]; then
+  log "ERROR: --tunnel needs --detach (a foreground stack would never reach the tunnel step)"
+  exit 1
+fi
+
+bash "$ROOT/.scripts/run.sh" "${pass_args[@]-}"
+
+if [[ "$with_tunnel" -eq 1 ]]; then
+  exec bash "$ROOT/.scripts/tunnel.sh" --detach
+fi

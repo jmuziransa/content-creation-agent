@@ -117,3 +117,7 @@ apps/web/node_modules/
 .dev-logs/
 *.tsbuildinfo
 .next/
+
+# The checked-in Claude config (.claude/) carries its own assets and data
+# files; the media rules above would otherwise strip them.
+!.claude/**

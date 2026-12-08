@@ -1,5 +1,14 @@
 # Content Creation Agent
 
+> ### 📦 You are on the `support` branch
+> This branch carries the **vendored support-repos library** in [`support/`](support/) — every
+> upstream repo we researched and reuse (MoneyPrinterTurbo, the stickman repos, openshorts,
+> yt-dlp, …) as a browsable folder at its exact upstream commit. The index with a summary of
+> each repo, the manifest and the update script live in
+> **[support/README.md](support/README.md)**.
+>
+> The application source is identical to `master` — see below for the app itself.
+
 **The self-hosted, mode-locked, multi-channel, multi-platform content studio — one console for every channel, with your approval on every video.**
 
 It logs you into one global dashboard, lets you add channels that each lock a **niche, platforms, formats, one visual mode, one harness, one engine**, and then run that mode's own pipeline — plan → script → narration → render → review → publish — on your own machine. Config and secrets live encrypted in Postgres, never in `.env`. Analytics roll up globally and per channel.

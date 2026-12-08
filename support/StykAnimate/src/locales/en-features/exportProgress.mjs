@@ -1,0 +1,22 @@
+export default Object.freeze({
+  "exportProgress.preparingAnimation": "Preparing animation…",
+  "exportProgress.exportProgress": "Export progress",
+  "exportProgress.rendered": "Rendered",
+  "exportProgress.leftToRender": "Left to render",
+  "exportProgress.elapsed": "Elapsed",
+  "exportProgress.message0s": "0s",
+  "exportProgress.estRemaining": "Est. remaining",
+  "exportProgress.cancelExport": "Cancel export",
+  "exportProgress.cancelling": "Cancelling…",
+  "exportProgress.savingYourFile": "Saving your file…",
+  "exportProgress.finishingYourFile": "Finishing your file…",
+  "exportProgress.buildingGifColors": "Building GIF colors…",
+  "exportProgress.encodingFrames": "Encoding frames…",
+  "exportProgress.renderingFrames": "Rendering frames…",
+  "exportProgress.chooseWhereToSave": "Choose where to save.",
+  "exportProgress.allFramesRendered": "All frames rendered.",
+  "exportProgress.processing": "Processing",
+  "exportProgress.rendering": "Rendering",
+  "exportProgress.frameProgress": "{stage} frame {frame} of {total} · Animation frame {sourceFrame}",
+  "exportProgress.passProgress": "Pass {pass} of {total}"
+});

@@ -1,0 +1,5 @@
+# Pinned Python packages for packaging: the offline video encoder that
+# scripts/stage-video-encoder.py stages (npm run build:video-encoder).
+# Build on each target OS/architecture. The Pivot codec is a WebAssembly
+# module (node scripts/engine-build.mjs) and needs no Python.
+imageio-ffmpeg==0.6.0

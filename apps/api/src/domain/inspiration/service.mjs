@@ -357,20 +357,67 @@ export async function createTarget({ url, niche }, { userId }) {
   });
   await audit({ userId, action: 'inspiration.create', targetType: 'inspiration_target', targetId: tid, detail: { url: parsed.videosUrl }, ip: null });
   // analyze in the background; the UI polls
-  runAnalysis(tid, parsed.videosUrl).catch(() => {});
+  runAnalysis(tid, parsed.videosUrl, parsed.ref).catch(() => {});
   return { id: tid };
 }
 
-async function runAnalysis(tid, videosUrl) {
+// ── upload dates via the channel's RSS feed ───────────────────────────────
+// Flat-playlist metadata carries no upload dates, so cadence would be null.
+// The channel's RSS feed lists the latest 15 videos WITH <published> dates —
+// enough to estimate the upload cadence and date the recent videos.
+
+async function enrichUploadDates(videos, videosUrl, ref) {
+  try {
+    let cid = null;
+    if (typeof ref === 'string' && ref.startsWith('UC')) cid = ref; // /channel/UC… links
+    if (!cid) {
+      const withChannel = videos.find(v => v.channel_id || v.uploader_id);
+      cid = withChannel?.channel_id || withChannel?.uploader_id || null;
+    }
+    if (!cid && videosUrl) {
+      // resolve from the channel page (@handle and legacy /c/ or /user/ URLs)
+      const res = await fetch(videosUrl, {
+        headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
+        signal: AbortSignal.timeout(15_000)
+      });
+      if (res.ok) {
+        const html = await res.text();
+        cid = html.match(/itemprop="identifier" content="(UC[A-Za-z0-9_-]{20,})"/)?.[1]
+          || html.match(/"externalId":"(UC[A-Za-z0-9_-]{20,})"/)?.[1] || null;
+      }
+    }
+    if (!cid) return null;
+    const res = await fetch(`https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(cid)}`, {
+      headers: { 'user-agent': 'Mozilla/5.0 (compatible; content-creation-agent)' },
+      signal: AbortSignal.timeout(15_000)
+    });
+    if (!res.ok) return null;
+    const xml = await res.text();
+    const dates = new Map();
+    for (const m of xml.matchAll(/<yt:videoId>([\w-]{6,})<\/yt:videoId>[\s\S]*?<published>([^<]+)<\/published>/g)) {
+      const ts = Math.floor(Date.parse(m[2]) / 1000);
+      if (Number.isFinite(ts)) dates.set(m[1], ts);
+    }
+    for (const v of videos) {
+      if (v.id && dates.has(v.id)) v.timestamp = dates.get(v.id);
+    }
+    const title = xml.match(/<title>([^<]{1,120})<\/title>/)?.[1] || null;
+    return title;
+  } catch { /* dates and name are best-effort */ return null; }
+}
+
+async function runAnalysis(tid, videosUrl, ref) {
   try {
     const videos = await fetchChannelVideos(videosUrl);
+    const rssChannelName = await enrichUploadDates(videos, videosUrl, ref);
     const nameGuess = videos.find(v => v.channel || v.uploader);
+    const channelName = (rssChannelName || nameGuess?.channel || nameGuess?.uploader || '').slice(0, 120) || null;
     const formula = extractFormula(videos);
     await query({
       text: `UPDATE inspiration_targets
              SET status='ready', formula=$1, video_count=$2, channel_name=$3, completed_at=now()
              WHERE id=$4`,
-      values: [JSON.stringify(formula), formula.videoCount, (nameGuess?.channel || nameGuess?.uploader || '').slice(0, 120) || null, tid]
+      values: [JSON.stringify(formula), formula.videoCount, channelName, tid]
     });
   } catch (err) {
     await query({

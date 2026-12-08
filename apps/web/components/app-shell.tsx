@@ -26,7 +26,8 @@ export interface ChannelSummary {
 const MAIN_NAV = [
   { href: "/overview", label: "Overview", icon: "◈" },
   { href: "/clips", label: "Clip Studio", icon: "✂" },
-  { href: "/notifications", label: "Notifications", icon: "●" }
+  { href: "/notifications", label: "Notifications", icon: "●" },
+  { href: "/inspiration", label: "Inspiration", icon: "✦" }
 ];
 
 /** The user-block quick menu — Settings sits AFTER Audit log. */

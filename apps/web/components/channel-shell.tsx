@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useApi } from "@/lib/api";
 import { AuthGate } from "@/components/auth-gate";
+import { MODE_META } from "@/components/mode-views";
 
 // Shared channel-scoped shell: loads the channel, renders the header band
 // (name · status · mode · content type) followed by the channel page TABS
@@ -48,6 +49,8 @@ function contentType(channel: any): string {
 function ChannelHeader({ channel, channelId }: { channel: any; channelId: string }) {
   const pathname = usePathname();
   const modeLabel = String(channel.mode_id || "").replace(/_/g, " ");
+  // mode accent: every mode owns a color, carried through the header chip
+  const accent = MODE_META[channel.mode_id]?.accent || "#9bd94e";
   return (
     <div className="border-b border-[#35322d] bg-[#16120c]/40">
       <div className="max-w-7xl mx-auto px-6 pt-5">
@@ -57,7 +60,7 @@ function ChannelHeader({ channel, channelId }: { channel: any; channelId: string
             <h1 className="t-heading-md text-white">{channel.name}</h1>
             <span className={`chip ${channel.status === "active" ? "chip-ok" : "chip-warn"}`}>{channel.status}</span>
             {/* brief mode box: mode only — the engine is implied (one engine per mode) */}
-            <span className="chip chip-lime">mode · {modeLabel}</span>
+            <span className="chip" style={{ color: accent, borderColor: `${accent}66` }}>mode · {modeLabel}</span>
             <span className="chip">{contentType(channel)}</span>
           </div>
           <p className="t-caption max-w-md truncate">{channel.description || channel.slug}</p>

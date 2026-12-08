@@ -3,9 +3,11 @@
 import Link from "next/link";
 import { useEffect } from "react";
 import { useApi, fmt, fmtWatchTime, fmtDuration, timeAgo } from "@/lib/api";
+import { ModeStudio } from "@/components/mode-views";
 
-// Channel overview: live KPIs (auto-syncing), pipeline status, next
-// publishes, recent productions (plan §12.2).
+// Channel overview: live KPIs (auto-syncing), the MODE STUDIO band (each of
+// the 8 engines renders its own accent, KPIs and panels — user call), pipeline
+// status, next publishes, recent productions (plan §12.2).
 export function ChannelOverviewBody({ channelId, channel }: { channelId: string; channel: any }) {
   const analyticsQ = useApi<any>(`/api/channels/${channelId}/analytics`);
   const productionsQ = useApi<any>(`/api/channels/${channelId}/productions`);
@@ -42,6 +44,9 @@ export function ChannelOverviewBody({ channelId, channel }: { channelId: string;
         <Kpi label="Cost mode" value={channel.cost_mode || "standard"} />
         <Kpi label="Awaiting review" value={String(needsReview.length)} highlight={needsReview.length > 0} />
       </div>
+
+      {/* the mode studio — every engine renders its own band here */}
+      <ModeStudio channel={channel} />
 
       <div className="grid lg:grid-cols-2 gap-5 mt-8">
         {/* pipeline status */}

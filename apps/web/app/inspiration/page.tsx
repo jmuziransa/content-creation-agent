@@ -86,6 +86,15 @@ function AddTarget({ refresh }: { refresh: () => void }) {
     } finally { setBusy(false); }
   }
 
+  // QA round 2: one-click example channels — real, public, fast to analyze
+  // (public metadata only). Clicking fills the form instead of submitting.
+  const EXAMPLES = [
+    { label: "MrBeast", url: "https://www.youtube.com/@MrBeast" },
+    { label: "Veritasium", url: "https://www.youtube.com/@veritasium" },
+    { label: "Ali Abdaal", url: "https://www.youtube.com/@aliabdaal" },
+    { label: "The Plain Bagel (finance)", url: "https://www.youtube.com/@ThePlainBagel" }
+  ];
+
   return (
     <div className="card p-5 mt-6">
       <div className="flex flex-col sm:flex-row gap-3">
@@ -107,7 +116,26 @@ function AddTarget({ refresh }: { refresh: () => void }) {
           {busy ? "queueing…" : "Analyze channel"}
         </button>
       </div>
+      <div className="flex flex-wrap items-center gap-2 mt-3">
+        <span className="t-caption text-[#8a8781]">try one:</span>
+        {EXAMPLES.map(x => (
+          <button key={x.url} className="chip cursor-pointer" title={x.url}
+            onClick={() => { setUrl(x.url); setError(null); }}>
+            {x.label}
+          </button>
+        ))}
+      </div>
       {error && <p className="t-caption text-red-400 mt-2">{error}</p>}
+
+      {/* QA round 2: a short preview of what the analysis returns, so the
+          first run doesn't feel like a leap of faith */}
+      <div className="mt-4 pt-4 border-t border-[#35322d] flex flex-wrap gap-2">
+        <span className="t-caption text-[#8a8781]">you get:</span>
+        {[
+          "uploads / week", "median video length", "shorts share",
+          "dominant title formula", "recurring topic clusters", "top performers", "tuned briefs for your niche"
+        ].map(x => <span key={x} className="chip">{x}</span>)}
+      </div>
     </div>
   );
 }

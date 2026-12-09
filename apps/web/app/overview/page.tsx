@@ -61,7 +61,10 @@ function Overview() {
       {/* KPI row */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 mt-8">
         <Kpi label="Views · 30d" value={fmt(t.views)} />
-        <Kpi label="Watch time" value={fmtWatchTime(t.watch_time)} />
+        {/* QA round 2: extreme watch-time reads like a bug at first glance —
+            tag the seeded demo numbers instead of explaining them away */}
+        <Kpi label="Watch time" value={fmtWatchTime(t.watch_time)}
+          demo={Number(t.watch_time || 0) > 720 * 3600} />
         <Kpi label="Likes" value={fmt(t.likes)} />
         <Kpi label="Estimated revenue" value={t.revenue ? `$${fmt(t.revenue)}` : "—"} note="estimate — platform sync refines it" />
         <Kpi label="Platforms live" value={String(analytics?.platformsLive ?? 0)} note={platformsLiveNote(analytics)} />
@@ -146,6 +149,18 @@ function Overview() {
       ) : (
         <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-5">
           {channels.map((c: any) => <ChannelCard key={c.id} c={c} />)}
+          {/* QA round 2: with only a channel or two the grid ends abruptly —
+              a dashed CTA tile keeps "+ Add channel" one click away */}
+          {channels.length < 3 && (
+            <Link href="/channels/new"
+              className="card p-6 border-dashed border-[#4d4a46] hover:border-[#ccff00] grid place-items-center min-h-[150px] group">
+              <div className="text-center">
+                <div className="t-heading-lg text-[#ccff00] group-hover:scale-110 transition-transform">+</div>
+                <div className="t-body-md text-[#d9d9d9] mt-1">Add channel</div>
+                <div className="t-caption text-[#8a8781] mt-1">pick a mode, lock formats, connect platforms</div>
+              </div>
+            </Link>
+          )}
         </div>
       )}
     </main>
@@ -157,11 +172,18 @@ function platformsLiveNote(analytics: any): string {
   return platforms.length ? `connected: ${platforms.join(", ")}` : "connect a platform in channel settings";
 }
 
-function Kpi({ label, value, note }: { label: string; value: string; note?: string }) {
+function Kpi({ label, value, note, demo }: { label: string; value: string; note?: string; demo?: boolean }) {
   return (
     <div className="card p-5">
       <div className="t-caption">{label}</div>
-      <div className="t-heading-lg mt-1">{value}</div>
+      <div className="t-heading-lg mt-1 flex items-center gap-2 flex-wrap">
+        {value}
+        {demo && (
+          <span className="chip !text-[10px]" title="seeded demo figures — connect real platform accounts in channel settings to replace them">
+            demo data
+          </span>
+        )}
+      </div>
       {note && <div className="t-caption text-[#8a8781] mt-1" title={note}>{note}</div>}
     </div>
   );

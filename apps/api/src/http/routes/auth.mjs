@@ -31,6 +31,39 @@ export function authRouter() {
     res.json({ user: { id: userId, email, name, role: 'owner' }, csrfToken: session.csrfToken });
   }));
 
+  // ── invite redemption (public — the invitee has no session yet) ───────
+  // QA round 2: admin creates the account with a link; the invitee opens
+  // /login?invite=TOKEN, sees this email, sets a password, lands logged in.
+  router.get('/invite/:token', h(async (req, res) => {
+    const row = await one({
+      text: `SELECT id, email, name, role FROM users WHERE invite_token=$1`,
+      values: [String(req.params.token || '').slice(0, 100)]
+    });
+    if (!row) return res.status(404).json({ error: 'invite not found or already used' });
+    res.json({ valid: true, email: row.email, name: row.name, role: row.role });
+  }));
+
+  router.post('/invite/redeem',
+    rateLimit({ key: r => `invite:${r.ip}`, limit: 10, windowMs: 15 * 60_000 }),
+    h(async (req, res) => {
+      const { token, password } = req.body || {};
+      if (!password || String(password).length < 12) return res.status(400).json({ error: 'password must be at least 12 characters' });
+      const row = await one({
+        text: `SELECT id, email FROM users WHERE invite_token=$1`,
+        values: [String(token || '').slice(0, 100)]
+      });
+      if (!row) return res.status(404).json({ error: 'invite not found or already used' });
+      await query({
+        text: `UPDATE users SET password_hash=$2, invite_token=NULL, updated_at=now() WHERE id=$1`,
+        values: [row.id, hashPassword(String(password))]
+      });
+      await audit({ userId: row.id, action: 'user.invite.redeem', targetType: 'user', targetId: row.id, ip: req.ip });
+      const session = await createSession(row.id, req);
+      setSessionCookie(res, session.token);
+      res.json({ ok: true, email: row.email });
+    })
+  );
+
   router.post('/login', rateLimit({ key: r => `login:${r.ip}:${r.body?.email || ''}`, limit: 5, windowMs: 15 * 60_000 }), h(async (req, res) => {
     const { email, password } = req.body || {};
     const user = await one({ text: `SELECT * FROM users WHERE email=$1`, values: [String(email || '').toLowerCase()] });

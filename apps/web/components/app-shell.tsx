@@ -25,11 +25,44 @@ export interface ChannelSummary {
 }
 
 const MAIN_NAV = [
-  { href: "/overview", label: "Overview", icon: "◈" },
-  { href: "/clips", label: "Clip Studio", icon: "✂" },
-  { href: "/notifications", label: "Notifications", icon: "●" },
-  { href: "/inspiration", label: "Inspiration", icon: "✦" }
-];
+  { href: "/overview", label: "Overview", icon: "grid" },
+  { href: "/clips", label: "Clip Studio", icon: "clapper" },
+  { href: "/notifications", label: "Notifications", icon: "bell" },
+  { href: "/inspiration", label: "Inspiration", icon: "bulb" }
+] as const;
+
+/* Distinctive sidebar icons (QA round 2): grid → dashboard, clapperboard →
+   video editing, bell → notifications, lightbulb → ideas. Stroke uses
+   currentColor so the lime accent and active states keep working. */
+function NavIcon({ name }: { name: string }) {
+  const svg = { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", "aria-hidden": true } as const;
+  if (name === "grid") return (
+    <svg {...svg}>
+      <rect x="3.5" y="3.5" width="7" height="7" rx="1.5" stroke="currentColor" strokeWidth="1.6" />
+      <rect x="13.5" y="3.5" width="7" height="7" rx="1.5" stroke="currentColor" strokeWidth="1.6" />
+      <rect x="3.5" y="13.5" width="7" height="7" rx="1.5" stroke="currentColor" strokeWidth="1.6" />
+      <path d="M13.5 13.5h7v7h-7z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+    </svg>
+  );
+  if (name === "clapper") return (
+    <svg {...svg}>
+      <path d="M4 9v10a1.5 1.5 0 0 0 1.5 1.5h13A1.5 1.5 0 0 0 20 19V9" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+      <path d="M4.4 4.6l15.2 2.3M6.8 4.9l2.3 3.9M11.9 5.7l2.3 3.9M17 6.5l2 3.4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  );
+  if (name === "bell") return (
+    <svg {...svg}>
+      <path d="M12 3a6 6 0 0 0-6 6v3.5l-1.6 3.2a1 1 0 0 0 .9 1.4h13.4a1 1 0 0 0 .9-1.4L18 12.5V9a6 6 0 0 0-6-6Z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+      <path d="M9.5 19a2.5 2.5 0 0 0 5 0" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  );
+  return (
+    <svg {...svg}>
+      <path d="M12 3a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.2h5c0-.9.4-1.7 1.1-2.2A6 6 0 0 0 12 3Z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+      <path d="M9.5 19h5M10.5 21.5h3" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  );
+}
 
 /** The user-block quick menu — Settings sits AFTER Audit log. */
 const USER_MENU: Array<[string, string]> = [
@@ -108,7 +141,7 @@ export function AppShell({ channels, children }: { channels: ChannelSummary[]; c
                   title={item.label}
                   className={`nav-link flex items-center ${collapsed ? "justify-center px-0" : "gap-3 px-3"} py-2.5 rounded-lg t-body-md ${active ? "bg-[#1c180d] text-white" : "text-[#d9d9d9] hover:bg-[#1c180d]"}`}
                 >
-                  <span className="text-[#ccff00] w-4 text-center">{item.icon}</span>
+                  <span className="text-[#ccff00] w-4 grid place-items-center shrink-0"><NavIcon name={item.icon} /></span>
                   {!collapsed && item.label}
                 </Link>
               );
@@ -183,6 +216,7 @@ function TopBar({ channelName }: { channelName: string | null }) {
 export function NotificationBell({ compact = false }: { compact?: boolean }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const router = useRouter();
   const { data, refresh } = useApi<any>("/api/notifications");
   const items = (data?.notifications || []).slice(0, 6);
   const unread = (data?.notifications || []).filter((n: any) => n.status === "unread").length;
@@ -212,6 +246,18 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
       await api(`/api/notifications/${id}/read`, { method: "POST" });
       refresh();
     } catch { /* leave unread */ }
+  }
+
+  // clicking a dropdown row marks it read and — when it is channel-scoped —
+  // deep-links to the right channel page (QA round 2)
+  async function openItem(n: any) {
+    markRead(n.id).catch(() => {});
+    if (n.channel_id) {
+      setOpen(false);
+      router.push(String(n.type || "").includes("review")
+        ? `/channels/${n.channel_id}/pipeline`
+        : `/channels/${n.channel_id}/overview`);
+    }
   }
 
   return (
@@ -248,8 +294,9 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
               {items.map((n: any) => (
                 <button
                   key={n.id}
-                  onClick={() => markRead(n.id)}
-                  className={`text-left px-2 py-2 rounded-lg hover:bg-[#1c180d] ${n.status === "unread" ? "bg-[#1c180d]/60" : "opacity-60"}`}
+                  onClick={() => openItem(n)}
+                  title={n.channel_id ? "open channel" : "mark as read"}
+                  className={`text-left px-2 py-2 rounded-lg hover:bg-[#1c180d] w-full ${n.status === "unread" ? "bg-[#1c180d]/60" : "opacity-60"}`}
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${n.level === "error" ? "bg-[#ff6b5e]" : n.level === "warn" ? "bg-[#e8b35a]" : n.level === "success" ? "bg-[#9bd94e]" : "bg-[#4d4a46]"}`} />

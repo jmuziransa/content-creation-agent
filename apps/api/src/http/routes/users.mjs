@@ -18,12 +18,28 @@ export function usersRouter() {
   }));
 
   router.post('/', requireRole('admin'), h(async (req, res) => {
-    const { email, name, password, role = 'editor' } = req.body || {};
+    const { email, name, password, role = 'editor', mode = 'password' } = req.body || {};
     if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return res.status(400).json({ error: 'valid email required' });
-    if (!password || String(password).length < 12) return res.status(400).json({ error: 'password must be at least 12 characters' });
     if (!['owner', 'admin', 'editor', 'viewer'].includes(role)) return res.status(400).json({ error: 'invalid role' });
     if (role === 'owner') return res.status(403).json({ error: 'owner role cannot be created via API' });
     const uid = genId('usr');
+
+    // Invite-link mode (QA round 2): the account exists but cannot log in
+    // until the link is redeemed and a password set. The placeholder hash is
+    // random so the account is unusable without redemption.
+    if (mode === 'invite') {
+      const { randomBytes } = await import('node:crypto');
+      const inviteToken = randomBytes(24).toString('base64url');
+      await query({
+        text: `INSERT INTO users (id, email, name, password_hash, role, invite_token) VALUES ($1,$2,$3,$4,$5,$6)`,
+        values: [uid, String(email).toLowerCase(), String(name || '').trim(),
+          hashPassword(randomBytes(24).toString('base64url')), role, inviteToken]
+      });
+      await audit({ userId: req.user.id, action: 'user.create', targetType: 'user', targetId: uid, detail: { email, role, mode: 'invite' }, ip: req.ip });
+      return res.status(201).json({ id: uid, inviteToken, note: 'share the invite link — it sets a password on first use' });
+    }
+
+    if (!password || String(password).length < 12) return res.status(400).json({ error: 'password must be at least 12 characters' });
     await query({
       text: `INSERT INTO users (id, email, name, password_hash, role) VALUES ($1,$2,$3,$4,$5)`,
       values: [uid, String(email).toLowerCase(), String(name || '').trim(), hashPassword(password), role]

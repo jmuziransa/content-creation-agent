@@ -33,3 +33,11 @@ export async function listNotifications({ userId, unreadOnly = false, limit = 50
 export async function markRead(notificationId) {
   await query({ text: `UPDATE notifications SET status='read' WHERE id=$1`, values: [notificationId] });
 }
+
+// QA round 2: one click instead of N when a batch of notifications lands.
+export async function markAllRead(userId) {
+  await query({
+    text: `UPDATE notifications SET status='read' WHERE status='unread' AND (user_id IS NULL OR user_id=$1)`,
+    values: [userId]
+  });
+}

@@ -2,7 +2,8 @@ import { Router } from 'express';
 import { requireRole, h } from '../middleware.mjs';
 import {
   PROMPT_STAGES, listPrompts, savePrompt, activatePrompt,
-  listGoldenSamples, createGoldenSample, deleteGoldenSample, runGoldenSamples, seedDefaults
+  listGoldenSamples, createGoldenSample, deleteGoldenSample, runGoldenSamples, seedDefaults,
+  renderPrompt
 } from '../../domain/prompts/service.mjs';
 import { MODE_MANIFESTS } from '../../domain/modes/manifests.mjs';
 
@@ -32,6 +33,25 @@ export function promptsRouter() {
 
   router.post('/:id/activate', requireRole('admin'), h(async (req, res) => {
     res.json(await activatePrompt(req.params.id, { userId: req.user.id, ip: req.ip }));
+  }));
+
+  // QA round 2: test-render a template against a sample topic — the same
+  // renderer the pipeline uses, zero model calls, instant and deterministic.
+  // Open to any authenticated user (viewers included): it only substitutes
+  // variables, nothing is saved and no prompt is activated.
+  router.post('/test', h(async (req, res) => {
+    const { modeId = 'kinetic', template = '', topic = 'why the sky is blue' } = req.body || {};
+    if (!String(template).trim()) return res.status(400).json({ error: 'template required' });
+    if (String(template).length > 20_000) return res.status(400).json({ error: 'template too long' });
+    const rendered = renderPrompt(String(template), {
+      topic: String(topic).slice(0, 200) || 'why the sky is blue',
+      format: 'short',
+      durationSeconds: 45,
+      channelName: 'Demo channel',
+      niche: 'curious science',
+      mode: String(modeId).slice(0, 40)
+    });
+    res.json({ rendered, chars: rendered.length });
   }));
 
   router.get('/golden', h(async (req, res) => {

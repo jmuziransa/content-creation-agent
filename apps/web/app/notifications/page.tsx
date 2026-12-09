@@ -33,6 +33,16 @@ function Inbox() {
     } finally { setBusy(null); }
   }
 
+  // QA round 2: clear the whole unread batch in one click
+  const [markingAll, setMarkingAll] = useState(false);
+  async function markAll() {
+    setMarkingAll(true);
+    try {
+      await api("/api/notifications/read-all", { method: "POST" });
+      refresh();
+    } finally { setMarkingAll(false); }
+  }
+
   return (
     <main className="max-w-3xl mx-auto px-6 py-10">
       <div className="flex items-end justify-between flex-wrap gap-4">
@@ -40,7 +50,14 @@ function Inbox() {
           <h1 className="t-heading-lg">Notifications</h1>
           <p className="t-body-md text-[#8a8781] mt-1">review required · publish results · provider health · budgets · jobs</p>
         </div>
-        {unread.length > 0 && <span className="chip chip-warn">{unread.length} new</span>}
+        <div className="flex items-center gap-3">
+          {unread.length > 0 && <span className="chip chip-warn">{unread.length} new</span>}
+          {unread.length > 1 && (
+            <button className="btn-secondary" disabled={markingAll} onClick={markAll}>
+              {markingAll ? "Marking…" : "Mark all as read"}
+            </button>
+          )}
+        </div>
       </div>
 
       {all.length === 0 ? (
@@ -82,6 +99,11 @@ function Inbox() {
 }
 
 function Row({ n, busy, onRead, compact }: { n: any; busy?: boolean; onRead?: () => void; compact?: boolean }) {
+  // QA round 2: notifications are clickable — review requests go to the
+  // channel pipeline, everything channel-scoped to the channel overview.
+  const target = n.channel_id
+    ? (String(n.type || "").includes("review") ? `/channels/${n.channel_id}/pipeline` : `/channels/${n.channel_id}/overview`)
+    : null;
   return (
     <div className={`card ${compact ? "p-4" : "p-5"} ${n.status === "unread" ? "border-[#4d4a46]" : ""}`}>
       <div className="flex items-center gap-3 flex-wrap">
@@ -95,7 +117,13 @@ function Row({ n, busy, onRead, compact }: { n: any; busy?: boolean; onRead?: ()
         )}
         <span className="t-caption ml-auto">{timeAgo(n.created_at)}</span>
       </div>
-      <div className="t-body-md text-white mt-2">{n.title}</div>
+      {target ? (
+        <Link href={target} className="t-body-md text-white mt-2 block hover:text-[#ccff00]">
+          {n.title} <span className="t-caption a-lime ml-1">open →</span>
+        </Link>
+      ) : (
+        <div className="t-body-md text-white mt-2">{n.title}</div>
+      )}
       <div className="t-caption mt-1">{n.message}</div>
       {onRead && (
         <button className="btn-ghost mt-3" disabled={busy} onClick={onRead}>

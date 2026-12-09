@@ -32,6 +32,39 @@ function ytCookiesArgs() {
   }
 }
 
+// ── cookies.txt management (QA round 2) ────────────────────────────────────
+// The import already picks up data/yt-cookies.txt automatically (above); these
+// give the UI an upload control + status readout instead of asking people to
+// move files with a shell.
+export function cookiesStatus() {
+  const cookieFile = path.join(config.dataDir, 'yt-cookies.txt');
+  try {
+    const st = fs.statSync(cookieFile);
+    if (!st.isFile() || st.size === 0) return { present: false };
+    return { present: true, sizeBytes: st.size, updatedAt: st.mtime.toISOString() };
+  } catch {
+    return { present: false };
+  }
+}
+
+export function saveCookies(buffer) {
+  const text = String(buffer || '');
+  if (!/#\s*Netscape|youtube/i.test(text.slice(0, 4096))) {
+    const e = new Error('that does not look like a cookies.txt export (Netscape format, exported from a logged-in browser)');
+    e.status = 422;
+    throw e;
+  }
+  const cookieFile = path.join(config.dataDir, 'yt-cookies.txt');
+  fs.mkdirSync(path.dirname(cookieFile), { recursive: true });
+  fs.writeFileSync(cookieFile, buffer);
+  return cookiesStatus();
+}
+
+export function clearCookies() {
+  fs.rmSync(path.join(config.dataDir, 'yt-cookies.txt'), { force: true });
+  return { present: false };
+}
+
 function botCheckError(stderr) {
   return /Sign in to confirm|not a bot|cookies-from-browser|HTTP Error 429|Too Many Requests/i.test(String(stderr || ''));
 }
@@ -247,16 +280,56 @@ function extractThumbnail({ source, at, out }) {
 
 // ── Import job ──────────────────────────────────────────────────────────────
 
+// progress stages the UI can render while a job runs (QA round 2: the bare
+// "extracting…" chip gave no sense of where the job actually was)
+const STAGES = {
+  queued: 'queued',
+  meta: 'fetching video info',
+  subs: 'reading subtitles',
+  download: 'downloading video',
+  probe: 'probing uploaded file',
+  analyse: 'scoring moments',
+  cut: 'cutting clips',
+  done: 'done'
+};
+
+async function setStage(importId, stage) {
+  await query({ text: `UPDATE source_imports SET stage=$2 WHERE id=$1`, values: [importId, stage] });
+}
+
 export async function createImport({ url, count = 5, minDuration = 15, maxDuration = 60, variant = 'source' }, { userId, ip } = {}) {
   const videoId = parseYouTubeUrl(url);
   if (!videoId) { const e = new Error('provide a valid YouTube (or direct media) link'); e.status = 400; throw e; }
   const importId = genId('imp');
   await query({
-    text: `INSERT INTO source_imports (id, source_url, video_id, status, options) VALUES ($1,$2,$3,'processing',$4)`,
+    text: `INSERT INTO source_imports (id, source_url, video_id, status, stage, options) VALUES ($1,$2,$3,'processing','queued',$4)`,
     values: [importId, String(url).slice(0, 500), videoId, JSON.stringify({ count, minDuration, maxDuration, variant })]
   });
   await audit({ userId, action: 'clips.import', targetType: 'source_import', targetId: importId, ip });
   runImportJob(importId, { url, count, minDuration, maxDuration, variant }).catch(async e => {
+    await query({ text: `UPDATE source_imports SET status='failed', error=$2 WHERE id=$1`,
+      values: [importId, String(e.message).slice(0, 400)] });
+  });
+  return { id: importId, status: 'processing' };
+}
+
+// Direct video upload fallback (QA round 2): when YouTube bot-checks the
+// server IP, a local file skips yt-dlp entirely — no subtitles either, so
+// evenly spaced clips replace transcript-scored ones.
+export async function createUploadImport({ filename, buffer, count = 5, minDuration = 15, maxDuration = 60, variant = 'source' }, { userId, ip } = {}) {
+  if (!buffer || !buffer.length) { const e = new Error('empty upload'); e.status = 400; throw e; }
+  const importId = genId('imp');
+  const dir = path.join(config.dataDir, 'media', 'sources', importId);
+  fs.mkdirSync(dir, { recursive: true });
+  const safeName = String(filename || 'upload.mp4').replace(/[^\w.-]+/g, '_').slice(-80) || 'upload.mp4';
+  const localFile = path.join(dir, safeName);
+  fs.writeFileSync(localFile, buffer);
+  await query({
+    text: `INSERT INTO source_imports (id, source_url, video_id, status, stage, options, source_type) VALUES ($1,$2,$3,'processing','queued',$4,'upload')`,
+    values: [importId, `upload: ${safeName}`, 'local', JSON.stringify({ count, minDuration, maxDuration, variant })]
+  });
+  await audit({ userId, action: 'clips.import.upload', targetType: 'source_import', targetId: importId, ip });
+  runImportJob(importId, { url: null, localFile, count, minDuration, maxDuration, variant }).catch(async e => {
     await query({ text: `UPDATE source_imports SET status='failed', error=$2 WHERE id=$1`,
       values: [importId, String(e.message).slice(0, 400)] });
   });
@@ -268,47 +341,69 @@ async function runImportJob(importId, opts) {
   fs.mkdirSync(dir, { recursive: true });
   const base = path.join(dir, 'source');
 
-  const meta = await runJson(BIN.ytdlp, [
-    '--no-playlist', '--skip-download', '--dump-json', '--no-warnings',
-    ...ytCookiesArgs(),
-    '-f', 'bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720][ext=mp4]/best[ext=mp4]/best',
-    opts.url
-  ]).catch(() => null);
-  const title = meta?.title || 'source video';
-  const duration = meta?.duration || null;
-  const channelName = meta?.channel || meta?.uploader || null;
-  await query({ text: `UPDATE source_imports SET title=$2, duration_seconds=$3, channel_name=$4 WHERE id=$1`,
-    values: [importId, String(title).slice(0, 300), duration, channelName] });
+  let sourcePath, duration = null, cues = [], lang = 'en', title;
 
-  const subOut = path.join(dir, 'subs');
-  fs.mkdirSync(subOut, { recursive: true });
-  await run(BIN.ytdlp, [
-    '--no-playlist', '--skip-download', '--no-warnings',
-    ...ytCookiesArgs(),
-    '--write-auto-subs', '--write-subs', '--sub-langs', 'en.*,en',
-    '--sub-format', 'vtt/srt/best', '--convert-subs', 'vtt',
-    '-o', path.join(subOut, 'subs.%(ext)s'),
-    opts.url
-  ], { timeoutMs: 5 * 60_000 }).catch(e => { throw e; });
-  let vttFile = fs.readdirSync(subOut).find(f => f.endsWith('.vtt') || f.endsWith('.srt'));
-  if (!vttFile) { const e = new Error('no subtitles available for this video (try one with captions enabled)'); e.status = 422; throw e; }
-  const cues = parseVtt(fs.readFileSync(path.join(subOut, vttFile), 'utf8'));
-  if (!cues.length) { const e = new Error('subtitle track was empty'); e.status = 422; throw e; }
+  if (opts.localFile) {
+    // uploaded file: ffprobe for duration, no subtitles (evenly spaced
+    // clips come from the fallback path below), nothing to download
+    await setStage(importId, 'probe');
+    const probe = await runJson(BIN.ffprobe, [
+      '-v', 'error', '-show_entries', 'format=duration', '-of', 'json', opts.localFile
+    ]).catch(() => null);
+    title = path.basename(opts.localFile);
+    duration = Number(probe?.format?.duration) || null;
+    sourcePath = opts.localFile;
+    lang = 'local';
+    await query({ text: `UPDATE source_imports SET title=$2, duration_seconds=$3 WHERE id=$1`,
+      values: [importId, String(title).slice(0, 300), duration] });
+  } else {
+    await setStage(importId, 'meta');
+    const meta = await runJson(BIN.ytdlp, [
+      '--no-playlist', '--skip-download', '--dump-json', '--no-warnings',
+      ...ytCookiesArgs(),
+      '-f', 'bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720][ext=mp4]/best[ext=mp4]/best',
+      opts.url
+    ]).catch(() => null);
+    title = meta?.title || 'source video';
+    duration = meta?.duration || null;
+    const channelName = meta?.channel || meta?.uploader || null;
+    await query({ text: `UPDATE source_imports SET title=$2, duration_seconds=$3, channel_name=$4 WHERE id=$1`,
+      values: [importId, String(title).slice(0, 300), duration, channelName] });
 
-  await run(BIN.ytdlp, [
-    '--no-playlist', '--no-warnings',
-    ...ytCookiesArgs(),
-    '-f', 'bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720][ext=mp4]/best[ext=mp4]/best',
-    '--merge-output-format', 'mp4',
-    '-o', `${base}.%(ext)s`,
-    opts.url
-  ], { timeoutMs: 15 * 60_000 });
-  const source = fs.readdirSync(dir).find(f => f.startsWith('source.'));
-  if (!source) { const e = new Error('could not download the video'); e.status = 422; throw e; }
-  const sourcePath = path.join(dir, source);
+    await setStage(importId, 'subs');
+    const subOut = path.join(dir, 'subs');
+    fs.mkdirSync(subOut, { recursive: true });
+    await run(BIN.ytdlp, [
+      '--no-playlist', '--skip-download', '--no-warnings',
+      ...ytCookiesArgs(),
+      '--write-auto-subs', '--write-subs', '--sub-langs', 'en.*,en',
+      '--sub-format', 'vtt/srt/best', '--convert-subs', 'vtt',
+      '-o', path.join(subOut, 'subs.%(ext)s'),
+      opts.url
+    ], { timeoutMs: 5 * 60_000 }).catch(e => { throw e; });
+    let vttFile = fs.readdirSync(subOut).find(f => f.endsWith('.vtt') || f.endsWith('.srt'));
+    if (!vttFile) { const e = new Error('no subtitles available for this video (try one with captions enabled)'); e.status = 422; throw e; }
+    cues = parseVtt(fs.readFileSync(path.join(subOut, vttFile), 'utf8'));
+    if (!cues.length) { const e = new Error('subtitle track was empty'); e.status = 422; throw e; }
+    lang = vttFile.match(/\.([a-z-]+)\.(vtt|srt)$/)?.[1] || 'en';
 
-  const realDuration = duration || cues[cues.length - 1].end;
+    await setStage(importId, 'download');
+    await run(BIN.ytdlp, [
+      '--no-playlist', '--no-warnings',
+      ...ytCookiesArgs(),
+      '-f', 'bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720][ext=mp4]/best[ext=mp4]/best',
+      '--merge-output-format', 'mp4',
+      '-o', `${base}.%(ext)s`,
+      opts.url
+    ], { timeoutMs: 15 * 60_000 });
+    const source = fs.readdirSync(dir).find(f => f.startsWith('source.'));
+    if (!source) { const e = new Error('could not download the video'); e.status = 422; throw e; }
+    sourcePath = path.join(dir, source);
+  }
 
+  const realDuration = duration || (cues.length ? cues[cues.length - 1].end : 600);
+
+  await setStage(importId, 'analyse');
   const sentences = buildSentences(cues);
   const windows = pickClipWindows({
     sentences,
@@ -325,6 +420,7 @@ async function runImportJob(importId, opts) {
     }
   }
 
+  await setStage(importId, 'cut');
   const vertical = opts.variant === 'vertical';
   for (const w of windows) {
     const clipId = genId('clip');
@@ -344,8 +440,9 @@ async function runImportJob(importId, opts) {
   await query({
     text: `UPDATE source_imports SET status='ready', completed_at=now(),
            duration_seconds=COALESCE(duration_seconds,$2), transcript_lang=$3 WHERE id=$1`,
-    values: [importId, realDuration, vttFile.match(/\.([a-z-]+)\.(vtt|srt)$/)?.[1] || 'en']
+    values: [importId, realDuration, lang]
   });
+  await setStage(importId, 'done');
 }
 
 function reasonFor(w) {

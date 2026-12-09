@@ -7,13 +7,29 @@ import { api, useApi, timeAgo } from "@/lib/api";
 // Clip Studio (user call): paste a YouTube link → the backend downloads the
 // video + subtitles, analyzes the transcript, and cuts out multiple clip
 // windows. Built for podcast repurposing: pick a link, wait, get shorts.
+//
+// QA round 2 (9 Dec 2026): the import form now keeps the URL after submit,
+// failed imports show their real error and a Retry button, running jobs show
+// progress stages, and a cookies.txt manager + direct video upload cover the
+// "YouTube bot-checked this server" case.
+
+const STAGE_LABELS: Record<string, string> = {
+  queued: "queued…",
+  meta: "Fetching video info…",
+  subs: "Reading subtitles…",
+  download: "Downloading video…",
+  probe: "Probing uploaded file…",
+  analyse: "Scoring moments…",
+  cut: "Cutting clips…",
+  done: "Finishing up…"
+};
 
 export default function ClipsPage() {
   return <AuthGate><ClipStudio /></AuthGate>;
 }
 
 function ClipStudio() {
-  const { data: toolStatus } = useApi<any>("/api/clips/status");
+  const { data: toolStatus, refresh: refreshStatus } = useApi<any>("/api/clips/status");
   const { data: list, refresh, loading } = useApi<any>("/api/clips");
   const imports: any[] = list?.imports || [];
 
@@ -23,8 +39,11 @@ function ClipStudio() {
   const [maxDur, setMaxDur] = useState(60);
   const [variant, setVariant] = useState("vertical");
   const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
+  // the URL stays in the form after submit (QA round 2) — a failed import is
+  // common with YouTube bot checks, and retyping the link was pure friction.
   async function submit() {
     setBusy(true);
     setErr(null);
@@ -33,11 +52,29 @@ function ClipStudio() {
         method: "POST",
         body: JSON.stringify({ url, count, min_duration: minDur, max_duration: maxDur, variant })
       });
-      setUrl("");
       refresh();
     } catch (e: any) {
       setErr(e.message);
     } finally { setBusy(false); }
+  }
+
+  // direct video file fallback — same job flow, minus yt-dlp
+  async function uploadFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setUploading(true);
+    setErr(null);
+    try {
+      await api(`/api/clips/upload?count=${count}&min_duration=${minDur}&max_duration=${maxDur}&variant=${variant}`, {
+        method: "POST",
+        body: file,
+        headers: { "content-type": "application/octet-stream", "x-filename": file.name }
+      });
+      refresh();
+    } catch (e: any) {
+      setErr(e.message);
+    } finally { setUploading(false); }
   }
 
   return (
@@ -98,10 +135,27 @@ function ClipStudio() {
         </div>
 
         {err && <p className="t-body-md text-[#ff6b6b] mt-4">{err}</p>}
+
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-3 mt-5 pt-5 border-t border-[#35322d]">
+          {/* YouTube cookies: upload / status / clear */}
+          <CookiesManager status={toolStatus?.cookies} onChanged={refreshStatus} />
+          <span className="text-[#4d4a46]">|</span>
+          {/* direct upload fallback */}
+          <label className="cursor-pointer">
+            <input type="file" accept="video/mp4,video/webm,video/quicktime,video/x-matroska" className="hidden"
+              onChange={uploadFile} disabled={uploading} />
+            <span className="t-body-md text-[#d9d9d9] hover:text-white">
+              {uploading ? "Uploading…" : "⬆ or upload a video file"}
+              <span className="t-caption text-[#8a8781] ml-2">(bypasses YouTube entirely)</span>
+            </span>
+          </label>
+        </div>
+
         <p className="t-caption mt-4">
           Downloading + analysis runs in the background — a 30-minute podcast usually finishes in 2–5 minutes.
           Subtitle analysis scores hooks, questions, numbers and pace (openshorts/ApcH-style moment detection).
-          If the server IP is bot-checked by YouTube, drop a browser cookies.txt export at <span className="mono">data/yt-cookies.txt</span> — the import picks it up automatically.
+          If YouTube bot-checks this server, upload a cookies.txt export above, retry with it in place, or
+          upload the video file directly.
         </p>
       </div>
 
@@ -116,7 +170,7 @@ function ClipStudio() {
       ) : (
         <div className="flex flex-col gap-4">
           {imports.map(imp => (
-            <ImportRow key={imp.id} imp={imp} onChanged={refresh} />
+            <ImportRow key={imp.id} imp={imp} onChanged={refresh} onPrefill={u => setUrl(u)} />
           ))}
         </div>
       )}
@@ -124,11 +178,73 @@ function ClipStudio() {
   );
 }
 
-function ImportRow({ imp, onChanged }: { imp: any; onChanged: () => void }) {
+/* ── cookies.txt manager: status chip + upload + remove ─────────────── */
+
+function CookiesManager({ status, onChanged }: { status: any; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  async function upload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      await api("/api/clips/cookies", {
+        method: "POST",
+        body: file,
+        headers: { "content-type": "application/octet-stream" }
+      });
+      onChanged();
+    } catch (e: any) {
+      setErr(e.message);
+    } finally { setBusy(false); }
+  }
+
+  async function remove() {
+    setBusy(true);
+    setErr(null);
+    try {
+      await api("/api/clips/cookies", { method: "DELETE" });
+      onChanged();
+    } catch (e: any) {
+      setErr(e.message);
+    } finally { setBusy(false); }
+  }
+
+  return (
+    <div className="flex items-center gap-2 flex-wrap">
+      <span className={`inline-block w-2 h-2 rounded-full ${status?.present ? "bg-[#9bd94e]" : "bg-[#4d4a46]"}`} />
+      <span className="t-caption">
+        YouTube cookies:{" "}
+        {status?.present ? (
+          <span className="text-[#9bd94e]">
+            in place{status.updatedAt ? ` · uploaded ${timeAgo(status.updatedAt)}` : ""}
+          </span>
+        ) : (
+          <span className="text-[#8a8781]">none — needed if YouTube bot-checks this server</span>
+        )}
+      </span>
+      <input ref={inputRef} type="file" accept=".txt" className="hidden" onChange={upload} disabled={busy} />
+      <button className="chip cursor-pointer" disabled={busy}
+        onClick={() => status?.present ? remove() : inputRef.current?.click()}>
+        {busy ? "…" : status?.present ? "remove" : "upload cookies.txt"}
+      </button>
+      {err && <span className="t-caption text-[#ff6b6b]">{err}</span>}
+    </div>
+  );
+}
+
+function ImportRow({ imp, onChanged, onPrefill }: { imp: any; onChanged: () => void; onPrefill: (url: string) => void }) {
   const processing = imp.status === "processing";
-  const [open, setOpen] = useState(!processing && imp.status === "ready");
+  const failed = imp.status === "failed";
+  // failed rows open by default so the error is impossible to miss (QA round 2)
+  const [open, setOpen] = useState(!processing && (imp.status === "ready" || failed));
   const { data, refresh } = useApi<any>(open ? `/api/clips/${imp.id}` : null);
   const pollRef = useRef<any>(null);
+  const [retrying, setRetrying] = useState(false);
 
   useEffect(() => {
     if (!processing || !open) return;
@@ -145,6 +261,26 @@ function ImportRow({ imp, onChanged }: { imp: any; onChanged: () => void }) {
 
   const clips: any[] = data?.clips || [];
   const isVertical = imp.options?.variant === "vertical";
+  const error = (imp.status === "failed" ? imp.error : null) || (data?.status === "failed" ? data.error : null);
+
+  // retry: re-submit the same link + options as a fresh import
+  async function retry() {
+    setRetrying(true);
+    try {
+      await api("/api/clips", {
+        method: "POST",
+        body: JSON.stringify({
+          url: imp.source_url,
+          count: imp.options?.count ?? 5,
+          min_duration: imp.options?.minDuration ?? 15,
+          max_duration: imp.options?.maxDuration ?? 60,
+          variant: imp.options?.variant ?? "source"
+        })
+      });
+      onChanged();
+    } catch { /* the row's own error line will show the new failure */ }
+    finally { setRetrying(false); }
+  }
 
   return (
     <div className="card overflow-hidden">
@@ -156,10 +292,22 @@ function ImportRow({ imp, onChanged }: { imp: any; onChanged: () => void }) {
             {imp.duration_seconds ? `${fmtDur(imp.duration_seconds)} source · ` : ""}
             {imp.clip_count ?? clips.length} clips · {timeAgo(imp.created_at)}
           </div>
+          {/* the real error, right on the collapsed row (QA: "failed" alone
+              gave no clue what to do about it) */}
+          {failed && (
+            <div className={`t-caption mt-1 ${open ? "" : "text-[#ff6b6b]"} max-w-2xl`} title={error || undefined}>
+              {error ? <span className={open ? "" : "text-[#ff6b6b]"}>{error}</span> : "import failed"}
+            </div>
+          )}
         </button>
-        <span className={`chip ${imp.status === "ready" ? "chip-ok" : imp.status === "failed" ? "chip-error" : "chip-warn"}`}>
-          {imp.status === "processing" ? "extracting…" : imp.status}
+        <span className={`chip ${imp.status === "ready" ? "chip-ok" : failed ? "chip-error" : "chip-warn"}`}>
+          {processing ? (STAGE_LABELS[imp.stage] || "extracting…") : imp.status}
         </span>
+        {failed && imp.source_type !== "upload" && (
+          <button className="btn-secondary" disabled={retrying} onClick={retry}>
+            {retrying ? "Retrying…" : "Retry"}
+          </button>
+        )}
         <button className="btn-ghost" onClick={async () => {
           if (!confirm("Delete this import and its clips?")) return;
           await api(`/api/clips/${imp.id}`, { method: "DELETE" });
@@ -169,12 +317,19 @@ function ImportRow({ imp, onChanged }: { imp: any; onChanged: () => void }) {
 
       {open && (
         <div className="border-t border-[#35322d] p-5">
-          {data?.status === "failed" && (
-            <p className="t-body-md text-[#ff6b6b]">{data.error || "import failed"}</p>
+          {failed && (
+            <div className="flex flex-wrap items-center gap-4">
+              <p className="t-body-md text-[#ff6b6b] flex-1 min-w-[240px]">{error || "import failed"}</p>
+              {imp.source_type !== "upload" && (
+                <button className="btn-ghost" onClick={() => { onPrefill(imp.source_url); setOpen(false); }}>
+                  Put link back in the form
+                </button>
+              )}
+            </div>
           )}
-          {data?.status === "processing" && (
+          {processing && (
             <p className="t-body-md text-[#d9d9d9]">
-              Working — downloading video, reading subtitles, scoring moments and cutting clips…
+              {STAGE_LABELS[imp.stage] || "Working — downloading video, reading subtitles, scoring moments and cutting clips…"}
             </p>
           )}
           {clips.length > 0 && (

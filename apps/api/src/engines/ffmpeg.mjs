@@ -229,11 +229,19 @@ export async function gradientBackground({ width, height, seconds, colors, out, 
 }
 
 // ── Thumbnail from a frame of the video ─────────────────────────────────
-export async function thumbnailFromVideo({ video, atSeconds = 1, out, width = 1280, height = 720 }) {
+// By default the frame is grabbed at native resolution — the poster
+// method from the animation kit: the cover IS a frame of the video, not a
+// crop of it. (A fixed 1280x720 crop silently destroyed portrait videos.)
+// Pass width/height only when a specific size is genuinely wanted.
+export async function thumbnailFromVideo({ video, atSeconds = 1, out, width = null, height = null }) {
+  const vf = width && height
+    ? `scale=${width}:${height}:force_original_aspect_ratio=decrease`
+    : null;
   await runFfmpeg([
-    '-ss', String(atSeconds), '-i', video,
+    '-ss', String(atSeconds),
+    '-i', video,
     '-frames:v', '1',
-    '-vf', `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height}`,
+    ...(vf ? ['-vf', vf] : []),
     '-q:v', '2', out
   ]);
 }

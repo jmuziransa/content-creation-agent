@@ -173,10 +173,15 @@ export async function stageVoice(ctx) {
     scene.end = cursor + scene.duration_seconds;
     cursor = scene.end;
     if (res.words?.length) {
-      for (const w of res.words) {
+      // edge-tts cues are sentence-level → words are interpolated inside
+      // each cue's real span (kit-style silence anchoring; see
+      // harnesses/stickman/clock.mjs wordsFromCues)
+      const { wordsFromCues } = await import('../../../../harnesses/stickman/clock.mjs');
+      const wordEvents = wordsFromCues(res.words);
+      for (const w of wordEvents) {
         events.push({ start: scene.start + w.start, end: scene.start + w.end, word: w.word });
       }
-      scene.words = res.words;
+      scene.words = wordEvents;
     }
   }
   ctx.narrationEvents = events;
@@ -252,7 +257,10 @@ export async function stageCaptions(ctx) {
   fs.writeFileSync(ctx.assPath, writeKineticAss({
     events: ctx.narrationEvents,
     scenes: ctx.script.scenes.map(s => ({ start: s.start, end: s.end, narration: s.narration, on_screen: s.on_screen })),
-    width, height, style: ctx.formatRow.caption_style
+    width, height,
+    // word-timed captions, kit style: white text with a fat black stroke,
+    // hard-swapped on word starts. Engines may override (ctx.captionStyle).
+    style: ctx.captionStyle || 'hardswap'
   }));
   ctx.srtPath = path.join(ctx.dirs.run, 'captions.srt');
   fs.writeFileSync(ctx.srtPath, writeSrt({ scenes: ctx.script.scenes }));
@@ -471,14 +479,28 @@ export async function stageFinalize(ctx) {
   ctx.videoPath = finalPath;
   ctx.thumbnailPath = path.join(ctx.dirs.run, 'thumb.jpg');
 
-  // Thumbnail v2 (moviepy): a click-oriented composition — best-motion
-  // frame, darkened with a bottom gradient, the title in bold type and a
-  // format badge. Falls back to the plain frame grab when moviepy or the
-  // script is unavailable.
-  const title = ctx.packaging?.title || ctx.script?.title || '';
-  const scripted = await composeMoviepyThumbnail({ video: finalPath, out: ctx.thumbnailPath, title, badge: ctx.formatRow?.format === 'short' ? 'short' : '' });
-  if (!scripted) {
-    await thumbnailFromVideo({ video: finalPath, atSeconds: Math.min(1.2, ctx.totalDuration / 4), out: ctx.thumbnailPath }).catch(() => {});
+  // Thumbnail — a still pulled from the finished video (the kit's poster
+  // method: thumbnails and check frames are frames of the render itself,
+  // never separate artwork, so the cover always matches the content).
+  // Moment choice: a word-timed caption moment ~40% in (a speaking beat,
+  // not a walk-in or a cut), falling back to early seconds.
+  const words = ctx.narrationEvents || [];
+  const captionMoment = words.length
+    ? words[Math.floor(words.length * 0.4)]?.start + 0.15
+    : (ctx.totalDuration || 2) * 0.4;
+  const grabbed = await thumbnailFromVideo({
+    video: finalPath,
+    atSeconds: Math.min(Math.max(0.5, captionMoment), Math.max(1, (ctx.totalDuration || 2) - 0.5)),
+    out: ctx.thumbnailPath
+  }).then(() => true).catch(() => false);
+
+  // composed cover as the fallback only (darkened frame + title type)
+  if (!grabbed) {
+    const title = ctx.packaging?.title || ctx.script?.title || '';
+    const scripted = await composeMoviepyThumbnail({ video: finalPath, out: ctx.thumbnailPath, title, badge: ctx.formatRow?.format === 'short' ? 'short' : '' });
+    if (!scripted) {
+      await thumbnailFromVideo({ video: finalPath, atSeconds: Math.min(1.2, (ctx.totalDuration || 2) / 4), out: ctx.thumbnailPath }).catch(() => {});
+    }
   }
   return ctx;
 }

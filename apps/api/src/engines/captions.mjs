@@ -2,7 +2,7 @@
 // highlight, derived from the legacy kinetic-captions service. Styles:
 // kinetic-pop | karaoke-bold | clean-bottom | classic-srt.
 
-const ASS_HEADER = (width, height, font = 'Arial') => `[Script Info]
+const ASS_HEADER = (width, height, font = 'DejaVu Sans') => `[Script Info]
 ScriptType: v4.00+
 PlayResX: ${width}
 PlayResY: ${height}
@@ -18,6 +18,9 @@ Style: Plate,${font},46,&H00FFFFFF,&H0000CCFF,&H00000000,&H88000000,1,0,0,0,100,
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 `;
+// NB: default font is DejaVu Sans — an actually-installed font. 'Arial'
+// silently rendered NOTHING through libass on this system (captions were
+// written but never drawn).
 
 const LIME = '&H00CCFF00'; // active-word highlight (BGR)
 
@@ -35,7 +38,12 @@ function esc(s) {
 
 // events: [{ start, end, word }] — word timings (edge-tts subtitles)
 // scenes: [{ start, end, narration }] — scene-level if no word timings
+// style: kinetic-pop | karaoke-bold | clean-bottom | classic-srt |
+//         hardswap — the animated-shorts-kit caption language: 1–3
+//         lowercase words, hard swap on a word start, white bold with a
+//         fat black stroke, no highlight.
 export function writeKineticAss({ events, scenes = [], width = 1080, height = 1920, style = 'kinetic-pop' }) {
+  if (style === 'hardswap') return writeHardswapAss({ events, scenes, width, height });
   const lines = [ASS_HEADER(width, height)];
 
   if (events?.length) {
@@ -76,6 +84,56 @@ export function writeKineticAss({ events, scenes = [], width = 1080, height = 19
     }
   }
 
+  return lines.join('\n') + '\n';
+}
+
+// The kit's caption writer, ported: words are chunked 1–3 at a time, each
+// line shows the moment its first word starts, holds to last word end +
+// 0.6s or the next line — a hard swap, lowercase, white with a black
+// stroke, bottom-centered.
+function writeHardswapAss({ events, scenes, width, height }) {
+  const lines = [`[Script Info]
+ScriptType: v4.00+
+PlayResX: ${width}
+PlayResY: ${height}
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Hardswap,DejaVu Sans,${Math.round(height * 0.045)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,1,0,0,0,100,100,0,0,1,${Math.round(height * 0.006)},0,2,${Math.round(width * 0.08)},${Math.round(width * 0.08)},${Math.round(height * 0.06)},1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+`];
+  // no word timings → derive them from scene narration (length-weighted,
+  // anchored to the scene's real start/end — the same fallback the clock
+  // model uses)
+  const evs = events?.length ? events : [];
+  if (!evs.length && scenes?.length) {
+    for (const sc of scenes) {
+      const words = String(sc.narration || '').split(/\s+/).filter(Boolean);
+      const span = Math.max(0.5, (Number(sc.end) || 0) - (Number(sc.start) || 0));
+      const weights = words.map(w => Math.max(2, w.length));
+      const total = weights.reduce((a, b) => a + b, 0) || 1;
+      let cursor = Number(sc.start) || 0;
+      words.forEach((w, i) => {
+        const dur = (weights[i] / total) * span;
+        evs.push({ word: w, start: cursor, end: cursor + dur });
+        cursor += dur;
+      });
+    }
+  }
+
+  const CHUNK = 3;
+  for (let i = 0; i < evs.length; i += CHUNK) {
+    const chunk = evs.slice(i, i + CHUNK);
+    const start = chunk[0].start;
+    const nextStart = evs[i + CHUNK]?.start ?? Infinity;
+    const hold = chunk[chunk.length - 1].end + 0.6;
+    const text = chunk.map(w => esc(w.word).toLowerCase()).join(' ');
+    lines.push(`Dialogue: 0,${ts(start)},${ts(Math.min(hold, nextStart))},Hardswap,,0,0,0,,${text}`);
+  }
   return lines.join('\n') + '\n';
 }
 

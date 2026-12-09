@@ -5,9 +5,12 @@ import {
   stageCaptions, stageQA, stageConcat, stageFinalize
 } from '../../apps/api/src/pipeline/stages.mjs';
 import { stickmanSvgFor, framesStage } from '../_shared/index.mjs';
+import { shotsFramesStage } from './shots_frames.mjs';
 
 // Stickman engine — ONE mode, TWO render styles (user spec):
-//   variant 2d: flat stick-figure cast over SVG sets (always free)
+//   variant 2d: animated shots — word-timed clock, characters acting over
+//               local time, camera takes with push, gates before render
+//               (the animated-shorts-kit engine model, see docs/CLOCK_MODEL.md)
 //   variant 3d: stick-figure cast inside saturated 3D sets (Blender/EEVEE
 //               when installed, SVG-depth fallback otherwise)
 // The variant is chosen per video (channel default lives in
@@ -26,9 +29,16 @@ export class StickmanEngine extends ModeHarness {
       || ctx?.overrides?.stickman_variant
       || '2d';
     if (stage === 'svg_frames') {
-      const build = framesStage({ buildSvg: stickmanSvgFor, motion: variant === '3d' ? 'kenburns-depth' : 'kenburns' });
       ctx.variant = variant; // recorded on the production for reproducibility
-      return build(ctx);
+      // 2d renders animated shots from the clock; 3d keeps the depth-set
+      // ken-burns route. The animated stage also uses the stills path as
+      // its own guard fallback (narration > 75s).
+      const stillsStage = framesStage({ buildSvg: stickmanSvgFor, motion: variant === '3d' ? 'kenburns-depth' : 'kenburns' });
+      if (variant === '2d') {
+        ctx.captionStyle = 'hardswap'; // word-timed hard-swap captions (kit style)
+        return shotsFramesStage(ctx, { fallbackStage: stillsStage });
+      }
+      return stillsStage(ctx);
     }
     if (stage === 'concat') {
       const { concatSegments, mixAudio } = await import('../../apps/api/src/engines/ffmpeg.mjs');

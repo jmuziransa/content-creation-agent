@@ -29,8 +29,14 @@ production guide), `assets/stickman-whatif-studio/rater/RATER_PROMPT.md`
 ## Pipeline stages
 `plan → script → packaging → voice → scene_plan → svg_frames → concat → captions → finalize → qa`
 
-`svg_frames` builds one SVG per scene (`stickmanSvgFor` in
-`harnesses/_shared/index.mjs`, cast/pose constants from
-`packages/style-engines`), renders it to a PNG, and ken-burns it with the
-variant's motion style.
+`svg_frames` (variant **2d**) renders ANIMATED shots — the clock-model
+engine ported from the animated-shorts-kit (`docs/CLOCK_MODEL.md`):
+word timings from edge-tts drive the cut, characters act over local
+time (`clock.mjs`, `rig.mjs`), each shot gets a camera take with a slow
+push (`takes.mjs`), and gates clamp the staging before render
+(`gates.mjs`). Every frame is drawn and rasterized at 30 fps — no
+still-image ken-burns.
+
+Variant **3d** keeps the depth-set ken-burns route (one SVG per scene),
+as does any narration longer than the 75 s frame-budget guard.
 

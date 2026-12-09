@@ -470,7 +470,12 @@ function StepProviders({ mode, draft, set }: any) {
                   <span className="t-body-lg text-white capitalize">{cap}</span>
                   <span className={`chip ${level === "required" ? "chip-lime" : "chip-ok"}`}>{level}</span>
                 </div>
-                <button className="btn-ghost" onClick={() => { setAdding(cap); setForm((f: any) => ({ ...f, capability: cap })); }}>+ add provider</button>
+                {/* fresh form each open — a previously typed label/model/secret
+                    must not linger in the next "+ add provider" (QA note) */}
+                <button className="btn-ghost" onClick={() => {
+                  setAdding(cap);
+                  setForm({ capability: cap, providerId: "template", label: "", model: "", baseUrl: "", secret: "", priority: 60 });
+                }}>+ add provider</button>
               </div>
               {options.length === 0 ? (
                 <p className="t-caption mt-3">No {cap} providers yet — add one with the button above.</p>

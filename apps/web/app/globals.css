@@ -207,7 +207,6 @@ html, body {
 
 /* form fields */
 .field {
-  width: 100%;
   height: 44px;
   border-radius: 12px;
   background: #110e08;
@@ -216,6 +215,14 @@ html, body {
   font-family: var(--font-ui);
   font-size: 14px;
   padding: 0 14px;
+}
+/* Full width BY DEFAULT, but declared inside @layer base so Tailwind's
+   size utilities (w-32, sm:w-64 …) can override it. Unlayered CSS beats
+   layered utilities regardless of specificity — an unlayered width:100%
+   here silently beat sm:w-64, and the flex-basis:auto sibling then ate
+   the whole row, collapsing the Inspiration URL input to a sliver. */
+@layer base {
+  .field { width: 100%; }
 }
 .field:focus { border-color: #d9d9d9; outline: none; }
 select.field { appearance: none; }

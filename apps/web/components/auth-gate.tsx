@@ -8,11 +8,25 @@ import { AppShell } from "@/components/app-shell";
 // Auth guard for dashboard pages: redirects to /login when unauthenticated
 // (or /setup on first boot), loads the CSRF token for mutations, and mounts
 // the left side navigation shell.
+
+// The last successful /api/auth/me is cached at module level: client-side
+// navigation remounts this gate on every page, and re-fetching meant the
+// full-screen "Loading studio…" flash appeared on each navigation (QA
+// note). The cached session renders instantly; the fetch still runs and
+// straightens things out if the session actually changed.
+let meCache: any = null;
+
+export function clearAuthCache() {
+  meCache = null;
+}
+
 export function AuthGate({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { data: me, error } = useApi<any>("/api/auth/me");
+  const view = me || meCache;
 
   useEffect(() => {
+    if (me) meCache = me;
     if (!me) return;
     if (me.setupRequired) router.replace("/setup");
     else if (!me.user) router.replace("/login");
@@ -21,9 +35,12 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
 
   // 401 from /api/auth/me → login (in an effect, never during render)
   useEffect(() => {
-    if (error && String(error).includes("authentication")) router.replace("/login");
+    if (error && String(error).includes("authentication")) {
+      meCache = null;
+      router.replace("/login");
+    }
   }, [error, router]);
-  if (!me) {
+  if (!view) {
     return (
       <main className="min-h-screen bg-[#110e08] grid place-items-center">
         <div className="flex items-center gap-3 text-[#8a8781]">
@@ -33,9 +50,9 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
       </main>
     );
   }
-  if (me.setupRequired || !me.user) return null;
+  if (view.setupRequired || !view.user) return null;
 
-  return <Authed me={me}>{children}</Authed>;
+  return <Authed me={view}>{children}</Authed>;
 }
 
 function Authed({ me, children }: { me: any; children: React.ReactNode }) {

@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { AuthGate } from "@/components/auth-gate";
-import { api, useApi, timeAgo } from "@/lib/api";
+import { api, useApi, timeAgo, onNotificationsChanged } from "@/lib/api";
 
 // Notification inbox: the live (unread) items up top; everything already
 // read collapses into its own "Earlier notifications" section at the bottom
@@ -20,6 +20,10 @@ function Inbox() {
   const read = all.filter((n: any) => n.status !== "unread");
   const [busy, setBusy] = useState<string | null>(null);
   const [showEarlier, setShowEarlier] = useState(true);
+
+  // keep this inbox in sync when a notification is marked read elsewhere
+  // (header bell dropdown) — same event the bell listens to
+  useEffect(() => onNotificationsChanged(refresh), [refresh]);
 
   async function markRead(id: string) {
     setBusy(id);

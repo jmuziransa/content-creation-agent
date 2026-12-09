@@ -29,6 +29,13 @@ export async function api<T = any>(path: string, init: RequestInit = {}): Promis
     (err as any).data = data;
     throw err;
   }
+  // useApi instances don't share state — a mark-as-read on the notifications
+  // page never reached the header bell (QA: badge stayed stale until a full
+  // page refresh). After any notifications mutation, ping every mounted
+  // listener so all copies refetch at once.
+  if (method !== "GET" && method !== "HEAD" && path.startsWith("/api/notifications")) {
+    emitNotificationsChanged();
+  }
   return data as T;
 }
 
@@ -82,6 +89,23 @@ export function timeAgo(iso: string | null | undefined): string {
 
 // useApi hook: fetch on mount + manual refresh
 import { useCallback, useEffect, useState } from "react";
+
+// ── cross-instance notifications sync ────────────────────────────────
+// api() emits through this after any /api/notifications mutation; the
+// header bell, the inbox page and the overview each subscribe so their
+// copy of the data (and the unread badge) updates the moment something
+// is marked read anywhere in the app.
+type NotificationsListener = () => void;
+const notificationsListeners = new Set<NotificationsListener>();
+
+export function onNotificationsChanged(fn: NotificationsListener): () => void {
+  notificationsListeners.add(fn);
+  return () => { notificationsListeners.delete(fn); };
+}
+
+function emitNotificationsChanged() {
+  notificationsListeners.forEach(fn => fn());
+}
 
 export function useApi<T = any>(path: string | null, deps: unknown[] = []) {
   const [data, setData] = useState<T | null>(null);

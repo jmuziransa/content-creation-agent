@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { useApi, fmt, fmtWatchTime, timeAgo } from "@/lib/api";
+import { useApi, fmt, fmtWatchTime, timeAgo, onNotificationsChanged } from "@/lib/api";
 import { AuthGate } from "@/components/auth-gate";
 import { CHANNEL_TABS } from "@/components/channel-shell";
 
@@ -35,6 +35,10 @@ function Overview() {
     window.addEventListener("focus", syncAll);
     return () => { clearInterval(t); window.removeEventListener("focus", syncAll); };
   }, [analyticsQ, channelsQ, notifQ]);
+
+  // notification read somewhere else (bell, inbox) → refresh the copy here
+  // too, so the "N new" count and the activity list stay honest
+  useEffect(() => onNotificationsChanged(notifQ.refresh), [notifQ.refresh]);
 
   const reviewQueue = analytics?.reviewQueue || [];
   const notifications = (notif?.notifications || []).filter((n: any) => n.type !== "review_required").slice(0, 4);
@@ -92,8 +96,8 @@ function Overview() {
                     ? <img src={p.thumbnail_url} alt="" className="w-20 h-11 object-cover rounded shrink-0" />
                     : <span className="w-20 h-11 rounded bg-[#1c180d] shrink-0" />}
                   <div className="min-w-0 flex-1">
-                    <div className="t-body-md text-white truncate">{p.title}</div>
-                    <div className="t-caption truncate">{p.channel_name} · {timeAgo(p.created_at)}</div>
+                    <div className="t-body-md text-white truncate" title={p.title}>{p.title}</div>
+                    <div className="t-caption truncate" title={`${p.channel_name} · ${timeAgo(p.created_at)}`}>{p.channel_name} · {timeAgo(p.created_at)}</div>
                   </div>
                   <span className="chip chip-warn shrink-0">review</span>
                 </Link>
@@ -115,8 +119,8 @@ function Overview() {
                 <Link key={n.id} href="/notifications" className="flex items-start gap-3 tile p-3 hover:border-[#4d4a46]">
                   <span className={`w-1.5 h-1.5 rounded-full mt-2 shrink-0 ${n.level === "error" ? "bg-[#ff6b5e]" : n.level === "warn" ? "bg-[#e8b35a]" : n.level === "success" ? "bg-[#9bd94e]" : "bg-[#4d4a46]"}`} />
                   <div className="min-w-0 flex-1">
-                    <div className="t-body-md text-white truncate">{n.title}</div>
-                    <div className="t-caption truncate">{n.message}</div>
+                    <div className="t-body-md text-white truncate" title={n.title}>{n.title}</div>
+                    <div className="t-caption truncate" title={n.message}>{n.message}</div>
                   </div>
                   <span className="t-caption shrink-0">{timeAgo(n.created_at)}</span>
                 </Link>
@@ -158,7 +162,7 @@ function Kpi({ label, value, note }: { label: string; value: string; note?: stri
     <div className="card p-5">
       <div className="t-caption">{label}</div>
       <div className="t-heading-lg mt-1">{value}</div>
-      {note && <div className="t-caption text-[#8a8781] mt-1 truncate" title={note}>{note}</div>}
+      {note && <div className="t-caption text-[#8a8781] mt-1" title={note}>{note}</div>}
     </div>
   );
 }

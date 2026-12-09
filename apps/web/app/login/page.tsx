@@ -22,12 +22,18 @@ export default function LoginPage() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    setBusy(true);
     setError(null);
+    // noValidate on the form: browser-native tooltips fought the controlled
+    // inputs (QA note). We validate here instead, with one clear message.
+    if (!email.trim() || !password) {
+      setError("Enter your email and password.");
+      return;
+    }
+    setBusy(true);
     try {
       const res = await api("/api/auth/login", {
         method: "POST",
-        body: JSON.stringify({ email, password })
+        body: JSON.stringify({ email: email.trim(), password })
       });
       setCsrf(res.csrfToken);
       router.replace("/overview");
@@ -53,18 +59,25 @@ export default function LoginPage() {
           </div>
         )}
 
-        <form onSubmit={submit} className="card p-7 flex flex-col gap-4">
+        <form onSubmit={submit} noValidate className="card p-7 flex flex-col gap-4">
           <h1 className="t-heading-md">Log in</h1>
           <label className="flex flex-col gap-1.5">
             <span className="t-caption">Email</span>
-            <input className="field" type="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="owner@studio.local" autoComplete="email" />
+            <input className="field" type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="your email" autoComplete="email" inputMode="email" />
           </label>
           <label className="flex flex-col gap-1.5">
             <span className="t-caption">Password</span>
-            <input className="field" type="password" required value={password} onChange={e => setPassword(e.target.value)} placeholder="••••••••••••" autoComplete="current-password" />
+            <input className="field" type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="your password" autoComplete="current-password" />
           </label>
           {error && <p className="text-[13px] text-[#ff6b5e]">{error}</p>}
           <button className="btn-primary w-full mt-2" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
+          <button
+            type="button"
+            className="btn-ghost w-full"
+            onClick={() => { setEmail("owner@studio.local"); setPassword("studio-demo-2026"); setError(null); }}
+          >
+            Fill demo credentials
+          </button>
           <p className="t-caption">Demo sandbox: owner@studio.local / studio-demo-2026</p>
         </form>
 

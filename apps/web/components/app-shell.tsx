@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { api, useApi, timeAgo } from "@/lib/api";
+import { api, useApi, timeAgo, onNotificationsChanged } from "@/lib/api";
+import { clearAuthCache } from "@/components/auth-gate";
 
 // App shell v2 (user-directed layout):
 //   • Left side nav, COLLAPSIBLE (wide ⇄ icon-only). Brand on top, then
@@ -56,6 +57,7 @@ export function AppShell({ channels, children }: { channels: ChannelSummary[]; c
 
   async function logout() {
     await api("/api/auth/logout", { method: "POST" }).catch(() => {});
+    clearAuthCache(); // the cached session must not gate any page after logout
     router.replace("/login");
   }
 
@@ -191,6 +193,10 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
     return () => clearInterval(t);
   }, [refresh]);
 
+  // instant badge updates when a notification is marked read anywhere
+  // (inbox page, this dropdown, overview) — no page refresh needed
+  useEffect(() => onNotificationsChanged(refresh), [refresh]);
+
   // close on outside click
   useEffect(() => {
     if (!open) return;
@@ -226,7 +232,7 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
             </span>
           )}
         </span>
-        {!compact && <span className="text-[#d9d9d9">Notifications</span>}
+        {!compact && <span className="text-[#d9d9d9]">Notifications</span>}
       </button>
 
       {open && (

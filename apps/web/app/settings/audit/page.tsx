@@ -21,8 +21,14 @@ function Audit() {
   const [to, setTo] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
 
-  const actions = useMemo(() => [...new Set(entries.map((e: any) => e.action))].sort(), [entries]);
-  const users = useMemo(() => [...new Set(entries.map((e: any) => e.user_email || "system"))].sort(), [entries]);
+  const actions = useMemo(() => {
+    const list: string[] = entries.map((e: any) => String(e.action));
+    return [...new Set(list)].sort();
+  }, [entries]);
+  const users = useMemo(() => {
+    const list: string[] = entries.map((e: any) => String(e.user_email || "system"));
+    return [...new Set(list)].sort();
+  }, [entries]);
 
   const filtered = useMemo(() => entries.filter((e: any) => {
     if (action && e.action !== action) return false;
@@ -33,13 +39,14 @@ function Audit() {
   }), [entries, action, user, from, to]);
 
   function download(kind: "csv" | "json") {
-    const rows = filtered.map((e: any) => ({
-      when: new Date(e.created_at).toISOString(),
-      who: e.user_email || "system",
-      action: e.action,
-      target: `${e.target_type}:${e.target_id || ""}`,
-      detail: typeof e.detail === "string" ? e.detail : JSON.stringify(e.detail || {})
-    }));
+    const rows: Array<{ when: string; who: string; action: string; target: string; detail: string }> =
+      filtered.map((e: any) => ({
+        when: new Date(e.created_at).toISOString(),
+        who: e.user_email || "system",
+        action: e.action,
+        target: `${e.target_type}:${e.target_id || ""}`,
+        detail: typeof e.detail === "string" ? e.detail : JSON.stringify(e.detail || {})
+      }));
     let blob: Blob;
     if (kind === "json") {
       blob = new Blob([JSON.stringify(rows, null, 2)], { type: "application/json" });

@@ -79,7 +79,7 @@ function Providers() {
           <p className="t-body-md text-[#8a8781] mt-1">Global configs, encrypted at rest. Secrets are never returned by the API.</p>
         </div>
         <div className="flex items-center gap-3">
-          <button className="btn-secondary" disabled={sweep && sweep.done < sweep.total} onClick={testAllFree}>
+          <button className="btn-secondary" disabled={Boolean(sweep && sweep.done < sweep.total)} onClick={testAllFree}>
             {sweep && sweep.done < sweep.total
               ? `Testing ${sweep.done}/${sweep.total}…`
               : "Test all free providers"}

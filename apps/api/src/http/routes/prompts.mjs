@@ -49,7 +49,13 @@ export function promptsRouter() {
       durationSeconds: 45,
       channelName: 'Demo channel',
       niche: 'curious science',
-      mode: String(modeId).slice(0, 40)
+      mode: String(modeId).slice(0, 40),
+      // variables the other pipeline stages reference (plan → scenes,
+      // packaging → title, qa/stock_search → script) — supplied so a sample
+      // render is fully substituted instead of showing leftover {{vars}}
+      scenes: 5,
+      title: 'Why the sky is blue',
+      script: 'Narration sample used for test rendering.'
     });
     res.json({ rendered, chars: rendered.length });
   }));

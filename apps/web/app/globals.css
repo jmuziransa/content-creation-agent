@@ -308,3 +308,15 @@ textarea.field { height: auto; padding: 10px 14px; }
 /* markdown-ish link */
 .a-lime { color: #ccff00; text-decoration: none; border-bottom: 1px solid #4d4a46; }
 .a-lime:hover { border-color: #ccff00; }
+
+/* Clip Studio running-job progress fill (QA v4): lime barber-pole that
+   slides while a stage runs, so a slow download still feels alive. */
+.clip-progress-running {
+  background: repeating-linear-gradient(45deg, #ccff00 0 8px, #b2e000 8px 16px);
+  animation: clip-progress-slide 1s linear infinite;
+}
+@keyframes clip-progress-slide {
+  from { background-position: 0 0; }
+  to { background-position: 32px 0; }
+}
+@media (prefers-reduced-motion: reduce) { .clip-progress-running { animation: none; } }

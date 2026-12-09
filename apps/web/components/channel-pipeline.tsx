@@ -208,7 +208,8 @@ function ProductionCard({ channelId, p, onReview }: { channelId: string; p: any;
   );
 }
 
-function ReviewDialog({ channelId, productionId, onClose }: { channelId: string; productionId: string; onClose: () => void }) {
+// Also reused by the channel Content tab (QA v4) as the "View" dialog.
+export function ReviewDialog({ channelId, productionId, onClose }: { channelId: string; productionId: string; onClose: () => void }) {
   const { data, error, loading } = useApi<any>(`/api/channels/${channelId}/productions/${productionId}`);
   const [notes, setNotes] = useState("");
   const [visibility, setVisibility] = useState("public");

@@ -6,6 +6,7 @@ import { one, many, query } from '../src/db/pool.mjs';
 import { id as genId } from '../src/db/ids.mjs';
 import { hashPassword } from '../src/security/password.mjs';
 import { runMigrations } from '../src/db/migrate.mjs';
+import { config } from '../src/config.mjs';
 
 export async function main() {
   await runMigrations({ auto: true });
@@ -157,6 +158,108 @@ export async function main() {
            WHERE NOT EXISTS (SELECT 1 FROM notifications WHERE title='Welcome to the studio')`,
     values: [genId('ntf')]
   });
+
+  // ── Demo productions for the channel Content tab (QA v4) ──────────────
+  // A real MP4 + thumbnail per channel (ffmpeg lavfi — actual playable
+  // media, honestly labeled seeded demo) and a handful of productions in
+  // every lifecycle state, so the Content library has something true to
+  // show on a fresh boot. Idempotent: skips channels that already have
+  // productions.
+  {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const { execFile } = await import('node:child_process');
+    const { promisify } = await import('node:util');
+    const run = promisify(execFile);
+
+    const demoDir = path.join(config.dataDir, 'media', 'demo');
+    fs.mkdirSync(demoDir, { recursive: true });
+    const font = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf';
+    const daysAgo = n => new Date(Date.now() - n * 86400_000).toISOString();
+    const daysAhead = n => new Date(Date.now() + n * 86400_000).toISOString();
+
+    const assets = [
+      { slug: 'what-if-lab', color: '0x22304f', label: 'WHAT IF LAB', size: '360x640' },
+      { slug: 'money-curiosities', color: '0x3d2f4f', label: 'MONEY CURIOSITIES', size: '360x640' },
+      { slug: 'deep-divers', color: '0x24402f', label: 'DEEP DIVERS', size: '640x360' }
+    ];
+    const mediaBySlug = {};
+    for (const a of assets) {
+      const mp4 = path.join(demoDir, `${a.slug}.mp4`);
+      const jpg = path.join(demoDir, `${a.slug}.jpg`);
+      if (!fs.existsSync(mp4)) {
+        await run('ffmpeg', ['-y',
+          '-f', 'lavfi', '-i', `color=c=${a.color}:s=${a.size}:d=6`,
+          '-f', 'lavfi', '-i', 'sine=frequency=220:d=6',
+          '-vf', `drawtext=fontfile=${font}:text='${a.label}':fontcolor=white:fontsize=30:x=(w-text_w)/2:y=(h-text_h)/2`,
+          '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p',
+          '-c:a', 'aac', '-shortest', mp4
+        ]).catch(e => { throw new Error(`demo video render failed: ${e.message}`); });
+        await run('ffmpeg', ['-y', '-i', mp4, '-frames:v', '1', '-q:v', '4', jpg]).catch(() => {});
+      }
+      // production rows store paths relative to DATA_DIR (mediaUrl signs those)
+      mediaBySlug[a.slug] = {
+        video: `media/demo/${a.slug}.mp4`,
+        thumb: fs.existsSync(jpg) ? `media/demo/${a.slug}.jpg` : null
+      };
+    }
+
+    const bySlug = Object.fromEntries((await many({ text: `SELECT id, slug, mode_id, harness_id, engine_id FROM channels` })).map(r => [r.slug, r]));
+    const prodDefs = [
+      // What If Lab — published, scheduled, in review
+      { slug: 'what-if-lab', title: 'What if the Library of Alexandria never burned', days: 7, status: 'published', review: 'approved',
+        publishedAt: daysAgo(6), dur: 6, aspect: '9:16',
+        targets: [
+          { platform: 'youtube', status: 'published', publishedAt: daysAgo(6), url: 'https://youtu.be/demo-wif-alexandria' },
+          { platform: 'tiktok', status: 'published', publishedAt: daysAgo(6), url: 'https://www.tiktok.com/@demo/video/wif-alexandria' }
+        ] },
+      { slug: 'what-if-lab', title: 'What if humans hibernated like bears', days: 3, status: 'approved', review: 'approved', dur: 6, aspect: '9:16',
+        targets: [{ platform: 'youtube', status: 'queued', scheduledFor: daysAhead(2) }] },
+      { slug: 'what-if-lab', title: 'What if paper never reached Europe', days: 1, status: 'needs_review', review: 'pending', dur: 6, aspect: '9:16', targets: [] },
+      // Money Curiosities — published + failed publish
+      { slug: 'money-curiosities', title: 'Why your brain hates saving money', days: 5, status: 'published', review: 'approved',
+        publishedAt: daysAgo(4), dur: 6, aspect: '9:16',
+        targets: [{ platform: 'youtube', status: 'published', publishedAt: daysAgo(4), url: 'https://youtu.be/demo-mc-saving' }] },
+      { slug: 'money-curiosities', title: 'Why cashiers keep winning the lottery', days: 2, status: 'approved', review: 'approved', dur: 6, aspect: '9:16',
+        targets: [{ platform: 'tiktok', status: 'failed', error: 'upload rejected: token expired (seeded demo failure)' }] },
+      // Deep Divers — long-form published + draft
+      { slug: 'deep-divers', title: "Why perfect railroads don't work", days: 6, status: 'published', review: 'approved',
+        publishedAt: daysAgo(5), dur: 6, aspect: '16:9',
+        targets: [{ platform: 'youtube', status: 'published', publishedAt: daysAgo(5), url: 'https://youtu.be/demo-dd-railroads' }] },
+      { slug: 'deep-divers', title: "The grid's hidden backup plan", days: 0, status: 'approved', review: 'approved', dur: 6, aspect: '16:9', targets: [] }
+    ];
+
+    let made = 0;
+    for (const def of prodDefs) {
+      const ch = bySlug[def.slug];
+      if (!ch) continue;
+      const existing = await one({ text: `SELECT id FROM productions WHERE channel_id=$1 AND title=$2`, values: [ch.id, def.title] });
+      if (existing) continue;
+      const media = mediaBySlug[def.slug];
+      const pid = genId('prd');
+      await query({
+        text: `INSERT INTO productions (id, channel_id, format, title, script, packaging, mode_id, harness_id, engine_id,
+                 duration_seconds, aspect_ratio, video_path, thumbnail_path, simulated, status, review_status,
+                 quality, provenance, disclosure, cost, created_at, published_at)
+               VALUES ($1,$2,$3,$4,'{}','{}',$5,$6,$7,$8,$9,$10,$11,FALSE,$12,$13,$14,'{}','{}',0,$15,$16)`,
+        values: [pid, ch.id, def.aspect === '16:9' ? 'long' : 'short', def.title,
+          ch.mode_id, ch.harness_id, ch.engine_id, def.dur, def.aspect, media.video, media.thumb,
+          def.status, def.review, JSON.stringify({ score: 0.8 + (def.days % 3) * 0.05, seeded: true }),
+          daysAgo(def.days), def.publishedAt || null]
+      });
+      for (const t of def.targets) {
+        await query({
+          text: `INSERT INTO publish_targets (id, channel_id, production_id, platform, format, status,
+                   scheduled_for, published_at, external_url, error_message)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+          values: [genId('pt'), ch.id, pid, t.platform, def.aspect === '16:9' ? 'long' : 'short', t.status,
+            t.scheduledFor || null, t.publishedAt || null, t.url || null, t.error || null]
+        });
+      }
+      made++;
+    }
+    console.log(`[seed] demo productions: ${made} items across 3 channels (real MP4s in ${demoDir})`);
+  }
 
   // Prompt registry defaults + one golden sample per key stage (plan §20.6)
   const { seedDefaults, createGoldenSample } = await import('../src/domain/prompts/service.mjs');

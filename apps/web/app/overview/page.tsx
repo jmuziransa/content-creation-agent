@@ -66,7 +66,7 @@ function Overview() {
         <Kpi label="Watch time" value={fmtWatchTime(t.watch_time)}
           demo={Number(t.watch_time || 0) > 720 * 3600} />
         <Kpi label="Likes" value={fmt(t.likes)} />
-        <Kpi label="Estimated revenue" value={t.revenue ? `$${fmt(t.revenue)}` : "—"} note="estimate — platform sync refines it" />
+        <Kpi label="Estimated revenue" value={t.revenue ? `$${fmt(t.revenue)}` : "—"} note="estimate — sync refines it" />
         <Kpi label="Platforms live" value={String(analytics?.platformsLive ?? 0)} note={platformsLiveNote(analytics)} />
       </div>
 
@@ -169,7 +169,9 @@ function Overview() {
 
 function platformsLiveNote(analytics: any): string {
   const platforms = (analytics?.platformsConnected || []) as string[];
-  return platforms.length ? `connected: ${platforms.join(", ")}` : "connect a platform in channel settings";
+  // QA v4: kept short enough to fit one line on a 5-up KPI card — the wrap
+  // worked, but a mid-phrase break still read as truncation at a glance
+  return platforms.length ? `connected: ${platforms.join(", ")}` : "connect platforms in settings";
 }
 
 function Kpi({ label, value, note, demo }: { label: string; value: string; note?: string; demo?: boolean }) {

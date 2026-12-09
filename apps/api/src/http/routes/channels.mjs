@@ -260,6 +260,59 @@ export function channelsRouter() {
     });
   }));
 
+  // ── Content library (QA v4): everything this channel has produced, with
+  // publish targets aggregated per production and a display status the UI
+  // can filter and badge on. Powers the channel "Content" tab.
+  router.get('/:channelId/content', h(async (req, res) => {
+    const rows = await many({
+      text: `SELECT p.id, p.format, p.title, p.status, p.review_status, p.simulated,
+                    p.duration_seconds, p.aspect_ratio, p.mode_id,
+                    p.created_at, p.published_at, p.thumbnail_path, p.video_path,
+                    COALESCE((
+                      SELECT json_agg(json_build_object(
+                        'platform', pt.platform, 'status', pt.status,
+                        'scheduled_for', pt.scheduled_for, 'published_at', pt.published_at,
+                        'external_url', pt.external_url, 'error', pt.error_message
+                      ) ORDER BY pt.created_at)
+                      FROM publish_targets pt WHERE pt.production_id = p.id
+                    ), '[]'::json) AS targets
+             FROM productions p
+             WHERE p.channel_id=$1
+             ORDER BY COALESCE(p.published_at, p.created_at) DESC
+             LIMIT 100`,
+      values: [req.params.channelId]
+    });
+
+    const items = rows.map(r => {
+      const targets = r.targets || [];
+      const published = targets.filter(t => t.status === 'published');
+      const failed = targets.filter(t => t.status === 'failed' || t.status === 'dead');
+      const scheduled = targets.filter(t => t.status !== 'published' && t.scheduled_for);
+      // display status: one badge the whole UI agrees on
+      let display = 'draft';
+      if (published.length) display = 'published';
+      else if (failed.length) display = 'failed';
+      else if (scheduled.length) display = 'scheduled';
+      else if (r.review_status === 'rejected') display = 'rejected';
+      else if (r.status === 'needs_review' || r.status === 'needs_attention') display = 'review';
+      else if (r.published_at) display = 'published';
+      return {
+        ...r,
+        targets,
+        display_status: display,
+        platforms: [...new Set(targets.map(t => t.platform))],
+        when: published[0]?.published_at || scheduled[0]?.scheduled_for || r.created_at,
+        thumbnail_url: r.thumbnail_path ? mediaUrl(r.thumbnail_path) : null,
+        video_url: r.video_path ? mediaUrl(r.video_path) : null,
+        thumbnail_path: undefined, video_path: undefined
+      };
+    });
+    res.json({
+      items,
+      counts: items.reduce((acc, it) => { acc[it.display_status] = (acc[it.display_status] || 0) + 1; acc.total = (acc.total || 0) + 1; return acc; }, {})
+    });
+  }));
+
   router.get('/:channelId/productions/:pid', h(async (req, res) => {
     const p = await one({ text: `SELECT * FROM productions WHERE id=$1 AND channel_id=$2`, values: [req.params.pid, req.params.channelId] });
     if (!p) return res.status(404).json({ error: 'production not found' });

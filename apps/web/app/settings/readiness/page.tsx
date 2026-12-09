@@ -33,12 +33,14 @@ export default function ReadinessPage() {
           <h2 className="t-heading-md">Readiness</h2>
           <p className="t-caption mt-1">Verified check of every provider, engine, format and platform before the channel runs on its own.</p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 flex-wrap">
           <select className="field max-w-56" value={channelId} onChange={e => setChannelId(e.target.value)} aria-label="Channel">
             <option value="" disabled>select channel…</option>
             {channels.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
-          <button className="btn-primary" onClick={refresh} disabled={loading || !channelId}>{loading ? "Checking…" : "Run verified check"}</button>
+          {/* whitespace-nowrap + shrink-0: the pill is a fixed 44px tall —
+              squeezing it wrapped (and clipped) the label mid-word (QA v4) */}
+          <button className="btn-primary whitespace-nowrap shrink-0" onClick={refresh} disabled={loading || !channelId}>{loading ? "Checking…" : "Run verified check"}</button>
         </div>
       </div>
 

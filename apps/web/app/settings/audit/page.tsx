@@ -119,14 +119,16 @@ function Audit() {
       ) : filtered.length === 0 ? (
         <p className="t-caption mt-6">No entries match these filters.</p>
       ) : (
-        <table className="tbl mt-6">
-          <thead><tr><th>When</th><th>Who</th><th>Action</th><th>Target</th><th>Detail</th></tr></thead>
-          <tbody>
-            {filtered.map((e: any) => (
-              <AuditRow key={e.id} e={e} expanded={expanded === e.id} onToggle={() => setExpanded(expanded === e.id ? null : e.id)} />
-            ))}
-          </tbody>
-        </table>
+        <div className="overflow-x-auto">
+          <table className="tbl mt-6">
+            <thead><tr><th>When</th><th>Who</th><th>Action</th><th>Target</th><th>Detail</th></tr></thead>
+            <tbody>
+              {filtered.map((e: any) => (
+                <AuditRow key={e.id} e={e} expanded={expanded === e.id} onToggle={() => setExpanded(expanded === e.id ? null : e.id)} />
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </div>
   );

@@ -13,6 +13,7 @@ import { MODE_META } from "@/components/mode-views";
 
 export const CHANNEL_TABS = [
   ["overview", "Overview"],
+  ["content", "Content"],
   ["pipeline", "Pipeline"],
   ["calendar", "Calendar"],
   ["engagement", "Engagement"],

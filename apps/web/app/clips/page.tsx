@@ -12,6 +12,11 @@ import { api, useApi, timeAgo } from "@/lib/api";
 // failed imports show their real error and a Retry button, running jobs show
 // progress stages, and a cookies.txt manager + direct video upload cover the
 // "YouTube bot-checked this server" case.
+//
+// QA v4: stages are now a real progress bar — percent fill, stage stepper,
+// elapsed time and clear success/failure end states. Progress lives in the
+// DB (source_imports.stage), so it is still there after navigating away and
+// back; the list polls every 4s while anything is running.
 
 const STAGE_LABELS: Record<string, string> = {
   queued: "queued…",
@@ -22,6 +27,13 @@ const STAGE_LABELS: Record<string, string> = {
   analyse: "Scoring moments…",
   cut: "Cutting clips…",
   done: "Finishing up…"
+};
+
+// progress model: ordered stages + the % the bar shows when a stage begins
+const URL_STAGES = ["queued", "meta", "subs", "download", "analyse", "cut", "done"];
+const UPLOAD_STAGES = ["queued", "probe", "analyse", "cut", "done"];
+const STAGE_PCT: Record<string, number> = {
+  queued: 3, meta: 12, subs: 28, download: 55, probe: 40, analyse: 75, cut: 90, done: 100
 };
 
 export default function ClipsPage() {
@@ -41,6 +53,15 @@ function ClipStudio() {
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+
+  // keep every running job's stage fresh while the page is open — collapsed
+  // rows included (QA v4: progress must keep moving without reopening rows)
+  const anyProcessing = imports.some(i => i.status === "processing");
+  useEffect(() => {
+    if (!anyProcessing) return;
+    const t = setInterval(refresh, 4000);
+    return () => clearInterval(t);
+  }, [anyProcessing, refresh]);
 
   // the URL stays in the form after submit (QA round 2) — a failed import is
   // common with YouTube bot checks, and retyping the link was pure friction.
@@ -240,8 +261,11 @@ function CookiesManager({ status, onChanged }: { status: any; onChanged: () => v
 function ImportRow({ imp, onChanged, onPrefill }: { imp: any; onChanged: () => void; onPrefill: (url: string) => void }) {
   const processing = imp.status === "processing";
   const failed = imp.status === "failed";
-  // failed rows open by default so the error is impossible to miss (QA round 2)
-  const [open, setOpen] = useState(!processing && (imp.status === "ready" || failed));
+  const done = imp.status === "ready";
+  // QA v4: progress must be visible the moment a job starts — rows open by
+  // default (processing shows the live bar, failed shows the error, ready
+  // shows the clips); collapse is one click away.
+  const [open, setOpen] = useState(true);
   const { data, refresh } = useApi<any>(open ? `/api/clips/${imp.id}` : null);
   const pollRef = useRef<any>(null);
   const [retrying, setRetrying] = useState(false);
@@ -327,11 +351,18 @@ function ImportRow({ imp, onChanged, onPrefill }: { imp: any; onChanged: () => v
               )}
             </div>
           )}
-          {processing && (
-            <p className="t-body-md text-[#d9d9d9]">
-              {STAGE_LABELS[imp.stage] || "Working — downloading video, reading subtitles, scoring moments and cutting clips…"}
-            </p>
+          {processing && <JobProgress imp={imp} />}
+          {done && (
+            <div className="flex items-center gap-3">
+              <span className="inline-block w-40 h-2.5 rounded-full bg-[#9bd94e] overflow-hidden">
+                <span className="block h-full w-full" />
+              </span>
+              <span className="t-caption text-[#9bd94e]">
+                done · {data?.clips?.length ?? imp.clip_count ?? 0} clips cut
+              </span>
+            </div>
           )}
+          {failed && <JobProgress imp={imp} />}
           {clips.length > 0 && (
             <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-5">
               {clips.map((c: any, i: number) => (
@@ -387,3 +418,58 @@ function fmtDur(s: number): string {
   const sec = Math.floor(s % 60);
   return m ? `${m}:${String(sec).padStart(2, "0")}` : `${sec}s`;
 }
+
+/* ── real progress bar for a running (or just-finished) job (QA v4) ────
+   Percent per stage + stepper + elapsed. Stage lives in the DB, so this
+   renders identically after navigating away and back. */
+
+function JobProgress({ imp }: { imp: any }) {
+  const stages = imp.source_type === "upload" ? UPLOAD_STAGES : URL_STAGES;
+  const idx = Math.max(0, stages.indexOf(imp.stage || "queued"));
+  const pct = STAGE_PCT[imp.stage] ?? 3;
+
+  // elapsed ticks once a second while the job runs
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const elapsed = Math.max(0, Math.floor((now - new Date(imp.created_at).getTime()) / 1000));
+  const elapsedLabel = elapsed >= 60 ? `${Math.floor(elapsed / 60)}m ${elapsed % 60}s` : `${elapsed}s`;
+
+  const done = imp.status === "ready";
+  const failed = imp.status === "failed";
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <span className="t-body-md text-[#d9d9d9]">
+          {failed ? "Failed" : done ? "Done" : `Stage ${idx + 1}/${stages.length} — ${STAGE_LABELS[imp.stage] || "working…"}`}
+        </span>
+        <span className="t-caption">{done ? "" : `${elapsedLabel} elapsed`}</span>
+      </div>
+      <div className="h-2.5 rounded-full bg-[#1c180d] overflow-hidden" role="progressbar"
+        aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="import progress">
+        <div className={`h-full rounded-full transition-all duration-700 ${failed ? "bg-[#ff6b5e]" : done ? "bg-[#9bd94e]" : "clip-progress-running"}`}
+          style={{ width: `${failed ? Math.max(pct, 10) : pct}%` }} />
+      </div>
+      <div className="flex flex-wrap gap-x-4 gap-y-1 mt-1">
+        {stages.map((s, i) => {
+          const state =
+            i < idx ? "done" :
+            i === idx ? (failed ? "failed" : "active") : "todo";
+          return (
+            <span key={s} className={`t-caption flex items-center gap-1.5 ${state === "todo" ? "text-[#4d4a46]" : state === "failed" ? "text-[#ff6b5e]" : state === "active" ? "text-[#ccff00]" : "text-[#8a8781]"}`}>
+              <span className={`inline-block w-1.5 h-1.5 rounded-full ${state === "done" ? "bg-[#9bd94e]" : state === "active" ? "bg-[#ccff00] animate-pulse" : state === "failed" ? "bg-[#ff6b5e]" : "bg-[#4d4a46]"}`} />
+              {SHORT_STAGE[s] || s}
+            </span>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+const SHORT_STAGE: Record<string, string> = {
+  queued: "queued", meta: "info", subs: "subtitles", download: "download",
+  probe: "probe", analyse: "analyse", cut: "cut", done: "done"
+};

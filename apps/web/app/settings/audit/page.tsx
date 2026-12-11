@@ -13,7 +13,7 @@ export default function AuditPage() {
 
 function Audit() {
   const { data } = useApi<any>("/api/audit");
-  const entries = data?.entries || [];
+  const entries = useMemo(() => data?.entries || [], [data]);
 
   const [action, setAction] = useState("");
   const [user, setUser] = useState("");

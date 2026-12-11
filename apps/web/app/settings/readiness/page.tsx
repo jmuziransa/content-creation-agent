@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { api, useApi } from "@/lib/api";
 
@@ -14,7 +14,7 @@ import { api, useApi } from "@/lib/api";
 
 export default function ReadinessPage() {
   const channelsQ = useApi<any>("/api/channels");
-  const channels = channelsQ.data?.channels || [];
+  const channels = useMemo(() => channelsQ.data?.channels || [], [channelsQ.data]);
   const [channelId, setChannelId] = useState<string>("");
 
   // default to the first channel once loaded
@@ -28,9 +28,73 @@ export default function ReadinessPage() {
 
   return (
     <div>
+      <EnginePanel />
+      <ChannelReadiness channelId={channelId} setChannelId={setChannelId} channels={channels} checks={checks} allOk={allOk} loading={loading} refresh={refresh} />
+    </div>
+  );
+}
+
+// ── Engines (audit NF-07) ────────────────────────────────────────────────
+// Global render engines with honest reasons and a copyable install command.
+// The recheck button clears the server-side probe cache — after installing a
+// binary, a restart used to be the only way to make readiness change.
+const INSTALL_HINTS: Record<string, string> = {
+  ffmpeg: "apt install ffmpeg · brew install ffmpeg",
+  manim: "pip install manim",
+  blender: "apt install blender",
+  playwright: "npx playwright install chromium",
+  remotion: "npm i @remotion/renderer (per channel)",
+  svg: "" // ships with the api package
+};
+
+function EnginePanel() {
+  const { data, refresh } = useApi<any>("/api/channels/engines");
+  const [rechecking, setRechecking] = useState(false);
+  const engines: any[] = data?.engines || [];
+  const recheck = async () => {
+    setRechecking(true);
+    try {
+      await api("/api/admin/engines/recheck", { method: "POST" });
+      refresh();
+    } catch { /* non-admin sessions keep the last probe */ }
+    finally { setRechecking(false); }
+  };
+  return (
+    <div className="card p-6">
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <div>
+          <h2 className="t-heading-md">Engines</h2>
+          <p className="t-caption mt-1">Render engines on the API host, probed by running the real binary.</p>
+        </div>
+        <button className="btn-ghost whitespace-nowrap" onClick={recheck} disabled={rechecking}>
+          {rechecking ? "Rechecking…" : "Recheck"}
+        </button>
+      </div>
+      <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-4 mt-5">
+        {engines.map((e: any) => (
+          <div key={e.id} className="tile p-4">
+            <div className="flex items-center justify-between gap-3">
+              <span className="t-body-md text-white">{e.label}</span>
+              <span className={`chip ${e.available ? "chip-ok" : "chip-error"}`}>{e.available ? "ready" : "missing"}</span>
+            </div>
+            <p className="t-caption mt-2 text-[#8a8781]">{e.reason || e.description}</p>
+            {!e.available && INSTALL_HINTS[e.id] && (
+              <code className="mono text-[10px] text-[#ccff00] mt-2 block break-all" title="copy this">{INSTALL_HINTS[e.id]}</code>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ChannelReadiness({ channelId, setChannelId, channels, checks, allOk, loading, refresh }: any) {
+
+  return (
+    <div className="mt-8">
       <div className="flex items-center justify-between flex-wrap gap-4">
         <div>
-          <h2 className="t-heading-md">Readiness</h2>
+          <h2 className="t-heading-md">Channel readiness</h2>
           <p className="t-caption mt-1">Verified check of every provider, engine, format and platform before the channel runs on its own.</p>
         </div>
         <div className="flex items-center gap-3 flex-wrap">

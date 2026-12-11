@@ -45,7 +45,7 @@ export default function ChannelSettingsPage({ params }: { params: Promise<{ id: 
             <div className="flex-1 min-w-0 max-w-3xl">
               {section === "basics" && <Basics channelId={id} channel={channel} />}
               {section === "mode" && <ModeEngine channelId={id} />}
-              {section === "formats" && <Formats channelId={id} channel={channel} />}
+              {section === "formats" && <Formats channelId={id} />}
               {section === "guardrails" && <Guardrails channelId={id} />}
               {section === "platforms" && <Platforms channelId={id} />}
               {section === "flags" && <Flags channelId={id} />}
@@ -507,7 +507,7 @@ function Clone({ channelId, channel }: { channelId: string; channel: any }) {
 
 /* ── Formats: enable short/long, params, shorts strategy ─────────────── */
 
-function Formats({ channelId, channel }: { channelId: string; channel: any }) {
+function Formats({ channelId }: { channelId: string }) {
   const { data, refresh } = useApi<any>(`/api/channels/${channelId}/formats`);
   const rows = (data?.formats || []);
   const [draft, setDraft] = useState<any[] | null>(null);

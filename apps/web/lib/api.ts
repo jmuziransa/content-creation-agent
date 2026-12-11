@@ -19,7 +19,22 @@ export async function api<T = any>(path: string, init: RequestInit = {}): Promis
   if (method !== "GET" && method !== "HEAD" && csrfToken) {
     headers["x-csrf-token"] = csrfToken;
   }
-  const res = await fetch(path, { ...init, headers, credentials: "same-origin" });
+  let res = await fetch(path, { ...init, headers, credentials: "same-origin" });
+  // CSRF self-healing (audit WE-03): a stale token (session rotated
+  // server-side) used to 403 every mutation in the tab with no recovery.
+  // Refresh the token once and retry; give up loudly after that.
+  if (res.status === 403 && method !== "GET" && !(init as any).__csrfRetried) {
+    const text = await res.clone().text().catch(() => "");
+    if (/csrf/i.test(text)) {
+      const me = await fetch("/api/auth/me", { credentials: "same-origin" })
+        .then(r => (r.ok ? r.json() : null)).catch(() => null);
+      if (me?.csrfToken) {
+        csrfToken = me.csrfToken;
+        headers["x-csrf-token"] = me.csrfToken;
+        res = await fetch(path, { ...init, headers, credentials: "same-origin" });
+      }
+    }
+  }
   const text = await res.text();
   let data: any = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = { raw: text }; }
@@ -87,8 +102,13 @@ export function timeAgo(iso: string | null | undefined): string {
   return `${Math.floor(seconds / 86400)}d ago`;
 }
 
-// useApi hook: fetch on mount + manual refresh
-import { useCallback, useEffect, useState } from "react";
+// useApi (audit WE-01): a real request lifecycle — AbortController on
+// unmount/navigation, a 20s timeout, and a sequence number so an older
+// response can never overwrite a newer one (the old `alive` boolean only
+// guarded unmount, not ordering). The variable-length `deps` array is gone:
+// it produced an invalid useEffect dependency array (React requires a
+// constant length) and was the source of silent refetch loops.
+import { useCallback, useEffect, useRef, useState } from "react";
 
 // ── cross-instance notifications sync ────────────────────────────────
 // api() emits through this after any /api/notifications mutation; the
@@ -107,23 +127,63 @@ function emitNotificationsChanged() {
   notificationsListeners.forEach(fn => fn());
 }
 
-export function useApi<T = any>(path: string | null, deps: unknown[] = []) {
+export function useApi<T = any>(path: string | null, opts: { timeoutMs?: number } = {}) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(Boolean(path));
   const [tick, setTick] = useState(0);
+  const seq = useRef(0);
 
   useEffect(() => {
-    let alive = true;
     if (!path) { setLoading(false); return; }
+    const id = ++seq.current;
+    const ctl = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, opts.timeoutMs ?? 20_000);
     setLoading(true);
-    api<T>(path)
-      .then(d => { if (alive) { setData(d); setError(null); } })
-      .catch(e => { if (alive) setError(e.message); })
-      .finally(() => { if (alive) setLoading(false); });
-    return () => { alive = false; };
-  }, [path, tick, ...deps]);
+    api<T>(path, { signal: ctl.signal })
+      .then(d => { if (id === seq.current) { setData(d); setError(null); } })
+      .catch(e => {
+        if (id !== seq.current) return; // a newer request owns the UI
+        setError(timedOut ? "the request timed out" : e?.message || "request failed");
+      })
+      .finally(() => { if (id === seq.current) setLoading(false); });
+    return () => { ctl.abort(); clearTimeout(timer); };
+  }, [path, tick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const refresh = useCallback(() => setTick(t => t + 1), []);
+  return { data, error, loading, refresh };
+}
+
+// ── shared poller (audit WE-02) ───────────────────────────────────────
+// One interval per data key, subscribed by every component that wants it,
+// paused while the tab is hidden. Before this, nine components ran their
+// own setInterval forever — an idle Clip Studio tab made ~21,600 requests
+// a day per open tab.
+type PollEntry = { timer: number; subs: Set<() => void> };
+const polls = new Map<string, PollEntry>();
+
+export function usePoll<T = any>(path: string | null, ms: number) {
+  const { data, error, loading, refresh } = useApi<T>(path);
+  useEffect(() => {
+    if (!path) return;
+    let entry = polls.get(path);
+    if (!entry) {
+      const e: PollEntry = { timer: 0, subs: new Set() };
+      e.timer = window.setInterval(() => {
+        if (document.hidden) return; // no requests for a tab nobody is looking at
+        e.subs.forEach(fn => fn());
+      }, ms);
+      polls.set(path, e);
+      entry = e;
+    }
+    entry.subs.add(refresh);
+    return () => {
+      const e = polls.get(path);
+      if (!e) return;
+      e.subs.delete(refresh);
+      if (!e.subs.size) { clearInterval(e.timer); polls.delete(path); }
+    };
+  }, [path, ms, refresh]);
   return { data, error, loading, refresh };
 }

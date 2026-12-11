@@ -19,7 +19,7 @@ export default function PromptsPage() {
 function Prompts() {
   const [modeId, setModeId] = useState("kinetic");
   const { data, refresh } = useApi<any>(`/api/prompts?modeId=${modeId}`);
-  const { data: golden, refresh: refreshGolden } = useApi<any>(`/api/prompts/golden?modeId=${modeId}`);
+  const { data: golden } = useApi<any>(`/api/prompts/golden?modeId=${modeId}`);
   const { data: channelsData } = useApi<any>("/api/channels");
   const stages: string[] = data?.stages || [];
   const modes: string[] = data?.modes || [];
@@ -112,7 +112,7 @@ function Prompts() {
           {(grouped[stage] || []).length === 0 ? (
             <p className="t-caption mt-2">No versions yet.</p>
           ) : compare === stage ? (
-            <CompareView stage={stage} versions={grouped[stage] || []} onClose={() => setCompare(null)} />
+            <CompareView versions={grouped[stage] || []} />
           ) : (
             <table className="tbl mt-3">
               <thead><tr><th>Version</th><th>Name</th><th>Template</th><th>State</th><th>Updated</th><th></th></tr></thead>
@@ -203,7 +203,7 @@ function Prompts() {
 
 /* ── Compare: any two versions of a stage, side-by-side with a line diff ── */
 
-function CompareView({ stage, versions, onClose }: { stage: string; versions: any[]; onClose: () => void }) {
+function CompareView({ versions }: { versions: any[] }) {
   const sorted = [...versions].sort((a, b) => b.version - a.version);
   const [aId, setAId] = useState((sorted.find(v => v.is_active) || sorted[0]).id);
   const [bId, setBId] = useState((sorted.find(v => !v.is_active) || sorted[1] || sorted[0]).id);
@@ -212,7 +212,7 @@ function CompareView({ stage, versions, onClose }: { stage: string; versions: an
 
   // simple LCS line diff: identical lines, removed (in a, not b) and added
   // (in b, not a) — good enough to see what a new version actually changes
-  const diff = useMemo(() => lineDiff(String(a?.template || "").split("\n"), String(b?.template || "").split("\n")), [aId, bId]);
+  const diff = useMemo(() => lineDiff(String(a?.template || "").split("\n"), String(b?.template || "").split("\n")), [a?.template, b?.template]);
 
   return (
     <div className="mt-3">

@@ -31,7 +31,7 @@ function Overview() {
       notifQ.refresh();
       setSyncedAt(new Date());
     }
-    const t = setInterval(syncAll, 180_000);
+    const t = setInterval(() => { if (!document.hidden) syncAll(); }, 180_000);
     window.addEventListener("focus", syncAll);
     return () => { clearInterval(t); window.removeEventListener("focus", syncAll); };
   }, [analyticsQ, channelsQ, notifQ]);

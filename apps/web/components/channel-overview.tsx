@@ -22,6 +22,7 @@ export function ChannelOverviewBody({ channelId, channel }: { channelId: string;
   // live data: refresh every minute while the tab is open
   useEffect(() => {
     const t = setInterval(() => {
+      if (document.hidden) return;
       analyticsQ.refresh();
       productionsQ.refresh();
       jobsQ.refresh();
@@ -118,7 +119,6 @@ export function ChannelOverviewBody({ channelId, channel }: { channelId: string;
             <Link key={p.id} href={`/channels/${channelId}/pipeline?production=${p.id}`} className="card overflow-hidden block hover:border-[#4d4a46]">
               <div className={`${vertical ? "aspect-[9/16]" : "aspect-video"} bg-[#1c180d] relative`}>
                 {p.thumbnail_url ? (
-                  // eslint-disable-next-line @next/next/no-img-element
                   <img src={p.thumbnail_url} alt={p.title} className="w-full h-full object-cover" />
                 ) : (
                   <div className="w-full h-full grid place-items-center t-caption">no thumbnail</div>

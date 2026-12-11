@@ -181,7 +181,7 @@ function StickmanPanels({ manifest }: { manifest: any }) {
 }
 
 /* kinetic: caption themes + the timing model */
-function KineticPanels({ manifest }: { manifest: any }) {
+function KineticPanels({ manifest: _manifest }: { manifest: any }) {
   return (
     <>
       <Panel title="Caption themes" note="one SVG builder per theme">
@@ -203,7 +203,7 @@ function KineticPanels({ manifest }: { manifest: any }) {
 }
 
 /* screen_demo: the zoom planner grammar */
-function ScreenDemoPanels({ manifest }: { manifest: any }) {
+function ScreenDemoPanels({ manifest: _manifest }: { manifest: any }) {
   return (
     <>
       <Panel title="Zoom planner" note="capture-director recipe">
@@ -270,7 +270,7 @@ function SourcePanels({ manifest, kind }: { manifest: any; kind: string }) {
 }
 
 /* ai_image_slideshow: provenance + pairing */
-function AiImagePanels({ manifest }: { manifest: any }) {
+function AiImagePanels({ manifest: _manifest }: { manifest: any }) {
   return (
     <>
       <Panel title="Provenance" note="synthetic media — disclosed">
@@ -292,7 +292,7 @@ function AiImagePanels({ manifest }: { manifest: any }) {
 }
 
 /* programmatic: determinism */
-function ProgrammaticPanels({ manifest }: { manifest: any }) {
+function ProgrammaticPanels({ manifest: _manifest }: { manifest: any }) {
   return (
     <>
       <Panel title="Determinism contract" note="same scene plan → same bytes">

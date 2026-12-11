@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { api, setCsrf, useApi } from "@/lib/api";
+import { setCsrf, useApi } from "@/lib/api";
 import { AppShell } from "@/components/app-shell";
 
 // Auth guard for dashboard pages: redirects to /login when unauthenticated
@@ -14,7 +14,11 @@ import { AppShell } from "@/components/app-shell";
 // full-screen "Loading studio…" flash appeared on each navigation (QA
 // note). The cached session renders instantly; the fetch still runs and
 // straightens things out if the session actually changed.
-let meCache: any = null;
+// Audit WE-03: the cache now has a 30-second TTL — without one, a revoked
+// session or a role changed by an admin kept rendering the old principal
+// (and its old nav links) in every open tab until a full reload.
+let meCache: { at: number; data: any } | null = null;
+const ME_TTL_MS = 30_000;
 
 export function clearAuthCache() {
   meCache = null;
@@ -23,10 +27,11 @@ export function clearAuthCache() {
 export function AuthGate({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { data: me, error } = useApi<any>("/api/auth/me");
-  const view = me || meCache;
+  const fresh = meCache && Date.now() - meCache.at < ME_TTL_MS ? meCache.data : null;
+  const view = me || fresh;
 
   useEffect(() => {
-    if (me) meCache = me;
+    if (me) meCache = { at: Date.now(), data: me };
     if (!me) return;
     if (me.setupRequired) router.replace("/setup");
     else if (!me.user) router.replace("/login");
@@ -52,10 +57,10 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   }
   if (view.setupRequired || !view.user) return null;
 
-  return <Authed me={view}>{children}</Authed>;
+  return <Authed>{children}</Authed>;
 }
 
-function Authed({ me, children }: { me: any; children: React.ReactNode }) {
+function Authed({ children }: { children: React.ReactNode }) {
   // The shell keeps its own channels + notifications polling so the sidebar
   // stays in sync (new channels appear without a manual refresh).
   const { data } = useApi<any>("/api/channels");

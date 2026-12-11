@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api, useApi, fmtDuration, timeAgo } from "@/lib/api";
+import { api, useApi, fmtDuration } from "@/lib/api";
 
 // Pipeline / Review console (plan §12.2 "Pipeline / Review"): give a title
 // (the writer expands it) or a description (used as the brief), generate
@@ -9,7 +9,7 @@ import { api, useApi, fmtDuration, timeAgo } from "@/lib/api";
 // before approval. Scheduled publishes land on the calendar.
 
 export function PipelineBody({ channelId, channel, initialProduction }: { channelId: string; channel: any; initialProduction?: string }) {
-  const { data: ideasData, refresh: refreshIdeas } = useApi<any>(`/api/channels/${channelId}/ideas`);
+  const { data: ideasData } = useApi<any>(`/api/channels/${channelId}/ideas`);
   const { data: jobsData, refresh: refreshJobs } = useApi<any>(`/api/channels/${channelId}/jobs`);
   const { data: prodData, refresh: refreshProductions } = useApi<any>(`/api/channels/${channelId}/productions`);
   const [title, setTitle] = useState("");
@@ -27,13 +27,13 @@ export function PipelineBody({ channelId, channel, initialProduction }: { channe
   const running = (jobsData?.jobs || []).some((j: any) => ["queued", "running"].includes(j.status));
   useEffect(() => {
     if (!running) return;
-    const t = setInterval(() => refreshJobs(), 4000);
+    const t = setInterval(() => { if (!document.hidden) refreshJobs(); }, 4000);
     return () => clearInterval(t);
   }, [running, refreshJobs]);
 
   useEffect(() => {
     if (running || busy) return;
-    const t = setInterval(() => { refreshJobs(); refreshProductions(); }, 15_000);
+    const t = setInterval(() => { if (!document.hidden) { refreshJobs(); refreshProductions(); } }, 15_000);
     return () => clearInterval(t);
   }, [running, busy, refreshJobs, refreshProductions]);
 
@@ -157,7 +157,7 @@ export function PipelineBody({ channelId, channel, initialProduction }: { channe
         ) : (
           <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-5 mt-4">
             {inReview.map((p: any) => (
-              <ProductionCard key={p.id} channelId={channelId} p={p} onReview={() => setReviewId(p.id)} />
+              <ProductionCard key={p.id} p={p} onReview={() => setReviewId(p.id)} />
             ))}
           </div>
         )}
@@ -168,7 +168,7 @@ export function PipelineBody({ channelId, channel, initialProduction }: { channe
         <section>
           <h2 className="t-heading-md">Produced</h2>
           <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-5 mt-4">
-            {done.slice(0, 9).map((p: any) => <ProductionCard key={p.id} channelId={channelId} p={p} onReview={() => setReviewId(p.id)} />)}
+            {done.slice(0, 9).map((p: any) => <ProductionCard key={p.id} p={p} onReview={() => setReviewId(p.id)} />)}
           </div>
         </section>
       )}
@@ -181,15 +181,20 @@ export function PipelineBody({ channelId, channel, initialProduction }: { channe
   );
 }
 
-function ProductionCard({ channelId, p, onReview }: { channelId: string; p: any; onReview: () => void }) {
-  const statusChip = p.status === "needs_review" ? "chip-warn" : p.status === "needs_attention" ? "chip-error" : p.status === "published" ? "chip-ok" : "";
+function ProductionCard({ p, onReview }: { p: any; onReview: () => void }) {
+  // dry_run = "rehearsed", never "published" (audit IN-01): a rehearsal is
+  // not a publication and the record must not read like one
+  const statusChip = p.status === "needs_review" ? "chip-warn"
+    : p.status === "needs_attention" ? "chip-error"
+    : p.status === "published" ? "chip-ok"
+    : p.status === "dry_run" ? "chip-warn"
+    : "";
   const vertical = p.format === "short" || p.aspect_ratio === "9:16";
   return (
     <div className="card overflow-hidden">
       <button onClick={onReview} className="block w-full text-left">
         <div className={`${vertical ? "aspect-[9/16]" : "aspect-video"} bg-[#1c180d] relative`}>
           {p.thumbnail_url ? (
-            // eslint-disable-next-line @next/next/no-img-element
             <img src={p.thumbnail_url} alt={p.title} className="w-full h-full object-cover" />
           ) : (
             <div className="w-full h-full grid place-items-center t-caption">no thumbnail</div>

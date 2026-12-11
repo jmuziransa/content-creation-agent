@@ -223,7 +223,7 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
 
   // poll for new notifications
   useEffect(() => {
-    const t = setInterval(refresh, 30_000);
+    const t = setInterval(() => { if (!document.hidden) refresh(); }, 30_000);
     return () => clearInterval(t);
   }, [refresh]);
 

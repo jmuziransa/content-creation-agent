@@ -15,7 +15,7 @@ export default function ChannelEngagementPage({ params }: { params: Promise<{ id
   return (
     <AuthGate>
       <ChannelShell key={id} channelId={id}>
-        {channel => <EngagementBody channelId={id} />}
+        {() => <EngagementBody channelId={id} />}
       </ChannelShell>
     </AuthGate>
   );

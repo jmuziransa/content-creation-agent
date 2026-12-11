@@ -8,14 +8,13 @@ const nextConfig = {
   // The Express API runs on 127.0.0.1:4000 behind this Next server —
   // same origin from the browser's point of view.
   //
-  // allowedDevOrigins: the console is reached through the Cloudflare
-  // quick-tunnel domain (and locally) — without this the dev server
-  // logs "Cross origin request detected" for every /_next/* resource.
+  // allowedDevOrigins (audit WE-08): origins are configuration, not a
+  // committed list — the old default trusted every *.trycloudflare.com host,
+  // a domain anyone can mint in seconds, next to a long-dead tunnel hostname.
+  // Set WEB_DEV_ORIGINS="host1,host2" when tunneling the dev server.
   allowedDevOrigins: [
-    'flyer-accommodation-accessory-forecasts.trycloudflare.com',
-    '*.trycloudflare.com',
-    'localhost',
-    '127.0.0.1'
+    ...(process.env.WEB_DEV_ORIGINS || 'localhost,127.0.0.1')
+      .split(',').map(s => s.trim()).filter(Boolean)
   ],
   async rewrites() {
     return [

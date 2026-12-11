@@ -1,7 +1,6 @@
 "use client";
 
 import { use } from "react";
-import { useState } from "react";
 import { AuthGate } from "@/components/auth-gate";
 import { ChannelShell } from "@/components/channel-shell";
 import { PipelineBody } from "@/components/channel-pipeline";

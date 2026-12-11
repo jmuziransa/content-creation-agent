@@ -20,7 +20,7 @@ const EVENT_STYLE: Record<string, { chip: string; dot: string; label: string }> 
 
 function isoDate(d: Date) { return d.toISOString().slice(0, 10); }
 
-export function CalendarBody({ channelId, channel }: { channelId: string; channel: any }) {
+export function CalendarBody({ channelId }: { channelId: string }) {
   const [cursor, setCursor] = useState(() => {
     const d = new Date();
     return { y: d.getFullYear(), m: d.getMonth() };

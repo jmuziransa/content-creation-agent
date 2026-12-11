@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { api, useApi } from "@/lib/api";
+import { useApi } from "@/lib/api";
 
 // Settings index — the "Settings" section itself. Channels carry their own
 // model/engine + guardrails settings; this page holds the studio-wide
@@ -16,10 +16,8 @@ const CARDS: Array<[string, string, string]> = [
 ];
 
 export default function SettingsPage() {
-  const { data: me } = useApi<any>("/api/auth/me");
   const channelsQ = useApi<any>("/api/channels");
   const channels = channelsQ.data?.channels || [];
-  const providerCount = channels.filter(() => true).length; // placeholder replaced below
 
   return (
     <div>

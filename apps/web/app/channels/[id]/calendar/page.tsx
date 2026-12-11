@@ -10,7 +10,7 @@ export default function ChannelCalendarPage({ params }: { params: Promise<{ id: 
   return (
     <AuthGate>
       <ChannelShell key={id} channelId={id}>
-        {channel => <CalendarBody channelId={id} channel={channel} />}
+        {() => <CalendarBody channelId={id} />}
       </ChannelShell>
     </AuthGate>
   );

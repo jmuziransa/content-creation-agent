@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AuthGate } from "@/components/auth-gate";
 import { api, useApi, timeAgo } from "@/lib/api";
+import { Skeleton, ErrorBox, Empty } from "@/components/states";
 
 // Clip Studio (user call): paste a YouTube link → the backend downloads the
 // video + subtitles, analyzes the transcript, and cuts out multiple clip
@@ -42,7 +43,22 @@ export default function ClipsPage() {
 
 function ClipStudio() {
   const { data: toolStatus, refresh: refreshStatus } = useApi<any>("/api/clips/status");
-  const { data: list, refresh, loading } = useApi<any>("/api/clips");
+  const { data: channelsData } = useApi<any>("/api/channels");
+  const channels: any[] = useMemo(() => channelsData?.channels || [], [channelsData]);
+
+  // Clip Studio is channel-scoped (audit CS-01): imports belong to a channel.
+  // The selection sticks in localStorage; a single-channel studio never even
+  // sees the selector logic — the first channel is the default.
+  const [channelId, setChannelId] = useState<string>("");
+  useEffect(() => {
+    if (channelId || !channels.length) return;
+    const saved = typeof window !== "undefined" ? localStorage.getItem("cca.clips.channel") : null;
+    const initial = channels.find(c => c.id === saved) ? saved : channels[0].id;
+    setChannelId(initial);
+  }, [channels, channelId]);
+
+  const listPath = channelId ? `/api/clips?channelId=${encodeURIComponent(channelId)}` : null;
+  const { data: list, refresh, loading } = useApi<any>(listPath);
   const imports: any[] = list?.imports || [];
 
   const [url, setUrl] = useState("");
@@ -54,14 +70,15 @@ function ClipStudio() {
   const [uploading, setUploading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  // keep every running job's stage fresh while the page is open — collapsed
-  // rows included (QA v4: progress must keep moving without reopening rows)
-  const anyProcessing = imports.some(i => i.status === "processing");
+  // poll the list while anything is running — pauses when the tab is hidden
+  // (audit WE-02: an idle tab used to fire ~21,600 requests/day), stops
+  // when nothing is processing
+  const anyRunning = imports.some(i => ["queued", "processing"].includes(i.status));
   useEffect(() => {
-    if (!anyProcessing) return;
-    const t = setInterval(refresh, 4000);
+    if (!anyRunning || !channelId) return;
+    const t = setInterval(() => { if (!document.hidden) refresh(); }, 4000);
     return () => clearInterval(t);
-  }, [anyProcessing, refresh]);
+  }, [anyRunning, channelId, refresh]);
 
   // the URL stays in the form after submit (QA round 2) — a failed import is
   // common with YouTube bot checks, and retyping the link was pure friction.
@@ -71,7 +88,7 @@ function ClipStudio() {
     try {
       await api("/api/clips", {
         method: "POST",
-        body: JSON.stringify({ url, count, min_duration: minDur, max_duration: maxDur, variant })
+        body: JSON.stringify({ url, channelId, count, min_duration: minDur, max_duration: maxDur, variant })
       });
       refresh();
     } catch (e: any) {
@@ -79,7 +96,9 @@ function ClipStudio() {
     } finally { setBusy(false); }
   }
 
-  // direct video file fallback — same job flow, minus yt-dlp
+  // direct video file fallback — same job flow, minus yt-dlp.
+  // Options ride in x-clip-* headers (audit CS-05: query strings end up in
+  // every proxy's access log).
   async function uploadFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = "";
@@ -87,10 +106,17 @@ function ClipStudio() {
     setUploading(true);
     setErr(null);
     try {
-      await api(`/api/clips/upload?count=${count}&min_duration=${minDur}&max_duration=${maxDur}&variant=${variant}`, {
+      await api(`/api/clips/upload?channelId=${encodeURIComponent(channelId)}`, {
         method: "POST",
         body: file,
-        headers: { "content-type": "application/octet-stream", "x-filename": file.name }
+        headers: {
+          "content-type": "application/octet-stream",
+          "x-filename": file.name,
+          "x-clip-count": String(count),
+          "x-clip-min-duration": String(minDur),
+          "x-clip-max-duration": String(maxDur),
+          "x-clip-variant": variant
+        }
       });
       refresh();
     } catch (e: any) {
@@ -108,11 +134,38 @@ function ClipStudio() {
           </p>
         </div>
         {toolStatus && (
-          <span className={`chip ${toolStatus.ok ? "chip-ok" : "chip-error"}`}>
-            {toolStatus.ok ? "yt-dlp + ffmpeg ready" : "clip tooling missing on server"}
+          <span
+            className={`chip ${toolStatus.ok ? "chip-ok" : toolStatus.ytdlp?.ok ? "chip-warn" : "chip-error"}`}
+            title={toolStatus.egressNote || undefined}
+          >
+            {toolStatus.ok
+              ? "yt-dlp + ffmpeg ready"
+              : toolStatus.ytdlp?.ok
+                ? "ffmpeg ok · URL imports need yt-dlp — uploads still work"
+                : "clip tooling missing on server"}
           </span>
         )}
       </div>
+
+      {/* channel scope: imports belong to a channel (audit CS-01) */}
+      {channels.length > 1 && (
+        <div className="flex items-center gap-3 mt-6">
+          <label className="t-caption">Channel</label>
+          <select
+            className="input"
+            value={channelId}
+            onChange={e => {
+              setChannelId(e.target.value);
+              localStorage.setItem("cca.clips.channel", e.target.value);
+            }}
+          >
+            {channels.map((c: any) => (
+              <option key={c.id} value={c.id}>{c.name}</option>
+            ))}
+          </select>
+          <span className="t-caption text-[#8a8781]">imports are per-channel</span>
+        </div>
+      )}
 
       {/* ── import form ─────────────────────────────────────────────── */}
       <div className="card p-6 mt-8">
@@ -190,8 +243,17 @@ function ClipStudio() {
         </div>
       ) : (
         <div className="flex flex-col gap-4">
+          {loading && imports.length === 0 && <div className="card p-6"><Skeleton rows={4} /></div>}
+          <ErrorBox error={err} onRetry={refresh} />
+          {!loading && !err && imports.length === 0 && (
+            <Empty
+              title="No imports yet"
+              hint="Paste a YouTube link above, or upload a video file when YouTube bot-checks this server."
+            />
+          )}
           {imports.map(imp => (
-            <ImportRow key={imp.id} imp={imp} onChanged={refresh} onPrefill={u => setUrl(u)} />
+            <ImportRow key={imp.id} imp={imp} channelId={channelId}
+              onChanged={refresh} onPrefill={u => setUrl(u)} />
           ))}
         </div>
       )}
@@ -258,43 +320,82 @@ function CookiesManager({ status, onChanged }: { status: any; onChanged: () => v
   );
 }
 
-function ImportRow({ imp, onChanged, onPrefill }: { imp: any; onChanged: () => void; onPrefill: (url: string) => void }) {
+function ImportRow({ imp, channelId, onChanged, onPrefill }: {
+  imp: any; channelId: string; onChanged: () => void; onPrefill: (url: string) => void;
+}) {
   const processing = imp.status === "processing";
+  const queued = imp.status === "queued";
   const failed = imp.status === "failed";
-  const done = imp.status === "ready";
+  const done = imp.status === "ready" || imp.status === "partial";
   // QA v4: progress must be visible the moment a job starts — rows open by
   // default (processing shows the live bar, failed shows the error, ready
   // shows the clips); collapse is one click away.
   const [open, setOpen] = useState(true);
-  const { data, refresh } = useApi<any>(open ? `/api/clips/${imp.id}` : null);
-  const pollRef = useRef<any>(null);
+  const detailPath = channelId ? `/api/clips/${imp.id}?channelId=${encodeURIComponent(channelId)}` : null;
+  const { data, refresh } = useApi<any>(open ? detailPath : null);
   const [retrying, setRetrying] = useState(false);
+  const [retryErr, setRetryErr] = useState<string | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
 
   useEffect(() => {
     if (!processing || !open) return;
-    pollRef.current = setInterval(() => refresh(), 4000);
-    return () => clearInterval(pollRef.current);
+    const t = setInterval(() => { if (!document.hidden) refresh(); }, 4000);
+    return () => clearInterval(t);
   }, [processing, open, refresh]);
 
   useEffect(() => {
-    if (data?.status === "ready" || data?.status === "failed") {
-      if (pollRef.current) clearInterval(pollRef.current);
+    if (data && ["ready", "failed", "partial", "cancelled"].includes(data.status)) {
       onChanged();
     }
-  }, [data?.status]);
+  }, [data?.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const clips: any[] = data?.clips || [];
   const isVertical = imp.options?.variant === "vertical";
   const error = (imp.status === "failed" ? imp.error : null) || (data?.status === "failed" ? data.error : null);
 
-  // retry: re-submit the same link + options as a fresh import
+  const STATUS_LABEL: Record<string, string> = { partial: "partial", cancelled: "cancelled", queued: "queued…" };
+  const STATUS_CHIP: Record<string, string> = {
+    ready: "chip-ok", partial: "chip-warn", cancelled: "chip-warn",
+    failed: "chip-error", queued: "chip-warn"
+  };
+
+  // copy with a fallback for non-secure origins (LAN testing over plain
+  // http:// has no navigator.clipboard — the old optional chaining turned
+  // the click into a silent no-op, audit CS-U3)
+  async function copyText(text: string) {
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        ta.remove();
+      }
+      setCopied("copied");
+    } catch {
+      setCopied("copy failed — select the text manually");
+    }
+    setTimeout(() => setCopied(null), 2500);
+  }
+
+  // retry: re-submit the same link + options as a fresh import.
+  // An upload cannot be retried (the file was not kept) — the retry button
+  // is hidden for uploads and this path stays URL-only. Errors are never
+  // swallowed (audit CS-U2): a silent catch made the button look dead.
   async function retry() {
     setRetrying(true);
+    setRetryErr(null);
     try {
       await api("/api/clips", {
         method: "POST",
         body: JSON.stringify({
           url: imp.source_url,
+          channelId,
           count: imp.options?.count ?? 5,
           min_duration: imp.options?.minDuration ?? 15,
           max_duration: imp.options?.maxDuration ?? 60,
@@ -302,40 +403,59 @@ function ImportRow({ imp, onChanged, onPrefill }: { imp: any; onChanged: () => v
         })
       });
       onChanged();
-    } catch { /* the row's own error line will show the new failure */ }
-    finally { setRetrying(false); }
+    } catch (e: any) {
+      setRetryErr(e.message);
+    } finally { setRetrying(false); }
+  }
+
+  async function cancel() {
+    try {
+      await api(`/api/clips/${imp.id}/cancel?channelId=${encodeURIComponent(channelId)}`, {
+        method: "POST", body: JSON.stringify({ channelId })
+      });
+      refresh();
+      onChanged();
+    } catch { /* the next poll shows the real state */ }
+  }
+
+  async function remove() {
+    await api(`/api/clips/${imp.id}?channelId=${encodeURIComponent(channelId)}`, { method: "DELETE" });
+    onChanged();
   }
 
   return (
     <div className="card overflow-hidden">
       <div className="p-5 flex items-center gap-4 flex-wrap">
         <button className="flex-1 text-left min-w-[220px]" onClick={() => setOpen(o => !o)}>
-          <div className="t-body-md text-white">{imp.title || imp.source_url}</div>
+          <div className="t-body-md text-white">{imp.title || imp.original_name || imp.source_url}</div>
           <div className="t-caption mt-1">
             {imp.channel_name ? `${imp.channel_name} · ` : ""}
             {imp.duration_seconds ? `${fmtDur(imp.duration_seconds)} source · ` : ""}
-            {imp.clip_count ?? clips.length} clips · {timeAgo(imp.created_at)}
+            {imp.clip_count ?? clips.length} clips
+            {imp.clip_failures ? ` · ${imp.clip_failures} failed to cut` : ""} · {timeAgo(imp.created_at)}
           </div>
           {/* the real error, right on the collapsed row (QA: "failed" alone
               gave no clue what to do about it) */}
-          {failed && (
-            <div className={`t-caption mt-1 ${open ? "" : "text-[#ff6b6b]"} max-w-2xl`} title={error || undefined}>
-              {error ? <span className={open ? "" : "text-[#ff6b6b]"}>{error}</span> : "import failed"}
+          {(failed || error) && (
+            <div className={`t-caption mt-1 ${open ? "" : "text-[#ff6b5e]"} max-w-2xl`} title={error || undefined}>
+              {error ? <span className={open ? "" : "text-[#ff6b5e]"}>{error}</span> : "import failed"}
             </div>
           )}
         </button>
-        <span className={`chip ${imp.status === "ready" ? "chip-ok" : failed ? "chip-error" : "chip-warn"}`}>
-          {processing ? (STAGE_LABELS[imp.stage] || "extracting…") : imp.status}
+        <span className={`chip ${STATUS_CHIP[imp.status] || "chip-warn"}`}>
+          {processing || queued ? (STAGE_LABELS[imp.stage] || "extracting…") : STATUS_LABEL[imp.status] || imp.status}
         </span>
         {failed && imp.source_type !== "upload" && (
           <button className="btn-secondary" disabled={retrying} onClick={retry}>
             {retrying ? "Retrying…" : "Retry"}
           </button>
         )}
+        {(processing || queued) && (
+          <button className="btn-ghost" onClick={cancel}>Stop</button>
+        )}
         <button className="btn-ghost" onClick={async () => {
           if (!confirm("Delete this import and its clips?")) return;
-          await api(`/api/clips/${imp.id}`, { method: "DELETE" });
-          onChanged();
+          await remove();
         }}>Delete</button>
       </div>
 
@@ -343,7 +463,7 @@ function ImportRow({ imp, onChanged, onPrefill }: { imp: any; onChanged: () => v
         <div className="border-t border-[#35322d] p-5">
           {failed && (
             <div className="flex flex-wrap items-center gap-4">
-              <p className="t-body-md text-[#ff6b6b] flex-1 min-w-[240px]">{error || "import failed"}</p>
+              <p className="t-body-md text-[#ff6b5e] flex-1 min-w-[240px]">{error || "import failed"}</p>
               {imp.source_type !== "upload" && (
                 <button className="btn-ghost" onClick={() => { onPrefill(imp.source_url); setOpen(false); }}>
                   Put link back in the form
@@ -351,8 +471,17 @@ function ImportRow({ imp, onChanged, onPrefill }: { imp: any; onChanged: () => v
               )}
             </div>
           )}
-          {processing && <JobProgress imp={imp} />}
-          {done && (
+          {retryErr && <p className="t-body-md text-[#ff6b5e] mt-2">Retry failed: {retryErr}</p>}
+          {(processing || queued) && <JobProgress imp={imp} />}
+          {imp.status === "partial" && (
+            <div className="flex items-center gap-3">
+              <span className="chip chip-warn">partial</span>
+              <span className="t-caption text-[#e8b35a]">
+                {imp.clip_count} clip{imp.clip_count === 1 ? "" : "s"} cut — {imp.clip_failures} window{imp.clip_failures === 1 ? "" : "s"} could not be cut from this source
+              </span>
+            </div>
+          )}
+          {done && imp.status === "ready" && (
             <div className="flex items-center gap-3">
               <span className="inline-block w-40 h-2.5 rounded-full bg-[#9bd94e] overflow-hidden">
                 <span className="block h-full w-full" />
@@ -381,7 +510,8 @@ function ImportRow({ imp, onChanged, onPrefill }: { imp: any; onChanged: () => v
                     )}
                   </div>
                   <div className="p-4">
-                    <div className="flex items-center justify-between gap-3">
+                    {c.title && <p className="t-body-md text-white leading-snug">{c.title}</p>}
+                    <div className="flex items-center justify-between gap-3 mt-1">
                       <span className="mono text-[10px] text-[#ccff00]">#{i + 1} · score {Number(c.score).toFixed(1)}</span>
                       <span className="mono text-[10px] text-[#8a8781]">
                         {fmtDur(Number(c.start_seconds))}–{fmtDur(Number(c.end_seconds))} · {fmtDur(Number(c.duration_seconds))}
@@ -394,11 +524,11 @@ function ImportRow({ imp, onChanged, onPrefill }: { imp: any; onChanged: () => v
                         <p className="t-caption mt-1 max-h-32 overflow-y-auto">{c.transcript_text}</p>
                       </details>
                     )}
-                    <div className="flex gap-3 mt-3">
+                    <div className="flex gap-3 mt-3 items-center">
                       <a href={c.video_url || "#"} download className="btn-ghost" aria-disabled={!c.video_url}>Download</a>
                       {c.transcript_text && (
-                        <button className="btn-ghost" onClick={() => navigator.clipboard?.writeText(c.transcript_text)}>
-                          Copy text
+                        <button className="btn-ghost" onClick={() => copyText(c.transcript_text)}>
+                          {copied || "Copy text"}
                         </button>
                       )}
                     </div>

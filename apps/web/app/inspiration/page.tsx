@@ -23,7 +23,7 @@ function Studio() {
   const analyzing = targets.some((t: any) => t.status === "analyzing");
   useEffect(() => {
     if (!analyzing) return;
-    const timer = setInterval(refresh, 3000);
+    const timer = setInterval(() => { if (!document.hidden) refresh(); }, 3000);
     return () => clearInterval(timer);
   }, [analyzing, refresh]);
 
@@ -60,7 +60,6 @@ function Studio() {
               t={t}
               open={openId === t.id}
               onToggle={() => setOpenId(openId === t.id ? null : t.id)}
-              refresh={refresh}
             />
           ))}
         </div>
@@ -140,7 +139,7 @@ function AddTarget({ refresh }: { refresh: () => void }) {
   );
 }
 
-function TargetCard({ t, open, onToggle, refresh }: { t: any; open: boolean; onToggle: () => void; refresh: () => void }) {
+function TargetCard({ t, open, onToggle }: { t: any; open: boolean; onToggle: () => void }) {
   const formula = t.formula ? (typeof t.formula === "string" ? JSON.parse(t.formula) : t.formula) : null;
   const label = t.channel_name || t.channel_ref || "channel";
   const statusChip =
@@ -166,7 +165,7 @@ function TargetCard({ t, open, onToggle, refresh }: { t: any; open: boolean; onT
         <div className="border-t border-[#26221a] p-5 flex flex-col gap-5">
           {t.status === "analyzing" && <p className="t-body-md text-[#8a8781]">Measuring the channel… this reads public video metadata (titles, lengths, views, dates).</p>}
           {formula && <FormulaCard formula={formula} />}
-          {t.status === "ready" && <Briefs target={t} refresh={refresh} />}
+          {t.status === "ready" && <Briefs target={t} />}
         </div>
       )}
     </div>
@@ -229,7 +228,7 @@ function FormulaCard({ formula }: { formula: any }) {
   );
 }
 
-function Briefs({ target, refresh }: { target: any; refresh: () => void }) {
+function Briefs({ target }: { target: any }) {
   const { data: detail, refresh: refreshDetail } = useApi<any>(`/api/inspiration/${target.id}`);
   const { data: channelsData } = useApi<any>("/api/channels");
   const channels = (channelsData?.channels || []).filter((c: any) => c.status === "active");

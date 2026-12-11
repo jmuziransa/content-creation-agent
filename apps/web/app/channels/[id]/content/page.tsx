@@ -107,7 +107,6 @@ function ContentCard({ p, channelId, onView }: { p: any; channelId: string; onVi
       <button onClick={onView} className="block w-full text-left" title="open details">
         <div className={`${vertical ? "aspect-[9/16] max-h-[420px]" : "aspect-video"} bg-[#1c180d] relative`}>
           {p.thumbnail_url ? (
-            // eslint-disable-next-line @next/next/no-img-element
             <img src={p.thumbnail_url} alt={p.title} className="w-full h-full object-cover" />
           ) : (
             <div className="w-full h-full grid place-items-center t-caption">no thumbnail</div>

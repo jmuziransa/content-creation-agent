@@ -124,12 +124,47 @@ switch (`${cmd || 'help'} ${sub || ''}`.trim()) {
     console.log(res.ok ? `✓ ${target.label} ok (${res.latencyMs}ms)` : `✕ ${target.label}: ${res.error}`);
     break;
   }
-  case 'publish': {
+  case 'approve': {
+    // approval and publishing are separate gates; the command names say
+    // which one runs (audit BE-12: `publish` used to call approve and
+    // print a ✓ that read as "it published")
     const cfg = loadConfig();
     const channelId = cfg?.activeChannel || die('set an active channel first: cca channel use <id>');
-    const productionId = rest[0] || die('usage: cca publish <productionId>');
+    const productionId = rest[0] || die('usage: cca approve <productionId>');
     const res = await api(`/api/channels/${channelId}/productions/${productionId}/approve`, 'POST', { notes: 'approved via CLI' });
-    console.log(`✓ approved; ${res.targets?.length || 0} publish target(s) created`);
+    console.log(`✓ approved; ${res.targets?.length || 0} publish target(s) queued for their scheduled slot`);
+    if (res.skipped?.length) console.log(`  skipped: ${res.skipped.map(s => `${s.platform} (${s.reason})`).join('; ')}`);
+    break;
+  }
+  case 'clips': {
+    // Clip Studio from the terminal (audit IN-05)
+    const [sub, arg] = rest;
+    if (!sub || sub === 'list') {
+      const { channels } = await api('/api/channels');
+      const ch = channels[0];
+      if (!ch) { console.log('no channels yet'); break; }
+      const { imports } = await api(`/api/clips?channelId=${ch.id}`);
+      if (!imports.length) { console.log('no imports yet — try: cca clips add <youtube-url>'); break; }
+      for (const i of imports) console.log(`${i.id}  ${String(i.status).padEnd(9)} ${i.clip_count ?? 0} clips  ${i.title || i.source_url}`);
+      break;
+    }
+    if (sub === 'add') {
+      if (!arg) { die('usage: cca clips add <youtube-url>'); break; }
+      const { channels } = await api('/api/channels');
+      if (!channels.length) { console.log('no channels yet'); break; }
+      const res = await api('/api/clips', 'POST', { url: arg, channelId: channels[0].id });
+      console.log(`✓ import ${res.id} queued — poll with: cca clips show ${res.id}`);
+      break;
+    }
+    if (sub === 'show') {
+      const { channels } = await api('/api/channels');
+      const ch = channels[0];
+      const imp = await api(`/api/clips/${arg}?channelId=${ch.id}`);
+      console.log(`${imp.status}: ${imp.clips?.length ?? 0} clips`);
+      for (const c of imp.clips || []) console.log(`  ${c.start_seconds}s–${c.end_seconds}s  score ${Number(c.score).toFixed(1)}  ${c.title || ''}`);
+      break;
+    }
+    die('usage: cca clips [list|add <url>|show <importId>]');
     break;
   }
   case 'status': {
@@ -206,7 +241,8 @@ switch (`${cmd || 'help'} ${sub || ''}`.trim()) {
   channel export <id> [--out f]   channel config bundle (no secrets)
   channel import <f.json>         clone a channel from a bundle
   provider test <configId>     run a provider connection test
-  publish <productionId>       approve → publish targets (needs publish-scope token)
+  approve <productionId>      approve → queued publish targets (needs write token)
+  clips [list|add|show]       Clip Studio imports and clips
   status                       studio summary
   backup                       write a full DB backup on the server (admin)
   backups                      list server backups

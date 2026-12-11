@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, useApi } from "@/lib/api";
 import { AuthGate } from "@/components/auth-gate";
@@ -31,7 +31,7 @@ function Wizard() {
   }, []);
 
   // draft state — one mode is its own engine; stickman variant lives in settings
-  const [draft, setDraft] = useState<any>({
+  const EMPTY_DRAFT = {
     name: "", slug: "", niche_id: "", niche_custom: "", description: "",
     language: "en", timezone: "UTC",
     mode_id: "", harness_id: "", engine_id: "",
@@ -42,7 +42,23 @@ function Wizard() {
     brand: { voice: "en-US-ChristopherNeural", bannedTopics: "", cta: "" },
     gates: { approvalRequired: true, factReview: true, mediaRights: true, aiDisclosure: "auto" },
     monthly_budget_cap: null, per_video_cap: null, dry_run: false
-  });
+  };
+  const [draft, setDraft] = useState<any>(EMPTY_DRAFT);
+
+  // draft persistence (audit WE-07): eight steps of typing survive a
+  // refresh or a session expiry; cleared on successful create
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem("cca.channelDraft");
+      if (raw) setDraft((d: any) => ({ ...d, ...JSON.parse(raw) }));
+    } catch { /* corrupt draft — start fresh */ }
+  }, []);
+  useEffect(() => {
+    const t = setTimeout(() => {
+      try { localStorage.setItem("cca.channelDraft", JSON.stringify(draft)); } catch { /* full */ }
+    }, 400);
+    return () => clearTimeout(t);
+  }, [draft]);
 
   const selectedMode: ModeInfo | undefined = modes?.find(m => m.id === draft.mode_id);
   const set = (patch: Partial<any>) => setDraft((d: any) => ({ ...d, ...patch }));
@@ -93,6 +109,7 @@ function Wizard() {
           slug: draft.slug || draft.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")
         })
       });
+      try { localStorage.removeItem("cca.channelDraft"); } catch { /* nothing saved */ }
       router.replace("/overview");
     } catch (e: any) {
       setError(e.message + (e.data?.detail ? ` (${e.data.detail.join("; ")})` : ""));

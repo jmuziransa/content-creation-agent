@@ -99,11 +99,22 @@ function Inbox() {
 }
 
 function Row({ n, busy, onRead, compact }: { n: any; busy?: boolean; onRead?: () => void; compact?: boolean }) {
-  // QA round 2: notifications are clickable — review requests go to the
-  // channel pipeline, everything channel-scoped to the channel overview.
-  const target = n.channel_id
-    ? (String(n.type || "").includes("review") ? `/channels/${n.channel_id}/pipeline` : `/channels/${n.channel_id}/overview`)
-    : null;
+  // Notifications are clickable and the destination is data-driven (audit
+  // IN-06): the payload already carries the ids of the exact row the event
+  // is about — publish events go to the pipeline item, clip events to the
+  // import, reviews to the pipeline, everything else to the channel.
+  let d: any = n.data || {};
+  if (typeof d === 'string') { try { d = JSON.parse(d); } catch { d = {}; } }
+  const type = String(n.type || "");
+  const target = !n.channel_id && type.startsWith("clip") && d.import_id
+    ? `/clips?import=${d.import_id}`
+    : type.startsWith("publish") || type === "job_dead"
+      ? (n.channel_id
+        ? `/channels/${n.channel_id}/pipeline${d.production_id ? `?production=${d.production_id}` : ""}`
+        : null)
+      : type.includes("review") && n.channel_id
+        ? `/channels/${n.channel_id}/pipeline`
+        : n.channel_id ? `/channels/${n.channel_id}/overview` : null;
   return (
     <div className={`card ${compact ? "p-4" : "p-5"} ${n.status === "unread" ? "border-[#4d4a46]" : ""}`}>
       <div className="flex items-center gap-3 flex-wrap">

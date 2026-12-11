@@ -60,7 +60,7 @@ const parsed = svc.parseVtt(vtt);
 console.log('cues parsed:', parsed.length);
 if (parsed.length < 18) throw new Error('VTT parse broken');
 
-const sentences = parsed; // buildSentences is internal; emulate via public pickClipWindows
+// buildSentences is internal; emulate via public pickClipWindows
 const windows = svc.pickClipWindows({
   sentences: parsed.map(c => ({ ...c, raw: c.text })),
   totalDuration: 120,

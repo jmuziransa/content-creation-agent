@@ -31,7 +31,8 @@ export function usersRouter() {
       const { randomBytes } = await import('node:crypto');
       const inviteToken = randomBytes(24).toString('base64url');
       await query({
-        text: `INSERT INTO users (id, email, name, password_hash, role, invite_token) VALUES ($1,$2,$3,$4,$5,$6)`,
+        text: `INSERT INTO users (id, email, name, password_hash, role, invite_token, invite_expires_at)
+               VALUES ($1,$2,$3,$4,$5,$6, now() + interval '7 days')`,
         values: [uid, String(email).toLowerCase(), String(name || '').trim(),
           hashPassword(randomBytes(24).toString('base64url')), role, inviteToken]
       });
@@ -51,6 +52,14 @@ export function usersRouter() {
   router.patch('/:id', requireRole('admin'), h(async (req, res) => {
     const { role, name } = req.body || {};
     if (role && !['admin', 'editor', 'viewer'].includes(role)) return res.status(400).json({ error: 'invalid role' });
+    const target = await one({ text: `SELECT id, role FROM users WHERE id=$1`, values: [req.params.id] });
+    if (!target) return res.status(404).json({ error: 'user not found' });
+    // the owner outranks admins (owner=3 > admin=2): without this check a
+    // co-admin could demote the instance owner and — since 'owner' is not
+    // assignable via the API — lock them out of their own instance forever
+    if (target.role === 'owner' && role && req.user.role !== 'owner') {
+      return res.status(403).json({ error: 'the owner role cannot be changed by an admin' });
+    }
     await query({
       text: `UPDATE users SET role=COALESCE($2, role), name=COALESCE($3, name), updated_at=now() WHERE id=$1`,
       values: [req.params.id, role || null, name || null]
@@ -141,7 +150,7 @@ export function auditRouter() {
   const router = Router();
   router.get('/', requireRole('admin'), h(async (req, res) => {
     res.json({
-      entries: await listAudit({ limit: Math.min(200, Number(req.query.limit) || 100), channelId: req.query.channelId || null })
+      entries: await listAudit({ limit: Math.min(200, Math.max(1, Math.floor(Number(req.query.limit) || 100))), channelId: req.query.channelId || null })
     });
   }));
   return router;

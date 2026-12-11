@@ -15,30 +15,33 @@ function Overview() {
   const channelsQ = useApi<any>("/api/channels");
   const notifQ = useApi<any>("/api/notifications");
 
-  const { data: analytics, loading: analyticsLoading } = analyticsQ;
-  const { data: channelsData, loading: channelsLoading } = channelsQ;
-  const { data: notif } = notifQ;
+  const { data: analytics, loading: analyticsLoading, refresh: refreshAnalytics } = analyticsQ;
+  const { data: channelsData, loading: channelsLoading, refresh: refreshChannels } = channelsQ;
+  const { data: notif, refresh: refreshNotif } = notifQ;
 
   const channels = channelsData?.channels || [];
   const t = analytics?.totals || {};
   const [syncedAt, setSyncedAt] = useState<Date | null>(null);
 
-  // auto-sync: every 3 minutes + when the tab regains focus
+  // auto-sync: every 3 minutes + when the tab regains focus. The deps are
+  // the stable useCallback refreshers — depending on the useApi objects
+  // themselves (a fresh object literal per render) tore the interval and
+  // the focus listener down and re-registered them on every render.
   useEffect(() => {
     function syncAll() {
-      analyticsQ.refresh();
-      channelsQ.refresh();
-      notifQ.refresh();
+      refreshAnalytics();
+      refreshChannels();
+      refreshNotif();
       setSyncedAt(new Date());
     }
     const t = setInterval(() => { if (!document.hidden) syncAll(); }, 180_000);
     window.addEventListener("focus", syncAll);
     return () => { clearInterval(t); window.removeEventListener("focus", syncAll); };
-  }, [analyticsQ, channelsQ, notifQ]);
+  }, [refreshAnalytics, refreshChannels, refreshNotif]);
 
   // notification read somewhere else (bell, inbox) → refresh the copy here
   // too, so the "N new" count and the activity list stay honest
-  useEffect(() => onNotificationsChanged(notifQ.refresh), [notifQ.refresh]);
+  useEffect(() => onNotificationsChanged(refreshNotif), [refreshNotif]);
 
   const reviewQueue = analytics?.reviewQueue || [];
   const notifications = (notif?.notifications || []).filter((n: any) => n.type !== "review_required").slice(0, 4);

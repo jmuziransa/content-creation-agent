@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api, useApi, fmtDateTime } from "@/lib/api";
 
 // Prompt registry (plan §20.6): versioned prompts per mode + stage.
@@ -53,8 +53,13 @@ function Prompts() {
   }
 
   async function activate(id: string) {
-    await api(`/api/prompts/${id}/activate`, { method: "POST" });
-    refresh();
+    // a failed activation (network, role revoked) used to reject with no
+    // handler while the row kept looking inactive-but-clicked
+    setError(null);
+    try {
+      await api(`/api/prompts/${id}/activate`, { method: "POST" });
+      refresh();
+    } catch (e: any) { setError(e.message); }
   }
 
   async function runGolden() {
@@ -137,7 +142,13 @@ function Prompts() {
       ))}
 
       {testTarget && (
-        <TestPrompt modeId={modeId} stage={testTarget.stage} template={testTarget.template}
+        /* key: clicking "test" on a different version used to update the
+           props of the still-mounted TestPrompt whose useState(template)
+           initializer had already run — the panel kept rendering and could
+           "Use as edit draft" the PREVIOUS version's text in a version
+           comparison tool */
+        <TestPrompt key={`${modeId}:${testTarget.stage}:${testTarget.template.slice(0, 48)}`}
+          modeId={modeId} stage={testTarget.stage} template={testTarget.template}
           onClose={() => setTestTarget(null)}
           onUseDraft={t => { setEdit({ stage: testTarget.stage, template: t }); setTestTarget(null); }} />
       )}
@@ -281,6 +292,11 @@ function TestPrompt({ modeId, stage, template, onClose, onUseDraft }: {
   const [result, setResult] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // belt-and-braces with the key above: if the mounted panel ever receives
+  // a new template, the draft follows it instead of silently keeping the
+  // old text
+  useEffect(() => { setDraft(template); }, [template]);
 
   async function run() {
     setBusy(true); setError(null);

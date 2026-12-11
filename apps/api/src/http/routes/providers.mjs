@@ -88,20 +88,31 @@ export function providersRouter() {
     const dir = path.join(os.tmpdir(), 'cca-voice-previews');
     fs.mkdirSync(dir, { recursive: true });
     const out = path.join(dir, `${voice}.mp3`);
-    // cached preview (same text every time) — instant replays
+    // cached preview (same text every time) — instant replays. The render
+    // writes a unique temp file and renames it into place: the served path
+    // is never a partially-written file, and a pre-planted symlink at the
+    // predictable cache path cannot be written through.
     if (!fs.existsSync(out) || fs.statSync(out).size < 1024) {
+      const tmp = path.join(dir, `.${voice}.${process.pid}.${Date.now()}.tmp`);
       await new Promise((resolve, reject) => {
-        execFile(edgeBin, ['--text', 'This is how I sound. Every word lands on its beat.', '--write-media', out, '--voice', voice],
+        execFile(edgeBin, ['--text', 'This is how I sound. Every word lands on its beat.', '--write-media', tmp, '--voice', voice],
           { timeout: 30_000 }, (err, _so, se) => err ? reject(new Error(String(se || err).slice(0, 300))) : resolve(void 0));
       }).catch(e => {
+        fs.rmSync(tmp, { force: true });
         const err = new Error(`voice preview unavailable: ${e.message}`);
         err.status = 503;
         throw err;
       });
+      fs.renameSync(tmp, out);
     }
     res.setHeader('content-type', 'audio/mpeg');
     res.setHeader('cache-control', 'public, max-age=86400');
-    fs.createReadStream(out).pipe(res);
+    // pipe() does not forward stream errors — an unhandled 'error' event on
+    // a failed read (file swapped out mid-response, disk error) used to
+    // crash the process
+    const stream = fs.createReadStream(out);
+    stream.on('error', () => res.destroy());
+    stream.pipe(res);
   }));
 
   router.post('/', requireRole('admin'), h(async (req, res) => {

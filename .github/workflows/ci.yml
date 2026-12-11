@@ -5,9 +5,15 @@ on:
     branches: [master]
   pull_request:
 
+# don't pile up duplicate runs for the same branch
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       matrix:
         node: [20, 22]
@@ -17,12 +23,18 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: npm
+      # enforce the packageManager field (npm 11) instead of trusting
+      # whatever npm ships with the runner
+      - name: Enable corepack (pin npm to packageManager)
+        run: corepack enable
       - name: Install monorepo
         run: npm ci --no-audit --no-fund
-      - name: Lint API (must pass)
-        run: npx eslint apps/api/src --max-warnings=0
-      - name: Tests (all three files, fail-fast)
-        run: node --test apps/api/test/contract.test.mjs apps/api/test/features.test.mjs apps/api/test/integration.test.mjs apps/api/test/clips.test.mjs
+      - name: Lint everything (api + web + cli + scripts, must pass)
+        # one surface locally and in CI — the old step only linted
+        # apps/api/src while web TS and scripts/ were never linted anywhere
+        run: npx eslint apps/api/src apps/api/scripts apps/web scripts apps/cli/bin --max-warnings=0
+      - name: Tests (all files, fail-fast)
+        run: node --test apps/api/test/contract.test.mjs apps/api/test/features.test.mjs apps/api/test/integration.test.mjs apps/api/test/clips.test.mjs apps/api/test/hardening.test.mjs
         env:
           NODE_ENV: test
       - name: Guard: every test file is run by CI
@@ -37,12 +49,15 @@ jobs:
 
   build-web:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+      - name: Enable corepack (pin npm to packageManager)
+        run: corepack enable
       - name: Install
         run: npm ci --no-audit --no-fund
       - name: Build Next.js app

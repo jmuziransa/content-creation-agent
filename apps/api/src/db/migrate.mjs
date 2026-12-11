@@ -32,9 +32,16 @@ export async function runMigrations({ databaseUrl = config.databaseUrl, auto = t
     );
 
     const pending = [];
-    for (let i = 0; i < files.length; i++) {
-      const version = i + 1;
-      if (!existing.has(version)) pending.push({ version, file: files[i] });
+    for (const file of files) {
+      // Version comes from the numeric filename prefix, NOT the position in
+      // the sorted list: a file inserted between existing versions (say
+      // 004b_fix.mjs) used to inherit a version that already existed and
+      // was silently skipped on every already-migrated database. With this
+      // rule an out-of-order file fails loudly instead.
+      const m = /^(\d+)_/.exec(file);
+      if (!m) throw new Error(`migration file ${file} must be named NNN_description.mjs (sequential number first)`);
+      const version = Number(m[1]);
+      if (!existing.has(version)) pending.push({ version, file });
     }
 
     if (!pending.length) {
@@ -66,6 +73,45 @@ export async function runMigrations({ databaseUrl = config.databaseUrl, auto = t
       }
     }
     return { applied, pending: [] };
+  } finally {
+    await client.end();
+  }
+}
+
+// Roll back migrations newer than `to` (exclusive), newest first. Data
+// migrations that transformed values in place (e.g. 008's path rewrite)
+// document what is irreversible in their own down().
+export async function runDown({ databaseUrl = config.databaseUrl, to = 0 } = {}) {
+  const client = new pg.Client({ connectionString: databaseUrl });
+  await client.connect();
+  try {
+    const { rows } = await client.query('SELECT version, name FROM schema_migrations ORDER BY version DESC');
+    const targets = rows.filter(r => Number(r.version) > Number(to));
+    if (!targets.length) return { rolledBack: [] };
+    const rolledBack = [];
+    for (const t of targets) {
+      const files = fs.readdirSync(path.join(__dirname, 'migrations')).filter(f => f.endsWith('.mjs'));
+      const file = files.find(f => Number(/^(\d+)_/.exec(f)?.[1]) === Number(t.version));
+      if (!file) throw new Error(`schema_migrations has version ${t.version} (${t.name}) but no matching NNN_*.mjs file — refusing to roll back blind`);
+      const mod = await import(path.join(__dirname, 'migrations', file));
+      if (!mod.down) throw new Error(`migration ${file} has no down() — forward-only`);
+      console.log(`← rolling back ${t.version}: ${t.name}`);
+      await client.query('BEGIN');
+      try {
+        const statement = (strings, ...vals) => {
+          const text = strings.reduce((acc, s, i) => (i === 0 ? s : acc + '$' + i + s), '');
+          return client.query({ text, values: vals });
+        };
+        await mod.down({ sql: statement, client });
+        await client.query('DELETE FROM schema_migrations WHERE version=$1', [Number(t.version)]);
+        await client.query('COMMIT');
+        rolledBack.push(file);
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw new Error(`Rollback ${t.version} (${file}) failed: ${err.message}`);
+      }
+    }
+    return { rolledBack };
   } finally {
     await client.end();
   }

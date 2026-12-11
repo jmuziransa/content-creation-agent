@@ -16,7 +16,7 @@
     "db:migrate": "node apps/api/scripts/migrate.mjs",
     "db:seed": "node apps/api/scripts/seed.mjs",
     "build": "turbo run build",
-    "lint": "turbo run lint",
+    "lint": "eslint apps/api/src apps/api/scripts apps/web scripts apps/cli/bin",
     "test": "turbo run test",
     "mcp": "node apps/api/src/mcp/server.mjs"
   },

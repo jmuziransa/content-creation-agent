@@ -422,14 +422,22 @@ function Flags({ channelId }: { channelId: string }) {
     } catch (e: any) { setError(e.message); }
   }
 
+  // failed flag mutations used to reject with no handler: an unhandled
+  // promise in the console while the toggle looked like it had worked
   async function toggleFlag(f: any) {
-    await api(`/api/channels/${channelId}/flags`, { method: "PUT", body: JSON.stringify({ flag: f.flag, enabled: !f.enabled }) });
-    refreshFlags();
+    setError(null);
+    try {
+      await api(`/api/channels/${channelId}/flags`, { method: "PUT", body: JSON.stringify({ flag: f.flag, enabled: !f.enabled }) });
+      refreshFlags();
+    } catch (e: any) { setError(e.message); }
   }
 
   async function deleteFlag(f: any) {
-    await api(`/api/channels/${channelId}/flags/${encodeURIComponent(f.flag)}`, { method: "DELETE" });
-    refreshFlags();
+    setError(null);
+    try {
+      await api(`/api/channels/${channelId}/flags/${encodeURIComponent(f.flag)}`, { method: "DELETE" });
+      refreshFlags();
+    } catch (e: any) { setError(e.message); }
   }
 
   return (

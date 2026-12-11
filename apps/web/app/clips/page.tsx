@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AuthGate } from "@/components/auth-gate";
 import { api, useApi, timeAgo } from "@/lib/api";
-import { Skeleton, ErrorBox, Empty } from "@/components/states";
+import { Skeleton, Empty } from "@/components/states";
 
 // Clip Studio (user call): paste a YouTube link → the backend downloads the
 // video + subtitles, analyzes the transcript, and cuts out multiple clip
@@ -50,12 +50,40 @@ function ClipStudio() {
   // The selection sticks in localStorage; a single-channel studio never even
   // sees the selector logic — the first channel is the default.
   const [channelId, setChannelId] = useState<string>("");
+  // deep link (?import=<id>, fired from a clip notification): find the
+  // owning channel, switch to it and auto-open that import's row
+  const [focusImport, setFocusImport] = useState<string | null>(null);
+  const focusResolved = useRef(false);
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search).get("import");
+    if (q) setFocusImport(q);
+  }, []);
   useEffect(() => {
     if (channelId || !channels.length) return;
     const saved = typeof window !== "undefined" ? localStorage.getItem("cca.clips.channel") : null;
     const initial = channels.find(c => c.id === saved) ? saved : channels[0].id;
     setChannelId(initial);
   }, [channels, channelId]);
+  useEffect(() => {
+    if (!focusImport || focusResolved.current || !channels.length) return;
+    focusResolved.current = true;
+    (async () => {
+      // the deep link carries only the import id — the import may live
+      // under any channel, so look once and switch the studio to the
+      // owning channel (the old code ignored ?import= entirely and the
+      // "open →" affordance delivered nothing)
+      for (const c of channels) {
+        try {
+          const r = await api(`/api/clips?channelId=${encodeURIComponent(c.id)}`);
+          if ((r?.imports || []).some((i: any) => i.id === focusImport)) {
+            setChannelId(c.id);
+            localStorage.setItem("cca.clips.channel", c.id);
+            return;
+          }
+        } catch { /* try the next channel */ }
+      }
+    })();
+  }, [focusImport, channels]);
 
   const listPath = channelId ? `/api/clips?channelId=${encodeURIComponent(channelId)}` : null;
   const { data: list, refresh, loading } = useApi<any>(listPath);
@@ -236,23 +264,25 @@ function ClipStudio() {
       {/* ── imports ─────────────────────────────────────────────────── */}
       <h2 className="t-heading-md mt-10 mb-4">Imports</h2>
       {loading && imports.length === 0 ? (
-        <p className="t-caption">loading…</p>
+        <div className="card p-6"><Skeleton rows={4} /></div>
       ) : imports.length === 0 ? (
-        <div className="card p-10 text-center">
-          <p className="t-body-md text-[#d9d9d9]">No imports yet — paste your first link above.</p>
-        </div>
+        err ? (
+          // a failed import submit with nothing in the list yet — the form
+          // above shows the details; this is just the empty state's context
+          <div className="card p-10 text-center">
+            <p className="t-body-md text-[#d9d9d9]">No imports yet — paste your first link above.</p>
+          </div>
+        ) : (
+          <Empty
+            title="No imports yet"
+            hint="Paste a YouTube link above, or upload a video file when YouTube bot-checks this server."
+          />
+        )
       ) : (
         <div className="flex flex-col gap-4">
-          {loading && imports.length === 0 && <div className="card p-6"><Skeleton rows={4} /></div>}
-          <ErrorBox error={err} onRetry={refresh} />
-          {!loading && !err && imports.length === 0 && (
-            <Empty
-              title="No imports yet"
-              hint="Paste a YouTube link above, or upload a video file when YouTube bot-checks this server."
-            />
-          )}
           {imports.map(imp => (
             <ImportRow key={imp.id} imp={imp} channelId={channelId}
+              defaultOpen={imp.id === focusImport}
               onChanged={refresh} onPrefill={u => setUrl(u)} />
           ))}
         </div>
@@ -320,8 +350,8 @@ function CookiesManager({ status, onChanged }: { status: any; onChanged: () => v
   );
 }
 
-function ImportRow({ imp, channelId, onChanged, onPrefill }: {
-  imp: any; channelId: string; onChanged: () => void; onPrefill: (url: string) => void;
+function ImportRow({ imp, channelId, onChanged, onPrefill, defaultOpen }: {
+  imp: any; channelId: string; onChanged: () => void; onPrefill: (url: string) => void; defaultOpen?: boolean;
 }) {
   const processing = imp.status === "processing";
   const queued = imp.status === "queued";
@@ -329,8 +359,10 @@ function ImportRow({ imp, channelId, onChanged, onPrefill }: {
   const done = imp.status === "ready" || imp.status === "partial";
   // QA v4: progress must be visible the moment a job starts — rows open by
   // default (processing shows the live bar, failed shows the error, ready
-  // shows the clips); collapse is one click away.
-  const [open, setOpen] = useState(true);
+  // shows the clips); collapse is one click away. A deep-linked import
+  // (notification "?import=<id>") forces its row open even after the
+  // channel switch above remounts the list.
+  const [open, setOpen] = useState(defaultOpen ?? true);
   const detailPath = channelId ? `/api/clips/${imp.id}?channelId=${encodeURIComponent(channelId)}` : null;
   const { data, refresh } = useApi<any>(open ? detailPath : null);
   const [retrying, setRetrying] = useState(false);

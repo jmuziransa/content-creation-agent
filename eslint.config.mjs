@@ -11,7 +11,21 @@ export default [
     ignores: ['**/node_modules/**', '**/.next/**', '**/dist/**', 'legacy/**', 'harnesses/**']
   },
   {
-    files: ['apps/api/src/**/*.mjs', 'apps/api/scripts/**/*.mjs', 'scripts/**/*.mjs'],
+    // QA scripts inject browser-context code through Playwright evaluate() —
+    // document/window/getComputedStyle exist inside the injected page, not
+    // in the Node process running the script
+    files: ['scripts/qa/**/*.mjs'],
+    languageOptions: {
+      globals: {
+        document: 'readonly', window: 'readonly', getComputedStyle: 'readonly',
+        localStorage: 'readonly', navigator: 'readonly'
+      }
+    }
+  },
+  {
+    // apps/cli/bin was in no lint surface at all (local or CI) — its arg
+    // parsing is exactly where the `cca clips add` shadowing bug lived
+    files: ['apps/api/src/**/*.mjs', 'apps/api/scripts/**/*.mjs', 'apps/cli/bin/**/*.mjs', 'scripts/**/*.mjs'],
     languageOptions: {
       ecmaVersion: 2024,
       sourceType: 'module',

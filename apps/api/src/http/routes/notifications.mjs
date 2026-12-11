@@ -16,7 +16,10 @@ export class SseHub {
     const client = { res, channelId };
     this.clients.add(client);
     const ping = setInterval(() => {
-      try { res.write(`: ping\n\n`); } catch { this.remove(client); }
+      // this class has no remove() method — the old catch block called a
+      // nonexistent function from inside the interval and, with no
+      // uncaughtException handler, took the whole API down with it
+      try { res.write(`: ping\n\n`); } catch { clearInterval(ping); this.clients.delete(client); }
     }, 25_000);
     res.on('close', () => { clearInterval(ping); this.clients.delete(client); });
   }

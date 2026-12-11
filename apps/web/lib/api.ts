@@ -96,7 +96,15 @@ export function fmtDateTime(iso: string | null | undefined): string {
 export function timeAgo(iso: string | null | undefined): string {
   if (!iso) return "—";
   const seconds = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
-  if (seconds < 60) return "just now";
+  if (seconds >= 0 && seconds < 60) return "just now";
+  if (seconds < 0) {
+    // future timestamps (scheduled publishes) rendered as "just now" —
+    // show time remaining instead
+    const ahead = -seconds;
+    if (ahead < 3600) return `in ${Math.floor(ahead / 60)}m`;
+    if (ahead < 86400) return `in ${Math.floor(ahead / 3600)}h`;
+    return `in ${Math.floor(ahead / 86400)}d`;
+  }
   if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
   if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
   return `${Math.floor(seconds / 86400)}d ago`;

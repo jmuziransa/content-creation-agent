@@ -37,6 +37,22 @@ function deriveScopedTables() {
       else if (hasChannel) scoped.set(table, 'channel');
       else if (hasUser) scoped.set(table, 'user');
     }
+    // ALTER TABLE ... ADD COLUMN channel_id/user_id: source_imports got its
+    // scope added this way (migration 008), and a table scoped only via
+    // ALTER used to be invisible to this guard — a future unscoped query
+    // against it would pass CI silently.
+    const alter = /ALTER TABLE (?:IF EXISTS )?([a-z_][a-z0-9_]*)\s+ADD COLUMN (?:IF NOT EXISTS )?([a-z_][a-z0-9_]*)/g;
+    while ((m = alter.exec(src))) {
+      const [, table, column] = m;
+      const isChannel = column === 'channel_id';
+      const isUser = column === 'user_id';
+      if (!isChannel && !isUser) continue;
+      const existing = scoped.get(table);
+      if (existing === 'channel+user') continue;
+      if (existing === 'channel' && isUser) scoped.set(table, 'channel+user');
+      else if (existing === 'user' && isChannel) scoped.set(table, 'channel+user');
+      else if (!existing) scoped.set(table, isChannel ? 'channel' : 'user');
+    }
   }
   return scoped;
 }

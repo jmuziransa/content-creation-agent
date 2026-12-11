@@ -18,6 +18,12 @@ import { audit } from '../../domain/audit/service.mjs';
 import { h, requireRole } from '../middleware.mjs';
 import { config } from '../../config.mjs';
 
+// res.send() serves text/html, and the OAuth callback interpolated raw
+// query params and upstream bodies into it — HTML injection on the API's
+// own origin (phishing inside a trusted domain). These pages are terminal
+// browser-facing notes, so they are sent as plain text.
+const sendPlain = (res, status, text) => res.status(status).type('text/plain').send(text);
+
 export function channelsRouter() {
   const router = Router();
 
@@ -51,7 +57,11 @@ export function channelsRouter() {
 
   // ── Channel CRUD + wizard ───────────────────────────────────────────
   router.get('/', h(async (req, res) => {
-    res.json({ channels: await listChannels({ includeArchived: false }) });
+    const channels = await listChannels({ includeArchived: false });
+    // a channel-bound API token only ever sees its own channels (BE-02):
+    // the unfiltered list leaked every tenant's channel configuration
+    const bound = req.auth?.via === 'api_token' && Array.isArray(req.auth.channelIds) && req.auth.channelIds.length;
+    res.json({ channels: bound ? channels.filter(c => req.auth.channelIds.includes(c.id)) : channels });
   }));
 
   router.post('/', requireRole('admin'), h(async (req, res) => {
@@ -119,7 +129,9 @@ export function channelsRouter() {
     const { formats } = req.body || {};
     if (!Array.isArray(formats) || !formats.length) return res.status(400).json({ error: 'formats array required' });
     const channel = await getChannel(req.params.channelId);
+    if (!channel) return res.status(404).json({ error: 'channel not found' });
     const mode = getMode(channel.mode_id);
+    if (!mode) return res.status(422).json({ error: 'channel has no valid mode' });
     for (const fmt of formats) {
       if (!mode.formats.includes(fmt.format)) return res.status(422).json({ error: `mode ${mode.id} does not support format ${fmt.format}` });
     }
@@ -169,8 +181,11 @@ export function channelsRouter() {
     if (!channel) return res.status(404).json({ error: 'channel not found' });
     const gjId = genId('gj');
     await query({
+      // status is inlined like the /generate route: the old version had
+      // four $n placeholders for three values and 500'd on every call,
+      // so the wizard's 3-second proof render never actually queued
       text: `INSERT INTO generation_jobs (id, channel_id, format, topic, status, idempotency_key)
-             VALUES ($1,$2,'short','studio test render',$3,$4)`,
+             VALUES ($1,$2,'short','studio test render','queued',$3)`,
       values: [gjId, channel.id, `test-${Date.now()}`]
     });
     await enqueue('generate', {
@@ -361,6 +376,9 @@ export function channelsRouter() {
     const monthParam = String(req.query.month || '');
     let anchor = new Date();
     if (/^\d{4}-\d{2}$/.test(monthParam)) anchor = new Date(`${monthParam}-01T00:00:00Z`);
+    // month=9999-99 passed the regex and made every later toISOString()
+    // throw RangeError → 500. Reject invalid calendar dates with a 400.
+    if (Number.isNaN(anchor.getTime())) return res.status(400).json({ error: 'month must be a real YYYY-MM' });
     const from = new Date(Date.UTC(anchor.getUTCFullYear(), anchor.getUTCMonth(), 1));
     const to = new Date(Date.UTC(anchor.getUTCFullYear(), anchor.getUTCMonth() + 1, 1, 23, 59, 59));
     const month = `${from.getUTCFullYear()}-${String(from.getUTCMonth() + 1).padStart(2, '0')}`;
@@ -589,7 +607,7 @@ export function channelsRouter() {
   // stores encrypted tokens in platform_accounts.
   router.get('/:channelId/platforms/youtube/callback', h(async (req, res) => {
     const { code, state, error } = req.query;
-    if (error) return res.status(400).send(`Google returned: ${error}`);
+    if (error) return sendPlain(res, 400, `Google returned: ${error}`);
     const stored = await one({
       text: `SELECT value FROM channel_settings WHERE channel_id=$1 AND key='youtube_oauth_client'`,
       values: [req.params.channelId]
@@ -609,11 +627,11 @@ export function channelsRouter() {
         grant_type: 'authorization_code'
       })
     });
-    if (!tokenRes.ok) return res.status(502).send(`token exchange failed: ${await tokenRes.text()}`);
+    if (!tokenRes.ok) return sendPlain(res, 502, `token exchange failed: ${(await tokenRes.text()).slice(0, 300)}`);
     const tokens = await tokenRes.json();
     const { verifyToken } = await import('../../domain/publishing/adapters.mjs');
     const channelInfo = await verifyToken(tokens.access_token);
-    if (!channelInfo) return res.status(502).send('could not verify the YouTube account with the access token');
+    if (!channelInfo) return sendPlain(res, 502, 'could not verify the YouTube account with the access token');
     await query({
       text: `INSERT INTO platform_accounts (id, channel_id, platform, external_id, display_name, access_token_encrypted, refresh_token_encrypted, token_expires_at, scopes, status)
              VALUES ($1,$2,'youtube',$3,$4,$5,$6, now() + ($7::bigint * interval '1 second'), $8, 'connected')
@@ -624,7 +642,7 @@ export function channelsRouter() {
         tokens.expires_in || 3600, tokens.scope || '']
     });
     await notify({ channelId: req.params.channelId, type: 'provider_failing', level: 'success', title: 'YouTube connected', message: `Connected ${channelInfo.displayName} — publishing is live.` });
-    res.send('YouTube account connected. You can close this tab and return to the studio.');
+    sendPlain(res, 200, 'YouTube account connected. You can close this tab and return to the studio.');
   }));
 
   // ── Per-channel feature flags (plan §20.5) ────────────────────────────

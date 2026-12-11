@@ -59,7 +59,12 @@ export function CalendarBody({ channelId }: { channelId: string }) {
     });
   }, [cursor]);
 
-  const todayIso = isoDate(new Date());
+  // "today" is the user's LOCAL calendar day, not the UTC one — at UTC-5
+  // after 19:00 the old UTC key ringed tomorrow's cell; at UTC+8 before
+  // 08:00 it ringed yesterday's. The grid holds every day of the month, so
+  // the local key always matches a cell.
+  const now = new Date();
+  const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   const monthLabel = new Date(Date.UTC(cursor.y, cursor.m, 1)).toLocaleDateString(undefined, { month: "long", year: "numeric" });
   const windows: Record<string, string[]> = data?.windows || {};
   const inMonth = (d: Date) => d.getUTCMonth() === cursor.m && d.getUTCFullYear() === cursor.y;

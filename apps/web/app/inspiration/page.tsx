@@ -285,6 +285,10 @@ function BriefCard({ b, channels, adopted, onAdopt }: { b: any; channels: any[];
   const structure: string[] = Array.isArray(b.structure) ? b.structure : [];
   const rec = b.format_recommendation || {};
   const [ch, setCh] = useState(channels[0]?.id || "");
+  // channels arrive from a second fetch — a brief mounted before they land
+  // kept its initial "" forever, the select matched no option, and Adopt
+  // stayed permanently disabled even after the channels rendered
+  useEffect(() => { setCh((c: string) => c || channels[0]?.id || ""); }, [channels]);
   return (
     <div className="tile p-4 flex flex-col gap-3">
       <div className="t-body-lg text-white">{b.title}</div>

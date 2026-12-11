@@ -11,11 +11,9 @@
 // Idempotent: skips channels that already have a demo production
 // (productions.job_id = 'demo_<slug>') unless --force.
 
-import path from 'node:path';
-import fs from 'node:fs';
 import { one, query } from '../src/db/pool.mjs';
 import { id as genId } from '../src/db/ids.mjs';
-import { makeCtx, recordCost } from '../src/pipeline/stages.mjs';
+import { makeCtx } from '../src/pipeline/stages.mjs';
 import { resolveProvider } from '../src/domain/providers/registry.mjs';
 import { getHarnessClass } from '../src/harness/registry.mjs';
 import { runMigrations } from '../src/db/migrate.mjs';

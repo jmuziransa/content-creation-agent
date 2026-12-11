@@ -19,6 +19,7 @@ export const config = {
   isProd: (process.env.NODE_ENV || 'development') === 'production',
 
   apiPort: int(process.env.API_PORT, 4000),
+  apiHost: process.env.API_HOST || '127.0.0.1',
   webPort: int(process.env.WEB_PORT, 3000),
 
   databaseUrl: resolveDatabaseUrl(),

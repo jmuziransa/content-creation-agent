@@ -17,9 +17,14 @@ const nextConfig = {
       .split(',').map(s => s.trim()).filter(Boolean)
   ],
   async rewrites() {
+    // API_URL (set by docker-compose to http://api:4000) decides where the
+    // /api proxy goes — the old hard-coded 127.0.0.1:4000 pointed at the web
+    // container itself inside compose, so every /api route 404'd. Local dev
+    // keeps the loopback default.
+    const apiTarget = process.env.API_URL || 'http://127.0.0.1:4000';
     return [
-      { source: '/api/:path*', destination: 'http://127.0.0.1:4000/api/:path*' },
-      { source: '/health', destination: 'http://127.0.0.1:4000/health' }
+      { source: '/api/:path*', destination: `${apiTarget}/api/:path*` },
+      { source: '/health', destination: `${apiTarget}/health` }
     ];
   },
   // Allow any host header (sandbox gateway rewrites Host).

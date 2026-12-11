@@ -1,4 +1,4 @@
-import { encrypt } from '../../security/crypto.mjs';
+import { encrypt, decrypt } from '../../security/crypto.mjs';
 
 export const name = 'webhook_secret_encrypted';
 
@@ -18,5 +18,14 @@ export async function up({ sql }) {
 }
 
 export async function down({ sql }) {
+  // The old down() re-added the plaintext column but left every secret
+  // encrypted in secret_encrypted and dropped nothing — a rollback would
+  // have destroyed every webhook signing secret. Decrypt back into place.
   await sql`ALTER TABLE webhooks ADD COLUMN IF NOT EXISTS secret TEXT`;
+  const result = await sql`SELECT id, secret_encrypted FROM webhooks WHERE secret_encrypted IS NOT NULL`;
+  for (const r of result.rows) {
+    const plain = decrypt(r.secret_encrypted);
+    if (plain != null) await sql`UPDATE webhooks SET secret = ${plain} WHERE id = ${r.id}`;
+  }
+  await sql`ALTER TABLE webhooks DROP COLUMN IF EXISTS secret_encrypted`;
 }

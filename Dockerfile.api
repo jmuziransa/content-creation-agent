@@ -3,13 +3,22 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg python3 
     && pip3 install --break-system-packages edge-tts \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-COPY package.json ./
+# Lockfile in, dev deps out: the old `npm install` without package-lock.json
+# resolved semver ranges fresh at every build (unreproducible) and baked the
+# root devDependencies (eslint, playwright, turbo…) into the runtime image.
+COPY package.json package-lock.json ./
 COPY apps/api/package.json apps/api/
+COPY apps/cli/package.json apps/cli/
+COPY apps/web/package.json apps/web/
 COPY packages/shared/package.json packages/shared/
 COPY packages/style-engines/package.json packages/style-engines/
-RUN npm install -w apps/api --no-audit --no-fund
+RUN npm ci -w apps/api --omit=dev --no-audit --no-fund
+# The API statically imports the 8 mode engines from the repo-root harnesses/
+# tree (src/engine/index.mjs reaches ../../../../harnesses/*/engine.mjs) —
+# without this COPY the image booted straight into ERR_MODULE_NOT_FOUND.
 COPY apps/api apps/api
 COPY packages packages
+COPY harnesses harnesses
 WORKDIR /app/apps/api
 EXPOSE 4000
 CMD ["node", "src/app.mjs"]

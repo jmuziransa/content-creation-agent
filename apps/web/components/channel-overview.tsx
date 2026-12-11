@@ -14,21 +14,25 @@ export function ChannelOverviewBody({ channelId, channel }: { channelId: string;
   const jobsQ = useApi<any>(`/api/channels/${channelId}/jobs`);
   const calendarQ = useApi<any>(`/api/channels/${channelId}/calendar`);
 
-  const { data: analytics } = analyticsQ;
-  const { data: productions } = productionsQ;
-  const { data: jobs } = jobsQ;
+  const { data: analytics, refresh: refreshAnalytics } = analyticsQ;
+  const { data: productions, refresh: refreshProductions } = productionsQ;
+  const { data: jobs, refresh: refreshJobs } = jobsQ;
   const { data: calendar } = calendarQ;
 
-  // live data: refresh every minute while the tab is open
+  // live data: refresh every minute while the tab is open. The deps are the
+  // stable useCallback refreshers — useApi returns a fresh object literal
+  // every render, so depending on the objects themselves tore the interval
+  // down and re-created it (resetting the clock) on every render, silently
+  // stretching the period whenever anything else re-rendered the page.
   useEffect(() => {
     const t = setInterval(() => {
       if (document.hidden) return;
-      analyticsQ.refresh();
-      productionsQ.refresh();
-      jobsQ.refresh();
+      refreshAnalytics();
+      refreshProductions();
+      refreshJobs();
     }, 60_000);
     return () => clearInterval(t);
-  }, [analyticsQ, productionsQ, jobsQ]);
+  }, [refreshAnalytics, refreshProductions, refreshJobs]);
 
   const t = analytics?.totals || {};
   const needsReview = (productions?.productions || []).filter((p: any) => ["needs_review", "needs_attention"].includes(p.status));

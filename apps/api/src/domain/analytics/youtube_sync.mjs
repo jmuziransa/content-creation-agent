@@ -119,7 +119,18 @@ export async function syncAllYouTube() {
     try {
       results.push({ account: account.display_name || account.external_id, ...(await syncYouTubeAccount(account)) });
     } catch (err) {
-      await query({ text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ platform_accounts SET status='error', last_error=$2 WHERE id=$1`, values: [account.id, String(err.message).slice(0, 300)] }).catch(() => {});
+      // platform_accounts has no last_error column — the old statement
+      // always failed ("column does not exist") and the .catch(() => {})
+      // swallowed it, so status never flipped and a broken OAuth account
+      // was retried every 15 minutes forever. Keep the error in metadata
+      // and log flagging failures instead of hiding them.
+      await query({
+        text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ platform_accounts
+               SET status='error',
+                   metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('last_error', $2::text, 'last_error_at', now())
+               WHERE id=$1`,
+        values: [account.id, String(err.message).slice(0, 300)]
+      }).catch(e => console.error('[youtube_sync] failed to flag account', account.id, e.message));
       await notify({
         channelId: account.channel_id, type: 'provider_failing', level: 'warn',
         title: 'YouTube sync failed', message: String(err.message).slice(0, 200)

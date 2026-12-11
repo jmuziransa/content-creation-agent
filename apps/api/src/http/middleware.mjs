@@ -13,7 +13,9 @@ export function parseCookies(header = '') {
     if (idx === -1) continue;
     const k = part.slice(0, idx).trim();
     const v = part.slice(idx + 1).trim();
-    if (k) out[k] = decodeURIComponent(v);
+    // a cookie value with a bare `%` used to throw URIError out of
+    // parseCookies and turn every authenticated request into a 500
+    if (k) { try { out[k] = decodeURIComponent(v); } catch { out[k] = v; } }
   }
   return out;
 }
@@ -157,6 +159,23 @@ export function requireAuth() {
           if (requested && !auth.channelIds.includes(requested)) {
             return res.status(404).json({ error: 'channel not found' });
           }
+          // BE-02 follow-up: the binding was only enforced when the request
+          // named a channel — a bound token could still read instance-wide
+          // surfaces (global analytics, users, audit, settings, webhooks,
+          // provider configs, admin ops, the cookie jar) which leak every
+          // tenant's data. A channel-bound token must stay in its lane, so
+          // those require a channel context it does not have. GET /api/channels
+          // itself stays reachable — the route filters the list down to the
+          // bound channels.
+          if (!requested) {
+            const p = req.path || '';
+            const instanceWide =
+              p.startsWith('/analytics') || p.startsWith('/users') || p.startsWith('/audit') ||
+              p.startsWith('/settings') || p.startsWith('/webhooks') || p.startsWith('/admin') ||
+              p.startsWith('/providers') || p.startsWith('/clips/cookies') || p.startsWith('/clips/status') ||
+              (p.startsWith('/channels') && req.method !== 'GET');
+            if (instanceWide) return res.status(403).json({ error: 'this token is bound to specific channels' });
+          }
         }
       }
       next();
@@ -201,10 +220,20 @@ export function rateLimit({ key, limit, windowMs }) {
   return (req, res, next) => {
     const k = key(req);
     const now = Date.now();
-    const b = buckets.get(k) || { count: 0, reset: now + windowMs };
-    if (now > b.reset) { b.count = 0; b.reset = now + windowMs; }
+    let b = buckets.get(k);
+    if (!b || now > b.reset) {
+      b = { count: 0, reset: now + windowMs };
+      // a full map used to skip storing the new bucket entirely — every
+      // fresh key got a never-counted bucket and the limiter silently
+      // turned itself off. Evict the oldest entry instead (Map iterates
+      // in insertion order, and expired entries are swept every 60s).
+      if (buckets.size >= MAX_BUCKETS) {
+        const oldest = buckets.keys().next().value;
+        if (oldest !== undefined) buckets.delete(oldest);
+      }
+      buckets.set(k, b);
+    }
     b.count++;
-    if (buckets.size < MAX_BUCKETS) buckets.set(k, b);
     if (b.count > limit) {
       return res.status(429).json({ error: 'too many requests, try again later' });
     }
@@ -236,7 +265,11 @@ export function errorHandler() {
       console.error('[api:error]', ref, req.method, req.path, err);
       return res.status(500).json({ error: 'internal error', ref });
     }
-    res.status(status).json({ error: message, detail: err.detail || undefined });
+    // Postgres err.detail names columns and echoes the conflicting values
+    // ("Key (email)=(x@y) already exists") — internal schema + record
+    // enumeration. Log it server-side, never return it.
+    if (err.detail) console.error('[api:detail]', req.method, req.path, err.code || '', err.detail);
+    res.status(status).json({ error: message });
   };
 }
 

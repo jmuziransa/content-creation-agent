@@ -456,17 +456,29 @@ function StepProviders({ mode, draft, set }: any) {
   const [adding, setAdding] = useState<string | null>(null);
   const [form, setForm] = useState<any>({ capability: "text", providerId: "template", label: "", model: "", baseUrl: "", secret: "", priority: 60 });
   const [addError, setAddError] = useState<string | null>(null);
+  const [addBusy, setAddBusy] = useState(false);
+
+  // Escape closes the provider modal — it was click-only (backdrop/Cancel),
+  // leaving keyboard users stuck in it
+  useEffect(() => {
+    if (!adding) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setAdding(null); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [adding]);
 
   const caps = Object.entries(mode.capabilities as Record<string, string>).filter(([cap]) => cap !== "render");
   const capsNeeded = caps.filter(([, level]) => level !== "forbidden");
 
   async function addProvider() {
+    setAddBusy(true);
     setAddError(null);
     try {
       await api("/api/providers", { method: "POST", body: JSON.stringify(form) });
       setAdding(null);
       refresh();
     } catch (e: any) { setAddError(e.message); }
+    finally { setAddBusy(false); }
   }
 
   return (
@@ -525,7 +537,8 @@ function StepProviders({ mode, draft, set }: any) {
 
       {adding && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/70" onClick={() => setAdding(null)}>
-          <div className="card p-8 max-w-md w-[92vw] bg-[#16120c]" onClick={e => e.stopPropagation()}>
+          <div role="dialog" aria-modal="true" aria-label={`Add ${adding} provider`}
+            className="card p-8 max-w-md w-[92vw] bg-[#16120c]" onClick={e => e.stopPropagation()}>
             <h3 className="t-heading-md capitalize">Add {adding} provider</h3>
             <p className="t-caption mt-1 mb-4">Saved to Settings → Providers so every channel can use it.</p>
             <div className="flex flex-col gap-4">
@@ -554,7 +567,9 @@ function StepProviders({ mode, draft, set }: any) {
               {addError && <p className="text-[13px] text-[#ff6b5e]">{addError}</p>}
               <div className="flex gap-3 justify-end mt-2">
                 <button className="btn-ghost" onClick={() => setAdding(null)}>Cancel</button>
-                <button className="btn-primary" onClick={addProvider}>Save provider</button>
+                <button className="btn-primary" disabled={addBusy} onClick={addProvider}>
+                  {addBusy ? "Saving…" : "Save provider"}
+                </button>
               </div>
             </div>
           </div>
@@ -572,6 +587,10 @@ function StepBrand({ draft, set }: any) {
   const [playing, setPlaying] = useState<string | null>(null);
   const [loading, setLoading] = useState<string | null>(null);
   const [audio, setAudio] = useState<HTMLAudioElement | null>(null);
+
+  // a preview kept playing after the Brand step unmounted (clicking
+  // "Continue" mid-sample) — pause whatever is still running on unmount
+  useEffect(() => () => { audio?.pause(); }, [audio]);
 
   function preview(voiceId: string) {
     if (playing === voiceId || loading === voiceId) {

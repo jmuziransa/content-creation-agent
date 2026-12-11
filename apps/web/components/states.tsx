@@ -20,7 +20,10 @@ export const Skeleton = ({ rows = 3 }: { rows?: number }) => (
 // person can act on
 export function friendly(msg: string) {
   const m = String(msg || "");
-  if (/^\d{5}$/.test(m)) return "That already exists.";
+  // the unique-violation SQLSTATE specifically — any 5-digit code used to
+  // become "That already exists", sending users hunting for a rename that
+  // was never the problem
+  if (m === "23505") return "That already exists.";
   if (/timed out/i.test(m)) return "The server took too long — try again.";
   if (/fetch|network/i.test(m)) return "Can't reach the API. Is it running?";
   if (/authentication/i.test(m)) return "Your session expired — reload to sign in again.";

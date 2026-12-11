@@ -511,7 +511,7 @@ function burnCaptions({ clipPath, cues, start, end, cwd, base }) {
 // ── import job ──────────────────────────────────────────────────────────────
 
 async function setStage(importId, stage) {
-  await query({ text: `UPDATE source_imports SET stage=$2 WHERE id=$1`, values: [importId, stage] });
+  await query({ text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ source_imports SET stage=$2 WHERE id=$1`, values: [importId, stage] });
 }
 
 // channel-scoped read (audit CS-01): every query filters by channel_id, and
@@ -598,7 +598,7 @@ function startImportJob(importId, channelId, opts) {
 // at boot so the UI never shows a spinner that will never move again.
 export async function reapOrphanImports() {
   const res = await query({
-    text: `UPDATE source_imports SET status='failed', error='interrupted by a server restart — retry the import',
+    text: `UPDATE /* unscoped: boot-time reaper marks imports orphaned by a restart (CS-08) */ source_imports SET status='failed', error='interrupted by a server restart — retry the import',
            stage='done', completed_at=now()
             WHERE status IN ('queued','processing')`
   });
@@ -623,11 +623,11 @@ async function runImportJob(importId, channelId, opts, signal) {
     duration = Number(probe?.format?.duration) || null;
     sourcePath = opts.localFile;
     lang = 'local';
-    await query({ text: `UPDATE source_imports SET status='processing', title=$2, duration_seconds=$3 WHERE id=$1`, values: [importId, String(title).slice(0, 300), duration] });
+    await query({ text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ source_imports SET status='processing', title=$2, duration_seconds=$3 WHERE id=$1`, values: [importId, String(title).slice(0, 300), duration] });
   } else {
     await assertPublicHost(new URL(opts.url).hostname);
     await setStage(importId, 'meta');
-    await query({ text: `UPDATE source_imports SET status='processing' WHERE id=$1`, values: [importId] });
+    await query({ text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ source_imports SET status='processing' WHERE id=$1`, values: [importId] });
     const meta = await runJson(BIN.ytdlp, [
       '--no-playlist', '--skip-download', '--dump-json', '--no-warnings',
       ...ytCookiesArgs(),
@@ -638,7 +638,7 @@ async function runImportJob(importId, channelId, opts, signal) {
     title = meta?.title || 'source video';
     duration = meta?.duration || null;
     const channelName = meta?.channel || meta?.uploader || null;
-    await query({ text: `UPDATE source_imports SET title=$2, duration_seconds=$3, channel_name=$4 WHERE id=$1`,
+    await query({ text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ source_imports SET title=$2, duration_seconds=$3, channel_name=$4 WHERE id=$1`,
       values: [importId, String(title).slice(0, 300), duration, channelName] });
 
     await setStage(importId, 'subs');
@@ -699,7 +699,7 @@ async function runImportJob(importId, channelId, opts, signal) {
   // different settings and transcript search no longer need a re-download
   if (cues.length) {
     await query({
-      text: `UPDATE source_imports SET transcript=$2 WHERE id=$1`,
+      text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ source_imports SET transcript=$2 WHERE id=$1`,
       values: [importId, JSON.stringify({ cues: cues.slice(0, 4000), lang })]
     }).catch(() => { /* non-fatal */ });
   }
@@ -744,12 +744,12 @@ async function runImportJob(importId, channelId, opts, signal) {
   }
   const status = failed > 0 ? 'partial' : 'ready';
   await query({
-    text: `UPDATE source_imports SET status=$2, clip_failures=$3, completed_at=now(),
+    text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ source_imports SET status=$2, clip_failures=$3, completed_at=now(),
            duration_seconds=COALESCE(duration_seconds,$4), transcript_lang=$5 WHERE id=$1`,
     values: [importId, status, failed, realDuration, lang]
   });
   if (picked.shortfallReason && picked.delivered < picked.requested) {
-    await query({ text: `UPDATE source_imports SET error=$2 WHERE id=$1`,
+    await query({ text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ source_imports SET error=$2 WHERE id=$1`,
       values: [importId, `delivered ${picked.delivered} of ${picked.requested} clips — ${picked.shortfallReason}`] })
       .catch(() => {});
   }

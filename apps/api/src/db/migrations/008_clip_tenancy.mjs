@@ -55,6 +55,9 @@ export async function up({ sql }) {
 }
 
 export async function down({ sql }) {
+  // NOTE: the media-path rewrite in up() is irreversible (the absolute
+  // prefix was discarded) — down restores the schema only.
+  await sql`DROP INDEX IF EXISTS source_imports_channel_idx`;
   await sql`ALTER TABLE source_imports DROP COLUMN IF EXISTS channel_id`;
   await sql`ALTER TABLE source_imports DROP COLUMN IF EXISTS created_by`;
   await sql`ALTER TABLE source_imports DROP COLUMN IF EXISTS transcript`;

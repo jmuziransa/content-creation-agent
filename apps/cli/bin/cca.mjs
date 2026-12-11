@@ -7,7 +7,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import readline from 'node:readline';
 
 const CONFIG_PATH = path.join(os.homedir(), '.cca', 'config.json');
 
@@ -137,8 +136,12 @@ switch (`${cmd || 'help'} ${sub || ''}`.trim()) {
     break;
   }
   case 'clips': {
-    // Clip Studio from the terminal (audit IN-05)
-    const [sub, arg] = rest;
+    // Clip Studio from the terminal (audit IN-05). The subcommand is
+    // argv[3] (outer `sub`); rest holds only the arguments. The old
+    // `const [sub, arg] = rest` shadowed the real subcommand with the
+    // first argument, so `cca clips add <url>` and `cca clips show <id>`
+    // never matched and always fell through to the usage error.
+    const arg = rest[0];
     if (!sub || sub === 'list') {
       const { channels } = await api('/api/channels');
       const ch = channels[0];
@@ -157,8 +160,10 @@ switch (`${cmd || 'help'} ${sub || ''}`.trim()) {
       break;
     }
     if (sub === 'show') {
+      if (!arg) { die('usage: cca clips show <importId>'); break; }
       const { channels } = await api('/api/channels');
       const ch = channels[0];
+      if (!ch) { console.log('no channels yet'); break; }
       const imp = await api(`/api/clips/${arg}?channelId=${ch.id}`);
       console.log(`${imp.status}: ${imp.clips?.length ?? 0} clips`);
       for (const c of imp.clips || []) console.log(`  ${c.start_seconds}s–${c.end_seconds}s  score ${Number(c.score).toFixed(1)}  ${c.title || ''}`);
@@ -178,7 +183,9 @@ switch (`${cmd || 'help'} ${sub || ''}`.trim()) {
     const rows = Object.values(res.rows || {});
     const total = rows.reduce((a, b) => a + b, 0);
     if (args.download) {
-      const out = args.out === true ? path.basename(res.file) : args.out;
+      // a bare --download passes no --out: args.out is undefined and the
+      // old ternary handed writeFileSync(undefined) → TypeError
+      const out = (args.out === true || args.out === undefined) ? path.basename(res.file) : args.out;
       fs.writeFileSync(out, JSON.stringify(res, null, 2));
       console.log(`✓ metadata → ${out}`);
     }

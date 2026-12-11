@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { api, useApi } from "@/lib/api";
+import { useCopy } from "@/components/states";
 
 // Users & access (admin). QA round 2: creating a user closes the form,
 // confirms with a toast and resets it; accounts can be created with a
@@ -27,6 +28,11 @@ function UsersAccess() {
   const [tokenForm, setTokenForm] = useState({ name: "mcp token", scopes: ["read"] as string[] });
   const [createdToken, setCreatedToken] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // double-click guards: a second click during the request used to mint a
+  // duplicate user / token — the buttons never disabled in flight
+  const [inviteBusy, setInviteBusy] = useState(false);
+  const [tokenBusy, setTokenBusy] = useState(false);
+  const { copy, copied } = useCopy();
 
   function showToast(msg: string) {
     setToast(msg);
@@ -34,6 +40,7 @@ function UsersAccess() {
   }
 
   async function invite() {
+    setInviteBusy(true);
     setError(null);
     try {
       if (inviteMode === "invite") {
@@ -50,15 +57,18 @@ function UsersAccess() {
       setForm(EMPTY_FORM);
       refresh();
     } catch (e: any) { setError(e.message); }
+    finally { setInviteBusy(false); }
   }
 
   async function createToken() {
+    setTokenBusy(true);
     setError(null);
     try {
       const res = await api("/api/tokens", { method: "POST", body: JSON.stringify(tokenForm) });
       setCreatedToken(res.token);
       refreshTokens();
     } catch (e: any) { setError(e.message); }
+    finally { setTokenBusy(false); }
   }
 
   const users = data?.users || [];
@@ -105,7 +115,9 @@ function UsersAccess() {
             </div>
             {error && <p className="text-[13px] text-[#ff6b5e] mt-3">{error}</p>}
             <div className="flex gap-3 mt-4">
-              <button className="btn-secondary" onClick={invite}>Create {inviteMode === "invite" ? "invite" : "user"}</button>
+              <button className="btn-secondary" disabled={inviteBusy} onClick={invite}>
+                {inviteBusy ? "Creating…" : `Create ${inviteMode === "invite" ? "invite" : "user"}`}
+              </button>
               <button className="btn-ghost" onClick={() => setInviting(false)}>Cancel</button>
             </div>
           </div>
@@ -116,9 +128,12 @@ function UsersAccess() {
             <p className="t-caption">one-time invite link — the new teammate opens it and sets their own password:</p>
             <div className="flex flex-wrap items-center gap-3 mt-2">
               <code className="mono text-[12px] text-[#ccff00] break-all flex-1 min-w-[240px]">{inviteLink}</code>
-              <button className="btn-ghost" onClick={() => navigator.clipboard?.writeText(inviteLink)}>Copy link</button>
+              {/* useCopy: navigator.clipboard is undefined on plain-http
+                  LAN origins — the old optional chain made this a silent
+                  no-op that looked like a copied link */}
+              <button className="btn-ghost" onClick={() => copy(inviteLink)}>{copied || "Copy link"}</button>
             </div>
-            <p className="t-caption text-[#8a8781] mt-2">It stops working once used (or when the password is reset by an admin).</p>
+            <p className="t-caption text-[#8a8781] mt-2">It expires after 7 days and stops working once used (or when the password is reset by an admin).</p>
           </div>
         )}
 
@@ -181,7 +196,9 @@ function UsersAccess() {
                 {s}
               </label>
             ))}
-            <button className="btn-secondary" onClick={createToken}>Create token</button>
+            <button className="btn-secondary" disabled={tokenBusy} onClick={createToken}>
+              {tokenBusy ? "Creating…" : "Create token"}
+            </button>
           </div>
           {createdToken && (
             <div className="tile p-4">
@@ -201,7 +218,14 @@ function UsersAccess() {
                   <td><span className="chip">{JSON.parse(t.scopes || "[]").join(" · ")}</span></td>
                   <td className="t-caption">{t.last_used_at ? new Date(t.last_used_at).toLocaleString() : "never"}</td>
                   <td>
-                    <button className="btn-ghost" onClick={async () => { await api(`/api/tokens/${t.id}`, { method: "DELETE" }); refreshTokens(); }}>
+                    <button className="btn-ghost" onClick={async () => {
+                      // a failed revoke (network, role revoked) used to
+                      // reject with no handler while the row looked gone
+                      try {
+                        await api(`/api/tokens/${t.id}`, { method: "DELETE" });
+                        refreshTokens();
+                      } catch (e: any) { setError(e.message); }
+                    }}>
                       revoke
                     </button>
                   </td>

@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from '../config.mjs';
+import { safeEqual } from '../security/sessions.mjs';
 
 // Asset hosting abstraction (plan §9.2): local storage now, signed
 // expiring URLs (`/api/media/:token`), S3-compatible later. The HMAC key
@@ -43,7 +44,9 @@ export function verifyMediaToken(token) {
   const sig = token.slice(dot + 1);
   let payload;
   try { payload = Buffer.from(payloadB64, 'base64url').toString('utf8'); } catch { return null; }
-  if (sign(payload) !== sig) return null;
+  // timing-safe compare: a plain !== on the HMAC was a signature oracle
+  // that leaked a character at a time
+  if (!safeEqual(sign(payload), sig)) return null;
   const [expStr, ...rest] = payload.split('|');
   const rel = rest.join('|');
   if (Number(expStr) < Date.now()) return null;

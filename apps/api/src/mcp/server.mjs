@@ -133,30 +133,25 @@ const TOOLS = [
       api(`/api/channels/${channel_id}/generate`, 'POST', { topic, format })
   },
   {
+    // ONE tool, not two: the list used to register approve_production
+    // twice, and tools/call resolves with find() — the second definition
+    // (visibility) was unreachable dead config while tools/list advertised
+    // two tools with the same name, which MCP clients reject or render
+    // ambiguously.
     name: 'approve_production',
-    description: 'Approve a production through the review gate (publish scope). Creates publish targets.',
-    inputSchema: {
-      type: 'object',
-      properties: { channel_id: { type: 'string' }, production_id: { type: 'string' }, notes: { type: 'string' } },
-      required: ['channel_id', 'production_id']
-    },
-    run: async ({ channel_id, production_id, notes = '' }) =>
-      api(`/api/channels/${channel_id}/productions/${production_id}/approve`, 'POST', { notes })
-  },
-  {
-    name: 'approve_production',
-    description: 'Approve a production that passed QA review — queues its publish targets (write scope).',
+    description: 'Approve a production through the review gate (publish scope). Queues its publish targets; optional notes and visibility.',
     inputSchema: {
       type: 'object',
       properties: {
         channel_id: { type: 'string' },
         production_id: { type: 'string' },
+        notes: { type: 'string' },
         visibility: { type: 'string', enum: ['public', 'unlisted', 'private'] }
       },
       required: ['channel_id', 'production_id']
     },
-    run: ({ channel_id, production_id, visibility }) =>
-      api(`/api/channels/${channel_id}/productions/${production_id}/approve`, 'POST', { visibility: visibility || 'public' })
+    run: async ({ channel_id, production_id, notes = '', visibility = 'public' }) =>
+      api(`/api/channels/${channel_id}/productions/${production_id}/approve`, 'POST', { notes, visibility })
   },
   {
     name: 'clips_status',

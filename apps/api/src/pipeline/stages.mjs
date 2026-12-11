@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { one, query } from '../db/pool.mjs';
+import { one, many, query } from '../db/pool.mjs';
 import { id as genId } from '../db/ids.mjs';
 import { config } from '../config.mjs';
 import { createTextAdapter } from '../domain/providers/adapters/text.mjs';
@@ -219,10 +219,22 @@ async function concatAudio(files, out) {
 
 // ── scene_plan (persist scenes + create production row) ───────────────
 export async function stageScenePlan(ctx) {
-  // Idempotent on resume: the production row already exists
+  // Idempotent on resume: the production row already exists. A crash
+  // between the production INSERT and the end of the scene loop used to
+  // make this early return skip the missing scene rows forever — the
+  // video rendered fine but production_scenes stayed silently truncated.
   if (ctx.productionId) {
     const existing = await one({ text: `SELECT /* unscoped: id-addressed from a channel-scoped read */ id FROM productions WHERE id=$1`, values: [ctx.productionId] });
-    if (existing) return ctx;
+    if (existing) {
+      const haveIdx = new Set((await many({
+        text: `SELECT idx FROM production_scenes WHERE production_id=$1`,
+        values: [ctx.productionId]
+      })).map(r => r.idx));
+      for (const scene of ctx.script.scenes) {
+        if (!haveIdx.has(scene.idx)) await insertSceneRow(ctx.productionId, scene);
+      }
+      return ctx;
+    }
   }
   const channelId = ctx.channel.id;
   const prodId = genId('prod');
@@ -239,15 +251,19 @@ export async function stageScenePlan(ctx) {
   await query({ text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ generation_jobs SET production_id=$1 WHERE id=$2`, values: [prodId, ctx.job.id] });
 
   for (const scene of ctx.script.scenes) {
-    await query({
-      text: `INSERT INTO production_scenes (id, production_id, idx, kind, narration, on_screen, duration_seconds, visual, data)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-      values: [genId('scn'), prodId, scene.idx, scene.kind, scene.narration, scene.on_screen,
-        scene.duration_seconds, JSON.stringify({}), JSON.stringify({ start: scene.start, end: scene.end, audio_path: scene.audio_path })]
-    });
+    await insertSceneRow(prodId, scene);
   }
   await query({ text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ generation_jobs SET production_id=$1, stage='render' WHERE id=$2`, values: [prodId, ctx.job.id] });
   return ctx;
+}
+
+async function insertSceneRow(prodId, scene) {
+  await query({
+    text: `INSERT INTO production_scenes (id, production_id, idx, kind, narration, on_screen, duration_seconds, visual, data)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+    values: [genId('scn'), prodId, scene.idx, scene.kind, scene.narration, scene.on_screen,
+      scene.duration_seconds, JSON.stringify({}), JSON.stringify({ start: scene.start, end: scene.end, audio_path: scene.audio_path })]
+  });
 }
 
 // ── captions (.ass + .srt) ────────────────────────────────────────────
@@ -258,9 +274,16 @@ export async function stageCaptions(ctx) {
     events: ctx.narrationEvents,
     scenes: ctx.script.scenes.map(s => ({ start: s.start, end: s.end, narration: s.narration, on_screen: s.on_screen })),
     width, height,
-    // word-timed captions, kit style: white text with a fat black stroke,
-    // hard-swapped on word starts. Engines may override (ctx.captionStyle).
-    style: ctx.captionStyle || 'hardswap'
+    // Caption style precedence: an engine/harness override (ctx.captionStyle,
+    // e.g. stickman's word-timed hard-swap) beats an explicit format-row
+    // style, which beats the kit default. The format row's caption_style
+    // used to be persisted and never read — every video silently rendered
+    // hardswap. 'auto' (migration 004's engine-owned value) keeps today's
+    // default instead of picking the column's stored value.
+    style: ctx.captionStyle
+      || (ctx.formatRow?.caption_style && ctx.formatRow.caption_style !== 'auto'
+        ? ctx.formatRow.caption_style
+        : 'hardswap')
   }));
   ctx.srtPath = path.join(ctx.dirs.run, 'captions.srt');
   fs.writeFileSync(ctx.srtPath, writeSrt({ scenes: ctx.script.scenes }));

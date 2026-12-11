@@ -11,7 +11,12 @@ import {
 export function webhooksRouter() {
   const router = Router();
 
-  router.get('/', h(async (req, res) => {
+  // Reads are admin-gated like their siblings: the file's own rule is that
+  // registration is admin-only "so an editor cannot quietly exfiltrate
+  // event data" — but the GETs were open to any viewer and listed every
+  // webhook URL (and full delivery payloads) unscoped. Nothing in the web
+  // app calls these; they are CLI/admin surfaces.
+  router.get('/', requireRole('admin'), h(async (req, res) => {
     res.json({
       events: WEBHOOK_EVENTS,
       webhooks: await listWebhooks({ channelId: req.query.channelId || null })
@@ -32,8 +37,11 @@ export function webhooksRouter() {
     res.json(await deleteWebhook(req.params.id, { userId: req.user.id, ip: req.ip }));
   }));
 
-  router.get('/:id/deliveries', h(async (req, res) => {
-    res.json({ deliveries: await listDeliveries(req.params.id, { limit: Number(req.query.limit) || 50 }) });
+  router.get('/:id/deliveries', requireRole('admin'), h(async (req, res) => {
+    const hook = (await listWebhooks()).find(w => w.id === req.params.id);
+    if (!hook) return res.status(404).json({ error: 'webhook not found' });
+    const limit = Math.min(200, Math.max(1, Math.floor(Number(req.query.limit) || 50)));
+    res.json({ deliveries: await listDeliveries(req.params.id, { limit }) });
   }));
 
   // Test ping: queues a real delivery with a sample payload so the receiver

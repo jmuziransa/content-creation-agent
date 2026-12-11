@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, useApi, fmtDuration } from "@/lib/api";
 
 // Pipeline / Review console (plan §12.2 "Pipeline / Review"): give a title
@@ -37,13 +37,14 @@ export function PipelineBody({ channelId, channel, initialProduction }: { channe
     return () => clearInterval(t);
   }, [running, busy, refreshJobs, refreshProductions]);
 
-  async function generate(payload: any) {
+  async function generate(payload: any, onQueued?: () => void) {
     setBusy(true);
     setError(null);
     try {
       const res = await api(`/api/channels/${channelId}/generate`, { method: "POST", body: JSON.stringify(payload) });
       setQueued(res.generationJobId);
       refreshJobs();
+      onQueued?.();
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -56,9 +57,13 @@ export function PipelineBody({ channelId, channel, initialProduction }: { channe
     if (!title.trim()) return;
     // title only → the writer creates the description; both → used as the
     // brief to respect and improve. Generate does everything after this.
-    generate({ topic: title.trim(), description: description.trim() || undefined, format: activeFormat });
-    setTitle("");
-    setDescription("");
+    // The fields clear only after queueing actually succeeds: generate()
+    // handles its own errors, and clearing here used to wipe the typed
+    // brief while the failure rendered under an empty form.
+    generate(
+      { topic: title.trim(), description: description.trim() || undefined, format: activeFormat },
+      () => { setTitle(""); setDescription(""); }
+    );
   }
 
   const jobs = jobsData?.jobs || [];
@@ -222,6 +227,16 @@ export function ReviewDialog({ channelId, productionId, onClose }: { channelId: 
   const [busy, setBusy] = useState(false);
   const [decision, setDecision] = useState<string | null>(null);
   const [played, setPlayed] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  // keyboard access: Escape closes, and focus lands inside the dialog so a
+  // keyboard user does not tab straight through into the backgrounded page
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    dialogRef.current?.focus();
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
   // track a studio play once per open (real engagement signal)
   function onPlay() {
@@ -265,8 +280,8 @@ export function ReviewDialog({ channelId, productionId, onClose }: { channelId: 
   const isVertical = p.format === "short" || String(p.aspect_ratio || "") === "9:16" || String(p.aspect_ratio || "") === "1:1";
 
   return (
-    <div className="fixed inset-0 bg-black/70 grid place-items-center z-50 p-4 overflow-y-auto">
-      <div className="card p-7 max-w-3xl w-full my-8 max-h-[92vh] overflow-y-auto">
+    <div className="fixed inset-0 bg-black/70 grid place-items-center z-50 p-4 overflow-y-auto" onKeyDown={e => { if (e.key === "Escape") onClose(); }}>
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={p.title || "production review"} tabIndex={-1} className="card p-7 max-w-3xl w-full my-8 max-h-[92vh] overflow-y-auto focus:outline-none">
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 className="t-heading-md">{p.title || "untitled"}</h2>

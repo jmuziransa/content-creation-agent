@@ -236,7 +236,26 @@ export async function approveProduction(productionId, { userId, ip, notes = '', 
     });
   });
 
-  const { created, skipped } = await createPublishTargets(production, { userId, ip, visibility, scheduledFor: when });
+  let created, skipped;
+  try {
+    ({ created, skipped } = await createPublishTargets(production, { userId, ip, visibility, scheduledFor: when }));
+  } catch (err) {
+    // createPublishTargets runs after the status transaction commits; a
+    // crash between the two used to strand the production as 'approved'
+    // with zero publish targets — unrecoverable, since a retry approve
+    // hits the needs_review gate and nothing else ever creates the
+    // targets. Compensate: undo the approval so the reviewer can simply
+    // approve again.
+    await query({
+      text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ productions SET status='needs_review', review_status=NULL, approved_at=NULL, approved_by=NULL WHERE id=$1 AND status='approved'`,
+      values: [productionId]
+    }).catch(() => {});
+    await query({
+      text: `DELETE FROM content_reviews WHERE production_id=$1 AND decision='approved' AND reviewer_id=$2`,
+      values: [productionId, userId]
+    }).catch(() => {});
+    throw err;
+  }
   const whenText = created[0]?.scheduled_for
     ? ` Scheduled for ${new Date(created[0].scheduled_for).toLocaleString()} (${visibility}).`
     : '';

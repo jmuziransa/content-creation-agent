@@ -97,8 +97,19 @@ export async function emitEvent({ channelId, event, payload = {} }) {
 
 // ── Delivery worker (called from the workers loop) ───────────────────────
 export async function webhookTick({ fetchImpl = globalThis.fetch, _now = Date.now } = {}) {
+  // Crash recovery: a delivery claimed into 'delivering' used to be
+  // orphaned forever — the claim only picks 'queued' and nothing ever
+  // reset a row left mid-delivery by a dead process (the jobs table has
+  // reclaimExpiredLeases for exactly this). Requeue anything whose lease
+  // (claimed_at) is stale past 5 minutes.
+  await query({
+    text: `UPDATE webhook_deliveries
+           SET status = CASE WHEN attempts >= max_attempts THEN 'dead' ELSE 'queued' END,
+               last_error = CASE WHEN attempts >= max_attempts THEN 'worker died mid-delivery' ELSE last_error END
+           WHERE status='delivering' AND claimed_at < now() - interval '5 minutes'`
+  }).catch(() => {});
   const claimed = await many({
-    text: `UPDATE webhook_deliveries SET status='delivering', attempts=attempts+1
+    text: `UPDATE webhook_deliveries SET status='delivering', attempts=attempts+1, claimed_at=now()
            WHERE id IN (
              SELECT id FROM webhook_deliveries
              WHERE status='queued' AND next_attempt_at <= now()

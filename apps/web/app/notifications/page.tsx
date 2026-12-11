@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { AuthGate } from "@/components/auth-gate";
 import { api, useApi, timeAgo, onNotificationsChanged } from "@/lib/api";
+import { ErrorBox } from "@/components/states";
 
 // Notification inbox: the live (unread) items up top; everything already
 // read collapses into its own "Earlier notifications" section at the bottom
@@ -20,16 +21,23 @@ function Inbox() {
   const read = all.filter((n: any) => n.status !== "unread");
   const [busy, setBusy] = useState<string | null>(null);
   const [showEarlier, setShowEarlier] = useState(true);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   // keep this inbox in sync when a notification is marked read elsewhere
   // (header bell dropdown) — same event the bell listens to
   useEffect(() => onNotificationsChanged(refresh), [refresh]);
 
+  // a failed mutation used to reject with no handler: an "Uncaught (in
+  // promise)" in the console and a button that silently un-busied as if
+  // it had worked. Surface it like every other page does.
   async function markRead(id: string) {
     setBusy(id);
+    setActionError(null);
     try {
       await api(`/api/notifications/${id}/read`, { method: "POST" });
       refresh();
+    } catch (e: any) {
+      setActionError(e?.message || "could not mark as read");
     } finally { setBusy(null); }
   }
 
@@ -37,9 +45,12 @@ function Inbox() {
   const [markingAll, setMarkingAll] = useState(false);
   async function markAll() {
     setMarkingAll(true);
+    setActionError(null);
     try {
       await api("/api/notifications/read-all", { method: "POST" });
       refresh();
+    } catch (e: any) {
+      setActionError(e?.message || "could not mark all as read");
     } finally { setMarkingAll(false); }
   }
 
@@ -58,6 +69,10 @@ function Inbox() {
             </button>
           )}
         </div>
+      </div>
+
+      <div className="mt-4">
+        <ErrorBox error={actionError} onRetry={refresh} />
       </div>
 
       {all.length === 0 ? (

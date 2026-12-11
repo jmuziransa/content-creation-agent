@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { one, query } from '../../db/pool.mjs';
 import { id as genId} from '../../db/ids.mjs';
-import { hashPassword, verifyPassword } from '../../security/password.mjs';
+import { hashPassword, verifyPassword, verifyDummyPassword } from '../../security/password.mjs';
 import { newSessionToken, newCsrfToken, tokenHash } from '../../security/sessions.mjs';
 import { config } from '../../config.mjs';
 import { h, rateLimit, parseCookies, authenticate } from '../middleware.mjs';
@@ -36,10 +36,10 @@ export function authRouter() {
   // /login?invite=TOKEN, sees this email, sets a password, lands logged in.
   router.get('/invite/:token', h(async (req, res) => {
     const row = await one({
-      text: `SELECT id, email, name, role FROM users WHERE invite_token=$1`,
+      text: `SELECT id, email, name, role FROM users WHERE invite_token=$1 AND (invite_expires_at IS NULL OR invite_expires_at > now())`,
       values: [String(req.params.token || '').slice(0, 100)]
     });
-    if (!row) return res.status(404).json({ error: 'invite not found or already used' });
+    if (!row) return res.status(404).json({ error: 'invite not found, expired, or already used' });
     res.json({ valid: true, email: row.email, name: row.name, role: row.role });
   }));
 
@@ -49,10 +49,10 @@ export function authRouter() {
       const { token, password } = req.body || {};
       if (!password || String(password).length < 12) return res.status(400).json({ error: 'password must be at least 12 characters' });
       const row = await one({
-        text: `SELECT id, email FROM users WHERE invite_token=$1`,
+        text: `SELECT id, email FROM users WHERE invite_token=$1 AND (invite_expires_at IS NULL OR invite_expires_at > now())`,
         values: [String(token || '').slice(0, 100)]
       });
-      if (!row) return res.status(404).json({ error: 'invite not found or already used' });
+      if (!row) return res.status(404).json({ error: 'invite not found, expired, or already used' });
       await query({
         text: `UPDATE users SET password_hash=$2, invite_token=NULL, updated_at=now() WHERE id=$1`,
         values: [row.id, hashPassword(String(password))]
@@ -64,12 +64,25 @@ export function authRouter() {
     })
   );
 
-  router.post('/login', rateLimit({ key: r => `login:${r.ip}:${r.body?.email || ''}`, limit: 5, windowMs: 15 * 60_000 }), h(async (req, res) => {
-    const { email, password } = req.body || {};
-    const user = await one({ text: `SELECT * FROM users WHERE email=$1`, values: [String(email || '').toLowerCase()] });
-    if (!user || !password || !verifyPassword(password, user.password_hash)) {
-      return res.status(401).json({ error: 'invalid email or password' });
-    }
+  // Two limiter layers: the per-IP bucket (30/15min) stops password
+  // spraying — the old key embedded the client-chosen email, so an
+  // attacker had unlimited fresh keys and could also fill the bucket map
+  // to throttle nothing at all. The per-IP+email bucket (5/15min) keeps
+  // the tight per-account brute-force guard.
+  router.post('/login',
+    rateLimit({ key: r => `login-ip:${r.ip}`, limit: 30, windowMs: 15 * 60_000 }),
+    rateLimit({ key: r => `login:${r.ip}:${String(r.body?.email || '').toLowerCase()}`, limit: 5, windowMs: 15 * 60_000 }),
+    h(async (req, res) => {
+      const { email, password } = req.body || {};
+      const user = await one({ text: `SELECT * FROM users WHERE email=$1`, values: [String(email || '').toLowerCase()] });
+      // always burn one scrypt so a missing account is indistinguishable
+      // from a wrong password (timing equalizer above)
+      const ok = user && password
+        ? verifyPassword(password, user.password_hash)
+        : Boolean(verifyDummyPassword(String(password || '')));
+      if (!user || !ok) {
+        return res.status(401).json({ error: 'invalid email or password' });
+      }
     const session = await createSession(user.id, req);
     setSessionCookie(res, session.token);
     await audit({ userId: user.id, action: 'user.login', targetType: 'user', targetId: user.id, ip: req.ip });
@@ -89,7 +102,10 @@ export function authRouter() {
     const count = await one({ text: `SELECT COUNT(*)::int AS n FROM users` });
     if (count.n === 0) return res.json({ setupRequired: true });
     const auth = await authenticate(req);
-    if (!auth) return res.status(401).json({ error: 'authentication required' });
+    // an invalid Bearer token is reported as a truthy { error } object —
+    // without the .error check this route answered 200 with no user,
+    // dropping API-token clients into a broken half-authenticated state
+    if (!auth || auth.error) return res.status(401).json({ error: auth?.error || 'authentication required' });
     res.json({
       user: auth.user,
       csrfToken: auth.csrfToken || null,

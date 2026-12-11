@@ -21,9 +21,11 @@ function Providers() {
   const [error, setError] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<any>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
   const [sweep, setSweep] = useState<{ done: number; total: number; ok: number } | null>(null);
 
   async function create() {
+    setCreating(true);
     setError(null);
     try {
       await api("/api/providers", { method: "POST", body: JSON.stringify(form) });
@@ -31,6 +33,7 @@ function Providers() {
       setForm(f => ({ ...f, label: "", model: "", baseUrl: "", secret: "" }));
       refresh();
     } catch (e: any) { setError(e.message); }
+    finally { setCreating(false); }
   }
 
   async function test(id: string) {
@@ -141,7 +144,9 @@ function Providers() {
           </div>
           {error && <p className="text-[13px] text-[#ff6b5e] mt-3">{error}</p>}
           <div className="flex gap-3 mt-4">
-            <button className="btn-primary" onClick={create}>Create</button>
+            <button className="btn-primary" disabled={creating} onClick={create}>
+              {creating ? "Creating…" : "Create"}
+            </button>
             <button className="btn-ghost" onClick={() => setAdding(false)}>Cancel</button>
           </div>
         </div>

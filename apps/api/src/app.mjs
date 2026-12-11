@@ -49,22 +49,24 @@ export async function createApp() {
 
   // ── CORS: allow the web app's public surfaces to call this API directly ──
   // (localhost dev, the sandbox preview, and any Cloudflare quick tunnel).
-  // Credentials stay enabled because auth is a session cookie.
-  const corsAllowed = (host) =>
-    host === 'localhost' || host === '127.0.0.1' ||
-    host.endsWith('.trycloudflare.com') || host.endsWith('.space-z.ai');
+  // Credentials stay enabled because auth is a session cookie. The check
+  // compares the origin's HOSTNAME — URL.host includes the port, so
+  // "localhost:3000" never matched the portless "localhost" pattern and
+  // credentialed dev origins were silently denied.
+  const corsAllowed = (origin) => {
+    let hostname = '';
+    try { hostname = new URL(origin).hostname; } catch { return false; }
+    return hostname === 'localhost' || hostname === '127.0.0.1' ||
+      hostname.endsWith('.trycloudflare.com') || hostname.endsWith('.space-z.ai');
+  };
   app.use((req, res, next) => {
     const origin = req.headers.origin;
-    if (origin) {
-      let host = '';
-      try { host = new URL(origin).host; } catch { host = ''; }
-      if (corsAllowed(host)) {
-        res.setHeader('access-control-allow-origin', origin);
-        res.setHeader('vary', 'origin');
-        res.setHeader('access-control-allow-credentials', 'true');
-        res.setHeader('access-control-allow-methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
-        res.setHeader('access-control-allow-headers', 'content-type,x-csrf-token,x-channel-id,authorization');
-      }
+    if (origin && corsAllowed(origin)) {
+      res.setHeader('access-control-allow-origin', origin);
+      res.setHeader('vary', 'origin');
+      res.setHeader('access-control-allow-credentials', 'true');
+      res.setHeader('access-control-allow-methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
+      res.setHeader('access-control-allow-headers', 'content-type,x-csrf-token,x-channel-id,authorization');
     }
     if (req.method === 'OPTIONS' && origin) return res.status(204).end();
     next();
@@ -138,8 +140,12 @@ export async function startServer({ migrate = true, withWorkers = true } = {}) {
   }
   const app = await createApp();
   if (withWorkers) startWorkers({});
-  await new Promise(resolve => app.listen(config.apiPort, '127.0.0.1', resolve));
-  console.log(`[api] Content Creation Agent API listening on 127.0.0.1:${config.apiPort}`);
+  // API_HOST stays 127.0.0.1 by default (the Next proxy is the only
+  // intended client); the compose stack sets 0.0.0.0 so the api service is
+  // reachable from the web container — the old hard-coded loopback made
+  // the compose deployment unreachable no matter what it configured.
+  await new Promise(resolve => app.listen(config.apiPort, config.apiHost, resolve));
+  console.log(`[api] Content Creation Agent API listening on ${config.apiHost}:${config.apiPort}`);
   return app;
 }
 

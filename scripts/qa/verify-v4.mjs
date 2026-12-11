@@ -58,7 +58,7 @@ await page.screenshot({ path: `${SHOTS}/01-overview.png` });
 // ── v4-P2: progress bar on a running import, incl. reload persistence ──
 await page.goto(`${BASE}/clips`, { waitUntil: "networkidle" });
 await page.waitForTimeout(800);
-let progressBar = page.locator('[role="progressbar"]').first();
+const progressBar = page.locator('[role="progressbar"]').first();
 ok("clips: progress bar visible on running import", await progressBar.isVisible().catch(() => false));
 const stageText = await page.locator("text=Stage 4/7 — Downloading video…").count();
 ok("clips: stage stepper shows 'Stage 4/7 — Downloading video…'", stageText >= 1);

@@ -140,7 +140,15 @@ function AuditRow({ e, expanded, onToggle }: { e: any; expanded: boolean; onTogg
   const keys = Object.keys(detail);
   return (
     <>
-      <tr className="cursor-pointer" onClick={onToggle} title="click to expand detail">
+      {/* keyboard-accessible expander: the row was click-only, so a keyboard
+          user could never open a detail — the whole point of the view */}
+      <tr className="cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ccff00]"
+        onClick={onToggle}
+        onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onToggle(); } }}
+        tabIndex={0}
+        role="button"
+        aria-expanded={expanded && keys.length > 0}
+        title="click or press Enter to expand detail">
         <td className="t-caption">{fmtDateTime(e.created_at)}</td>
         <td className="text-white">{e.user_email || "system"}</td>
         <td><span className="chip">{e.action}</span></td>

@@ -52,7 +52,13 @@ export async function getActivePrompt(modeId, stage) {
     text: `SELECT * FROM prompt_templates WHERE mode_id=$1 AND stage=$2 AND is_active=TRUE`,
     values: [modeId, stage]
   });
-  if (row) return { source: 'registry', id: row.id, version: row.version, system: row.name, user: row.template, row };
+  if (row) {
+    // Audit BE-04: the stored system prompt is used when present and falls
+    // back to the real default for the (mode, stage) — never the template's
+    // human name, which silently replaced the system prompt before.
+    const d = defaultTemplate(modeId, stage);
+    return { source: 'registry', id: row.id, version: row.version, system: row.system || d.system, user: row.template, row };
+  }
   const d = defaultTemplate(modeId, stage);
   return { source: 'default', id: null, version: 0, system: d.system, user: d.user, row: null };
 }
@@ -64,7 +70,7 @@ export async function listPrompts({ modeId } = {}) {
   return rows;
 }
 
-export async function savePrompt({ modeId, stage, name, template, notes = '', activate = true, userId = null, ip }) {
+export async function savePrompt({ modeId, stage, name, template, system = '', notes = '', activate = true, userId = null, ip }) {
   if (!getMode(modeId)) { const e = new Error('unknown mode'); e.status = 400; throw e; }
   if (!PROMPT_STAGES.includes(stage)) { const e = new Error(`stage must be one of: ${PROMPT_STAGES.join(', ')}`); e.status = 400; throw e; }
   if (!template || String(template).trim().length < 8) { const e = new Error('template must be at least 8 characters'); e.status = 400; throw e; }
@@ -75,9 +81,9 @@ export async function savePrompt({ modeId, stage, name, template, notes = '', ac
   const id = genId('pmt');
   const version = (last?.v || 0) + 1;
   await query({
-    text: `INSERT INTO prompt_templates (id, mode_id, stage, name, template, version, is_active, notes, created_by)
-           VALUES ($1,$2,$3,$4,$5,$6,FALSE,$7,$8)`,
-    values: [id, modeId, stage, name || `${modeId} ${stage} v${version}`, template, version, notes, userId]
+    text: `INSERT INTO prompt_templates (id, mode_id, stage, name, template, system, version, is_active, notes, created_by)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,FALSE,$8,$9)`,
+    values: [id, modeId, stage, name || `${modeId} ${stage} v${version}`, template, String(system || '').slice(0, 2000), version, notes, userId]
   });
   if (activate) await activatePrompt(id, { userId, ip, skipAudit: true });
   await audit({ userId, channelId: null, action: 'prompt.save', targetType: 'prompt', targetId: id, detail: { modeId, stage, version, activate }, ip });

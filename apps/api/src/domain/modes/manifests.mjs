@@ -143,8 +143,13 @@ export function isValidMode(modeId) {
 export function getHarness(modeId, harnessId) {
   const mode = getMode(modeId);
   if (!mode) return null;
-  // each mode has exactly one engine; the mode id is the engine id
-  return mode.harnesses.find(h => h.id === harnessId) || null;
+  // each mode has exactly one engine; the mode id is the engine id.
+  // Old harness ids (pre-restructure) resolve through the same aliases as
+  // modes, so `getHarness('stickman_code', 'stickman_code')` finds the
+  // 'stickman' harness — getMode canonicalised the mode but the harness id
+  // needs the same treatment or the two lookups disagree.
+  const canonicalH = MODE_ALIASES[harnessId] || harnessId;
+  return mode.harnesses.find(h => h.id === harnessId || h.id === canonicalH) || null;
 }
 
 export function getDefaultHarness(modeId) {

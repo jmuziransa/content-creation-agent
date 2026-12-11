@@ -1,9 +1,8 @@
 import { one, many, query, withTransaction } from '../../db/pool.mjs';
-import { id as genId, sha256 } from '../../db/ids.mjs';
+import { id as genId} from '../../db/ids.mjs';
 import { getMode, getHarness, getDefaultHarness, durationBounds, capabilityAllowed } from '../modes/manifests.mjs';
 import { PROVIDER_CATALOG } from '../providers/catalog.mjs';
 const CAPABILITIES = Object.keys(PROVIDER_CATALOG);
-import { getHarnessClass } from '../../harness/registry.mjs';
 import { engineStatus } from '../../engines/registry.mjs';
 import { checkModeRequirements, resolveProvider } from '../providers/registry.mjs';
 import { audit } from '../audit/service.mjs';
@@ -130,12 +129,6 @@ export async function createChannel(input, { userId, ip } = {}) {
     throw err;
   }
 
-  // Mode requirements must resolve against existing global providers
-  const reqCheck = await checkModeRequirements({
-    channelId: '__new__',
-    modeId: input.mode_id,
-    costMode: input.cost_mode || 'standard'
-  });
   // __new__ has no bindings; check against global-only resolution
   const globalsOk = await checkGlobalRequirements(input);
   if (!globalsOk.ok) {
@@ -368,7 +361,6 @@ export async function channelCapabilities(channelId) {
   const resolved = {};
   for (const cap of ['text', 'tts', 'image', 'video', 'music']) {
     const provider = await resolveProvider({ channelId, capability: cap, costMode: channel.cost_mode, modeId: channel.mode_id });
-    const allowed = capabilityAllowed(channel.mode_id, cap, {});
     resolved[cap] = {
       level: mode?.capabilities[cap] || 'optional',
       provider: provider ? { id: provider.providerId, label: provider.label, health: provider.health } : null

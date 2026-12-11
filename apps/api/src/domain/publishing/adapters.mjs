@@ -13,7 +13,7 @@ function youtubeAdapter() {
     platform: 'youtube',
     label: 'YouTube',
     live: true,
-    async publish({ videoPath, metadata, accessToken, dryRun, onProgress }) {
+    async publish({ videoPath, metadata, accessToken, _dryRun, onProgress }) {
       const stats = await import('node:fs').then(fs => fs.statSync(videoPath));
       const size = stats.size;
 

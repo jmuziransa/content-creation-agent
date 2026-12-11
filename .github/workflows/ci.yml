@@ -19,15 +19,21 @@ jobs:
           cache: npm
       - name: Install monorepo
         run: npm ci --no-audit --no-fund
-      - name: Lint API
-        run: npx eslint apps/api/src || true
-      - name: Contract + integration tests
-        run: |
-          npm run db:migrate --check || true
-          node --test apps/api/test/contract.test.mjs
-          node --test apps/api/test/integration.test.mjs
+      - name: Lint API (must pass)
+        run: npx eslint apps/api/src --max-warnings=0
+      - name: Tests (all three files, fail-fast)
+        run: node --test apps/api/test/contract.test.mjs apps/api/test/features.test.mjs apps/api/test/integration.test.mjs apps/api/test/clips.test.mjs
         env:
           NODE_ENV: test
+      - name: Guard: every test file is run by CI
+        run: |
+          for f in apps/api/test/*.test.mjs; do
+            grep -q "$(basename "$f")" .github/workflows/ci.yml || { echo "✘ $f is not run by CI"; exit 1; }
+          done
+      - name: Guard: scoped queries must filter by channel (migration-derived)
+        run: node scripts/check-tenancy.mjs
+      - name: Audit (high and above)
+        run: npm audit --audit-level=high
 
   build-web:
     runs-on: ubuntu-latest
@@ -43,21 +49,3 @@ jobs:
         run: npm run build -w apps/web
         env:
           NEXT_TELEMETRY_DISABLED: 1
-
-  tenant-scope-guard:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Guard: scoped queries must filter by channel
-        run: |
-          # Fail if a repository file touches a tenant-scoped table
-          # without a channel_id filter in the same file (plan §18).
-          status=0
-          for table in productions generation_jobs content_ideas publish_targets cost_journal; do
-            for f in $(grep -rl "$table" apps/api/src --include='*.mjs'); do
-              if ! grep -q "channel_id" "$f"; then
-                echo "✘ $f references $table without channel_id"; status=1
-              fi
-            done
-          done
-          exit $status

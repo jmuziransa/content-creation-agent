@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { h } from '../middleware.mjs';
-import { listNotifications, markRead, markAllRead, notify, setSseHub } from '../../domain/notifications/service.mjs';
+import { listNotifications, markRead, markAllRead, setSseHub } from '../../domain/notifications/service.mjs';
 
 // Simple SSE hub: in-process broadcast with per-client channels
 export class SseHub {
@@ -38,7 +38,7 @@ export function notificationsRouter(hub) {
   }));
 
   router.post('/:id/read', h(async (req, res) => {
-    await markRead(req.params.id);
+    await markRead(req.params.id, req.user.id);
     res.json({ ok: true });
   }));
 

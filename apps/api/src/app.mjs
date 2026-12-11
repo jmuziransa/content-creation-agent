@@ -26,11 +26,23 @@ export async function createApp() {
   app.disable('x-powered-by');
   app.use(express.json({ limit: '2mb' }));
 
-  // Security headers (helmet-lite, no extra dep)
+  // Security headers (helmet-lite, no extra dep). `frame-ancestors` on its
+  // own is a CSP *directive*, not an HTTP header — browsers ignored the old
+  // line entirely (audit SEC-20), so the API had no clickjacking protection.
   app.use((req, res, next) => {
     res.setHeader('x-content-type-options', 'nosniff');
-    res.setHeader('frame-ancestors', "'self'");
     res.setHeader('referrer-policy', 'same-origin');
+    res.setHeader('content-security-policy', [
+      "default-src 'self'",
+      "img-src 'self' data: blob:",
+      "media-src 'self' blob:",
+      "script-src 'self'",
+      "style-src 'self' 'unsafe-inline'", // inline styles come from the app itself
+      "connect-src 'self'",
+      "frame-ancestors 'self'",
+      "base-uri 'self'",
+      "form-action 'self'"
+    ].join('; '));
     if (config.isProd) res.setHeader('strict-transport-security', 'max-age=31536000; includeSubDomains');
     next();
   });
@@ -59,7 +71,23 @@ export async function createApp() {
   });
 
   // ── health ────────────────────────────────────────────────────────────
-  app.get('/health', (req, res) => res.json({ ok: true, version: '3.0.0', ts: new Date().toISOString() }));
+  app.get('/health', h(async (req, res) => {
+    const started = Date.now();
+    let db = 'ok';
+    try {
+      const { one } = await import('./db/pool.mjs');
+      await one({ text: `SELECT 1` });
+    } catch (e) {
+      db = String(e.message || e).slice(0, 200);
+    }
+    res.status(db === 'ok' ? 200 : 503).json({
+      ok: db === 'ok',
+      db,
+      latencyMs: Date.now() - started,
+      version: '3.1.0',
+      ts: new Date().toISOString()
+    });
+  }));
 
   // ── auth (no session required) ───────────────────────────────────────
   app.use('/api/auth', authRouter());
@@ -100,6 +128,13 @@ export async function startServer({ migrate = true, withWorkers = true } = {}) {
   if (migrate) {
     const { applied } = await runMigrations({ auto: true });
     if (applied.length) console.log(`[api] applied migrations: ${applied.join(', ')}`);
+  }
+  // A restart used to leave Clip Studio imports spinning as 'processing'
+  // forever with no worker behind them — reap them before serving (CS-08).
+  if (withWorkers) {
+    const { reapOrphanImports } = await import('./domain/clips/service.mjs');
+    const reaped = await reapOrphanImports().catch(() => 0);
+    if (reaped) console.log(`[api] reaped ${reaped} clip import(s) interrupted by restart`);
   }
   const app = await createApp();
   if (withWorkers) startWorkers({});

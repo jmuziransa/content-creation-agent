@@ -1,4 +1,4 @@
-import { query, one, many } from '../../db/pool.mjs';
+import { query, many } from '../../db/pool.mjs';
 import { id as genId } from '../../db/ids.mjs';
 
 // Notifications service (plan §13.3): DB-backed + SSE fan-out.
@@ -30,8 +30,13 @@ export async function listNotifications({ userId, unreadOnly = false, limit = 50
   });
 }
 
-export async function markRead(notificationId) {
-  await query({ text: `UPDATE notifications SET status='read' WHERE id=$1`, values: [notificationId] });
+export async function markRead(notificationId, userId) {
+  // scoped (audit BE-17): an unscoped UPDATE let any authenticated user
+  // mark someone else's notification as read — ids are guessable
+  await query({
+    text: `UPDATE notifications SET status='read' WHERE id=$1 AND (user_id IS NULL OR user_id=$2)`,
+    values: [notificationId, userId]
+  });
 }
 
 // QA round 2: one click instead of N when a batch of notifications lands.

@@ -2,13 +2,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { config } from '../../config.mjs';
 import { query, withTransaction } from '../../db/pool.mjs';
+import { encrypt, decrypt } from '../../security/crypto.mjs';
 
 // Backup / restore (plan §20.8). A backup is one JSON file with the rows of
 // every public table except `schema_migrations`; restore is transactional and
-// truncates before inserting. Media files under data/ are NOT included — copy
-// the data directory for full disaster recovery.
+// truncates before inserting. The file body is encrypted with the app
+// envelope key (it contains password hashes and provider ciphertext — still
+// not something to leave lying around as plaintext JSON). Media files under
+// data/ are NOT included — copy the data directory for full disaster
+// recovery.
 
-const DUMP_VERSION = 1;
+const DUMP_FORMAT = 'cca-backup';
+const DUMP_VERSION = 2;
 const SKIP_TABLES = new Set(['schema_migrations']);
 const MAX_BACKUPS = 20;
 
@@ -69,24 +74,39 @@ async function pruneOldBackups() {
   }
 }
 
+// The in-memory dump: everything a restore needs. Exported so tests and the
+// pre-restore snapshot can roundtrip without touching disk.
+export async function dumpDatabase() {
+  const tables = await listTables();
+  const dump = {
+    format: DUMP_FORMAT,
+    version: DUMP_VERSION,
+    createdAt: new Date().toISOString(),
+    tableCounts: {},
+    rows: 0,
+    tables: {}
+  };
+  for (const table of tables) {
+    const { rows } = await query({ text: `SELECT * FROM ${quoteIdent(table)}` });
+    dump.tables[table] = rows;
+    dump.tableCounts[table] = rows.length;
+    dump.rows += rows.length;
+  }
+  return dump;
+}
+
 export async function writeBackup() {
   const dir = backupsDir();
   await fs.promises.mkdir(dir, { recursive: true });
 
-  const tables = await listTables();
-  const dump = { version: DUMP_VERSION, createdAt: new Date().toISOString(), tables: {} };
-  let rowCount = 0;
-
-  for (const table of tables) {
-    const { rows } = await query({ text: `SELECT * FROM ${quoteIdent(table)}` });
-    dump.tables[table] = rows;
-    rowCount += rows.length;
-  }
-
+  const dump = await dumpDatabase();
   const stamp = dump.createdAt.replace(/[:.]/g, '-');
   const name = `cca-backup-${stamp}.json`;
   const file = path.join(dir, name);
-  const body = JSON.stringify(dump);
+  // Encrypted envelope: the dump holds password hashes and provider/token
+  // ciphertext; plaintext JSON in the data dir is a credential store with a
+  // friendly extension. Requires APP_ENCRYPTION_KEY to restore.
+  const body = JSON.stringify({ format: `${DUMP_FORMAT}+enc`, payload: encrypt(JSON.stringify(dump)) });
   await fs.promises.writeFile(file, body, { mode: 0o600 });
   await pruneOldBackups();
 
@@ -95,9 +115,10 @@ export async function writeBackup() {
     name,
     file: path.relative(config.dataDir, file),
     createdAt: dump.createdAt,
-    tables: tables.length,
-    rows: rowCount,
-    bytes: Buffer.byteLength(body)
+    tables: Object.keys(dump.tables).length,
+    rows: dump.rows,
+    bytes: Buffer.byteLength(body),
+    encrypted: true
   };
 }
 
@@ -121,7 +142,14 @@ function readDump({ file, dump }) {
     throw new Error('restore file must live under data/backups');
   }
   if (!fs.existsSync(abs)) throw new Error(`backup file not found: ${path.basename(abs)}`);
-  return JSON.parse(fs.readFileSync(abs, 'utf8'));
+  const parsed = JSON.parse(fs.readFileSync(abs, 'utf8'));
+  // Encrypted envelope (v2+ backups): decrypt with the app key.
+  if (parsed?.format === `${DUMP_FORMAT}+enc`) {
+    const plaintext = decrypt(parsed.payload);
+    if (!plaintext) throw new Error('backup could not be decrypted — APP_ENCRYPTION_KEY differs from the one used at write time');
+    return JSON.parse(plaintext);
+  }
+  return parsed;
 }
 
 async function columnTypes(tables) {
@@ -177,10 +205,26 @@ async function insertRows(tx, table, rows, types) {
   return inserted;
 }
 
-export async function restoreDatabase({ file = null, dump = null } = {}) {
+export async function restoreDatabase({ file = null, dump = null, snapshot = true } = {}) {
   const parsed = readDump({ file, dump });
   const tables = parsed?.tables || parsed;
   if (!tables || typeof tables !== 'object') throw new Error('dump has no tables');
+  if (parsed?.format && parsed.format !== DUMP_FORMAT) {
+    throw new Error(`unknown backup format: ${parsed.format} (expected ${DUMP_FORMAT})`);
+  }
+  if (parsed?.version && Number(parsed.version) > DUMP_VERSION) {
+    throw new Error(`backup was written by a newer version (${parsed.version}) — upgrade first`);
+  }
+  // Integrity: the per-table counts in the header must match the arrays. A
+  // truncated or hand-edited file fails here, before any TRUNCATE runs.
+  if (parsed?.tableCounts) {
+    for (const [table, count] of Object.entries(parsed.tableCounts)) {
+      const rows = tables[table];
+      if (!Array.isArray(rows) || rows.length !== count) {
+        throw new Error(`backup integrity check failed for table ${table}: header says ${count}, file holds ${Array.isArray(rows) ? rows.length : 'garbage'}`);
+      }
+    }
+  }
 
   const names = Object.keys(tables).filter(name => !SKIP_TABLES.has(name));
   if (!names.length) throw new Error('dump contains no restorable tables');
@@ -189,6 +233,21 @@ export async function restoreDatabase({ file = null, dump = null } = {}) {
   const targets = names.filter(name => existing.has(name));
   const ignored = names.filter(name => !existing.has(name));
   if (!targets.length) throw new Error('no table in the dump exists in this database');
+
+  // Pre-restore snapshot: a restore that turns out wrong must be undoable.
+  // Written before anything is truncated; refuses to continue if it fails.
+  if (snapshot) {
+    try {
+      const pre = await dumpDatabase();
+      const dir = backupsDir();
+      await fs.promises.mkdir(dir, { recursive: true });
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const body = JSON.stringify({ format: `${DUMP_FORMAT}+enc`, payload: encrypt(JSON.stringify(pre)) });
+      await fs.promises.writeFile(path.join(dir, `pre-restore-${stamp}.json`), body, { mode: 0o600 });
+    } catch (e) {
+      throw new Error(`pre-restore snapshot failed, refusing to restore: ${e.message}`);
+    }
+  }
 
   const restored = {};
 

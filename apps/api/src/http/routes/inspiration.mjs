@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { h } from '../middleware.mjs';
+import { h, requireRole, rateLimit } from '../middleware.mjs';
 import {
   createTarget, listTargets, getTarget, deleteTarget,
   generateBriefs, adoptBrief, inspirationToolStatus
@@ -16,11 +16,12 @@ export function inspirationRouter() {
     res.json(inspirationToolStatus());
   }));
 
-  router.get('/', h(async (_req, res) => {
+  router.get('/', requireRole('viewer'), h(async (_req, res) => {
     res.json({ targets: await listTargets() });
   }));
 
-  router.post('/', h(async (req, res) => {
+  // creating a target fetches from YouTube and runs an LLM analysis
+  router.post('/', requireRole('editor'), h(async (req, res) => {
     const { url, niche } = req.body || {};
     const created = await createTarget({ url, niche }, { userId: req.user?.id });
     res.status(201).json(created);
@@ -32,20 +33,25 @@ export function inspirationRouter() {
     res.json({ target });
   }));
 
-  router.post('/:id/briefs', h(async (req, res) => {
+  // generating briefs spends provider money on demand (audit BE-15):
+  // editor+ only, rate-limited per user, count capped in the service
+  router.post('/:id/briefs', requireRole('editor'), rateLimit({
+    key: r => `insp:briefs:${r.user.id}`, limit: 10, windowMs: 60_000
+  }), h(async (req, res) => {
     const { count, channelId } = req.body || {};
+    if (!channelId) return res.status(400).json({ error: 'channelId required — briefs adopt into a channel' });
     const result = await generateBriefs(req.params.id, { count, channelId }, { userId: req.user?.id });
     res.status(201).json(result);
   }));
 
-  router.post('/briefs/:briefId/adopt', h(async (req, res) => {
+  router.post('/briefs/:briefId/adopt', requireRole('editor'), h(async (req, res) => {
     const { channelId, format } = req.body || {};
     if (!channelId) return res.status(400).json({ error: 'channelId required' });
     const adopted = await adoptBrief(req.params.briefId, { channelId, format }, { userId: req.user?.id });
     res.status(201).json(adopted);
   }));
 
-  router.delete('/:id', h(async (req, res) => {
+  router.delete('/:id', requireRole('editor'), h(async (req, res) => {
     await deleteTarget(req.params.id, { userId: req.user?.id });
     res.status(204).end();
   }));

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { one, query } from '../../db/pool.mjs';
-import { id as genId, sha256 } from '../../db/ids.mjs';
+import { id as genId} from '../../db/ids.mjs';
 import { hashPassword, verifyPassword } from '../../security/password.mjs';
 import { newSessionToken, newCsrfToken, tokenHash } from '../../security/sessions.mjs';
 import { config } from '../../config.mjs';

@@ -17,7 +17,7 @@ export function createMusicAdapter({ providerId, extra = {} }) {
   if (providerId === 'uploaded') {
     return {
       id: 'uploaded',
-      async select({ mood, duration }) {
+      async select({ _mood, _duration }) {
         const p = extra.trackPath;
         if (!p || !fs.existsSync(p)) throw new Error('uploaded music track not found');
         return { audioPath: p, license: 'User-provided track (user responsibility)' };

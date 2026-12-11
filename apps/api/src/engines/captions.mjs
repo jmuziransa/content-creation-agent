@@ -68,7 +68,6 @@ export function writeKineticAss({ events, scenes = [], width = 1080, height = 19
     for (const sc of scenes) {
       const words = String(sc.narration || '').split(/\s+/).filter(Boolean);
       const CHUNK = 5;
-      const n = Math.max(1, Math.ceil(words.length / CHUNK));
       const span = Math.max(0.5, (Number(sc.end) || 0) - (Number(sc.start) || 0));
       for (let i = 0; i < words.length; i += CHUNK) {
         const chunk = words.slice(i, i + CHUNK);

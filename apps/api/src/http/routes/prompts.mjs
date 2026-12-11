@@ -26,8 +26,8 @@ export function promptsRouter() {
   }));
 
   router.post('/', requireRole('admin'), h(async (req, res) => {
-    const { modeId, stage, name, template, notes, activate } = req.body || {};
-    const result = await savePrompt({ modeId, stage, name, template, notes, activate: activate !== false }, { userId: req.user.id, ip: req.ip });
+    const { modeId, stage, name, template, system, notes, activate } = req.body || {};
+    const result = await savePrompt({ modeId, stage, name, template, system, notes, activate: activate !== false }, { userId: req.user.id, ip: req.ip });
     res.status(201).json(result);
   }));
 

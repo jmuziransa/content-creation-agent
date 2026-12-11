@@ -89,7 +89,7 @@ function geminiAdapter({ secret, model }) {
 // escalation → "wait…?" beat → twist → analogy → callback ending, plus the
 // hit title patterns. Output is real (it actually writes the script) and
 // labeled template-grade by the caller.
-function templateAdapter({ logger } = {}) {
+function templateAdapter({ logger: _logger } = {}) {
   return {
     id: 'template',
     async complete({ messages }) {
@@ -186,7 +186,7 @@ function writeTemplateScript({ topic, brief = '', format, durationSeconds }) {
 }
 
 // ── Factory ─────────────────────────────────────────────────────────────
-export function createTextAdapter({ providerId, secret, model, baseUrl, extra = {}, logger }) {
+export function createTextAdapter({ providerId, secret, model, baseUrl, _extra = {}, logger }) {
   switch (providerId) {
     case 'template':
       return templateAdapter({ logger });

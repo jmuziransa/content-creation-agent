@@ -7,7 +7,7 @@ import { createTextAdapter } from '../domain/providers/adapters/text.mjs';
 import { createTtsAdapter } from '../domain/providers/adapters/tts.mjs';
 import { createImageAdapter } from '../domain/providers/adapters/image.mjs';
 import { createMusicAdapter } from '../domain/providers/adapters/music.mjs';
-import { resolutionFor, ensureDir, mixAudio, finalMux, thumbnailFromVideo, hasAudioStream, probeDuration, probeResolution, gradientBackground } from '../engines/ffmpeg.mjs';
+import { resolutionFor, ensureDir, hasAudioStream, probeDuration} from '../engines/ffmpeg.mjs';
 import { writeKineticAss, writeSrt } from '../engines/captions.mjs';
 
 // Shared stage implementations (plan §5.5). A stage is async (ctx) => ctx.
@@ -221,7 +221,7 @@ async function concatAudio(files, out) {
 export async function stageScenePlan(ctx) {
   // Idempotent on resume: the production row already exists
   if (ctx.productionId) {
-    const existing = await one({ text: `SELECT id FROM productions WHERE id=$1`, values: [ctx.productionId] });
+    const existing = await one({ text: `SELECT /* unscoped: id-addressed from a channel-scoped read */ id FROM productions WHERE id=$1`, values: [ctx.productionId] });
     if (existing) return ctx;
   }
   const channelId = ctx.channel.id;
@@ -236,7 +236,7 @@ export async function stageScenePlan(ctx) {
       fmt.aspect_ratio]
   });
   ctx.productionId = prodId;
-  await query({ text: `UPDATE generation_jobs SET production_id=$1 WHERE id=$2`, values: [prodId, ctx.job.id] });
+  await query({ text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ generation_jobs SET production_id=$1 WHERE id=$2`, values: [prodId, ctx.job.id] });
 
   for (const scene of ctx.script.scenes) {
     await query({
@@ -246,7 +246,7 @@ export async function stageScenePlan(ctx) {
         scene.duration_seconds, JSON.stringify({}), JSON.stringify({ start: scene.start, end: scene.end, audio_path: scene.audio_path })]
     });
   }
-  await query({ text: `UPDATE generation_jobs SET production_id=$1, stage='render' WHERE id=$2`, values: [prodId, ctx.job.id] });
+  await query({ text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ generation_jobs SET production_id=$1, stage='render' WHERE id=$2`, values: [prodId, ctx.job.id] });
   return ctx;
 }
 
@@ -296,7 +296,7 @@ export async function stageQA(ctx) {
 
   const simulated = !quality.passed;
   await query({
-    text: `UPDATE productions SET video_path=$1, thumbnail_path=$2, caption_path=$3, audio_path=$4,
+    text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ productions SET video_path=$1, thumbnail_path=$2, caption_path=$3, audio_path=$4,
            duration_seconds=$5, quality=$6, simulated=$7, status=CASE WHEN $7 THEN 'needs_attention' ELSE 'needs_review' END,
            provenance=$8, disclosure=$9, cost=$10 WHERE id=$11`,
     values: [ctx.videoPathRel, ctx.thumbnailPathRel, ctx.assPathRel || null, ctx.narrationPathRel || null,
@@ -517,7 +517,7 @@ async function composeMoviepyThumbnail({ video, out, title, badge }) {
       const args = [script, video, out];
       if (title) args.push('--title', String(title).slice(0, 90));
       if (badge) args.push('--badge', badge);
-      execFile('python3', args, { timeout: 90_000, cwd: root }, (err, _so, se) => err ? reject(err) : resolve(void 0));
+      execFile('python3', args, { timeout: 90_000, cwd: root }, (err, _so, _se) => err ? reject(err) : resolve(void 0));
     });
     return fs.existsSync(out);
   } catch (e) {

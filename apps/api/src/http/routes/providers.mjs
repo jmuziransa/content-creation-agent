@@ -1,18 +1,35 @@
 import { Router } from 'express';
-import { one, many, query, withTransaction } from '../../db/pool.mjs';
-import { id as genId, sha256 } from '../../db/ids.mjs';
+import { one, many, query} from '../../db/pool.mjs';
+import { id as genId} from '../../db/ids.mjs';
 import { encrypt, decrypt, secretHint } from '../../security/crypto.mjs';
-import { capabilityAllowed, getMode } from '../../domain/modes/manifests.mjs';
 import { createTextAdapter } from '../../domain/providers/adapters/text.mjs';
 import { createTtsAdapter } from '../../domain/providers/adapters/tts.mjs';
 import { PROVIDER_CATALOG } from '../../domain/providers/catalog.mjs';
 import { audit } from '../../domain/audit/service.mjs';
-import { h } from '../middleware.mjs';
+import { h, requireRole } from '../middleware.mjs';
 
 // Providers API (plan §14.1): global configs CRUD, test connection.
 // Secrets are encrypted at rest (AES-256-GCM) and NEVER returned by the API.
+// Writes are admin-only (audit BE-03): a viewer could previously repoint a
+// provider's base_url at a host they control and receive the decrypted API
+// key with the next generation call — credential exfiltration in three
+// requests.
 
 const CAPABILITIES = Object.keys(PROVIDER_CATALOG);
+
+// base_url must be https and public: it is fetched server-side with the
+// decrypted secret attached (audit BE-03, same SSRF class as CS-03).
+function assertSafeBaseUrl(raw) {
+  if (!raw) return null;
+  let u;
+  try { u = new URL(String(raw)); } catch { const e = new Error('baseUrl must be a valid URL'); e.status = 400; throw e; }
+  if (u.protocol !== 'https:') { const e = new Error('baseUrl must use https'); e.status = 400; throw e; }
+  const host = u.hostname;
+  if (/^(localhost|127\.|10\.|192\.168\.|169\.254\.|0\.0\.0\.0|\[::1\])/.test(host) || /^172\.(1[6-9]|2\d|3[01])\./.test(host)) {
+    const e = new Error('baseUrl must be a public host, not a private address'); e.status = 400; throw e;
+  }
+  return String(raw);
+}
 
 // Curated Edge-TTS voice catalog (subset that sounds good for narration);
 // any other edge-tts voice id still works via extra.voice.
@@ -87,11 +104,12 @@ export function providersRouter() {
     fs.createReadStream(out).pipe(res);
   }));
 
-  router.post('/', h(async (req, res) => {
+  router.post('/', requireRole('admin'), h(async (req, res) => {
     const { capability, providerId, label, model, baseUrl, secret, extra, priority } = req.body || {};
     if (!CAPABILITIES.includes(capability)) return res.status(400).json({ error: `capability must be one of ${CAPABILITIES.join(', ')}` });
     const catalog = PROVIDER_CATALOG[capability].find(p => p.id === providerId);
     if (!catalog) return res.status(400).json({ error: `unknown provider "${providerId}" for ${capability}` });
+    const safeBaseUrl = assertSafeBaseUrl(baseUrl);
 
     const pid = genId('pc');
     await query({
@@ -99,7 +117,7 @@ export function providersRouter() {
              VALUES ($1,'global',$2,$3,$4,$5,$6,$7,$8,$9,TRUE,$10)`,
       values: [
         pid, capability, providerId,
-        label || catalog.label, model || null, baseUrl || null,
+        label || catalog.label, model || null, safeBaseUrl,
         secret ? encrypt(String(secret)) : null,
         secret ? secretHint(String(secret)) : null,
         JSON.stringify(extra || {}), priority || 100
@@ -114,10 +132,11 @@ export function providersRouter() {
     res.status(201).json({ id: pid, capability, providerId });
   }));
 
-  router.put('/:id', h(async (req, res) => {
+  router.put('/:id', requireRole('admin'), h(async (req, res) => {
     const row = await one({ text: `SELECT * FROM provider_configs WHERE id=$1`, values: [req.params.id] });
     if (!row) return res.status(404).json({ error: 'provider config not found' });
     const patch = req.body || {};
+    const safeBaseUrl = patch.baseUrl !== undefined ? assertSafeBaseUrl(patch.baseUrl) : null;
     await query({
       text: `UPDATE provider_configs SET
                label = COALESCE($2, label),
@@ -131,7 +150,7 @@ export function providersRouter() {
                updated_at = now()
              WHERE id = $1`,
       values: [
-        row.id, patch.label ?? null, patch.model ?? null, patch.baseUrl ?? null,
+        row.id, patch.label ?? null, patch.model ?? null, safeBaseUrl,
         patch.secret !== undefined ? 'set' : null,
         patch.secret !== undefined ? encrypt(String(patch.secret)) : null,
         patch.secret !== undefined ? secretHint(String(patch.secret)) : null,
@@ -143,14 +162,14 @@ export function providersRouter() {
     res.json({ ok: true });
   }));
 
-  router.delete('/:id', h(async (req, res) => {
+  router.delete('/:id', requireRole('admin'), h(async (req, res) => {
     await query({ text: `DELETE FROM provider_configs WHERE id=$1`, values: [req.params.id] });
     await audit({ userId: req.user?.id, channelId: req.channelId, action: 'provider.delete', targetType: 'provider', targetId: req.params.id, ip: req.ip });
     res.json({ ok: true });
   }));
 
   // Test connection: exercises the real adapter with the stored secret
-  router.post('/:id/test', h(async (req, res) => {
+  router.post('/:id/test', requireRole('admin'), h(async (req, res) => {
     const row = await one({ text: `SELECT * FROM provider_configs WHERE id=$1`, values: [req.params.id] });
     if (!row) return res.status(404).json({ error: 'provider config not found' });
     const secret = decrypt(row.secret_encrypted);
@@ -188,13 +207,8 @@ export function providersRouter() {
   return router;
 }
 
-// Mode gate: binding a provider the mode forbids returns 422 (plan §2.4)
-export function assertProviderAllowedForMode({ modeId, capability, providerId }) {
-  const gate = capabilityAllowed(modeId, capability, { stockOnly: ['pexels', 'pixabay', 'local_procedural', 'uploaded'].includes(providerId) });
-  if (!gate.allowed) {
-    const err = new Error(gate.reason);
-    err.status = 422;
-    err.code = 'MODE_PROVIDER_FORBIDDEN';
-    throw err;
-  }
-}
+// NB: the mode↔provider gate is enforced where bindings are written
+// (domain/channels/service.mjs and domain/providers/registry.mjs call
+// capabilityAllowed() directly — audit BE-03/BE-19). The unused
+// assertProviderAllowedForMode wrapper was deleted rather than left as
+// a second, drifting copy of the check.

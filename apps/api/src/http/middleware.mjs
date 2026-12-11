@@ -1,9 +1,7 @@
 import { one, query } from '../db/pool.mjs';
 import { sha256 } from '../db/ids.mjs';
-import { safeEqual, newSessionToken, newCsrfToken, tokenHash } from '../security/sessions.mjs';
+import { safeEqual, tokenHash } from '../security/sessions.mjs';
 import { withContext } from '../security/context.mjs';
-import { verifyPassword } from '../security/password.mjs';
-import { config } from '../config.mjs';
 
 // HTTP middleware (plan §3.3): session auth, CSRF, channel resolver,
 // roles, rate limits. Order: origin → session → csrf → channel → route.
@@ -151,6 +149,15 @@ export function requireAuth() {
         if (publishy && !auth.scopes.includes('publish')) {
           return res.status(403).json({ error: 'token lacks publish scope' });
         }
+        // channel binding (audit BE-02): a token minted for channel A used
+        // to work on channel B — channel_ids was stored and never read.
+        // 404, not 403: a 403 would confirm the channel exists.
+        if (Array.isArray(auth.channelIds) && auth.channelIds.length) {
+          const requested = req.params?.channelId || req.headers['x-channel-id'] || req.body?.channelId || req.query?.channelId;
+          if (requested && !auth.channelIds.includes(requested)) {
+            return res.status(404).json({ error: 'channel not found' });
+          }
+        }
       }
       next();
     })().catch(err => next(err));
@@ -168,16 +175,28 @@ export function requireRole(role) {
   };
 }
 
-// Channel resolver (plan §14.2): :channelId param → X-Channel-Id → default
+// Channel resolver (plan §14.2): :channelId param → X-Channel-Id.
+// Audit BE-01: no 'default' fallback — a resolver that invents a channel id
+// made the absence of authorization look like authorization. Routes that
+// need a channel must require it explicitly.
 export function channelResolver() {
   return (req, res, next) => {
-    req.channelId = req.params?.channelId || req.headers['x-channel-id'] || 'default';
+    req.channelId = req.params?.channelId || req.headers['x-channel-id'] || null;
     next();
   };
 }
 
-// Simple in-memory rate limiter (login brute-force guard, plan §11.2)
+// Simple in-memory rate limiter (login brute-force guard, plan §11.2).
+// Audit BE-10: entries are swept and the map is capped — a scanner hitting
+// once per address used to leak a bucket per IPv6 address forever. Single-
+// process by design; move to Postgres if the API is ever load-balanced.
 const buckets = new Map();
+const MAX_BUCKETS = 10_000;
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, b] of buckets) if (now > b.reset) buckets.delete(k);
+}, 60_000).unref();
+
 export function rateLimit({ key, limit, windowMs }) {
   return (req, res, next) => {
     const k = key(req);
@@ -185,7 +204,7 @@ export function rateLimit({ key, limit, windowMs }) {
     const b = buckets.get(k) || { count: 0, reset: now + windowMs };
     if (now > b.reset) { b.count = 0; b.reset = now + windowMs; }
     b.count++;
-    buckets.set(k, b);
+    if (buckets.size < MAX_BUCKETS) buckets.set(k, b);
     if (b.count > limit) {
       return res.status(429).json({ error: 'too many requests, try again later' });
     }
@@ -193,14 +212,31 @@ export function rateLimit({ key, limit, windowMs }) {
   };
 }
 
+// Postgres SQLSTATE → HTTP (audit BE-18): a unique violation used to surface
+// as `{ error: "23505" }` with status 500 — the client could not tell a
+// duplicate from a broken server.
+const PG_CODES = {
+  '23505': [409, 'that already exists'],
+  '23503': [409, 'a referenced row is missing'],
+  '23514': [400, 'a value failed a validation rule'],
+  '22P02': [400, 'a value was malformed'],
+  '57014': [503, 'the query timed out, try again']
+};
+
 export function errorHandler() {
   return (err, req, res, next) => { // eslint-disable-line no-unused-vars
-    const status = err.status || 500;
-    if (status >= 500) console.error('[api:error]', err);
-    res.status(status).json({
-      error: err.code || err.message,
-      detail: err.detail || undefined
-    });
+    let status = err.status;
+    let message = err.message;
+    if (!status && PG_CODES[err.code]) { [status, message] = PG_CODES[err.code]; }
+    status = status || 500;
+    if (status >= 500) {
+      // never echo internals (paths, command lines); give the operator a
+      // handle that correlates the response with the log line
+      const ref = res.getHeader?.('x-request-id') || Math.random().toString(36).slice(2, 10);
+      console.error('[api:error]', ref, req.method, req.path, err);
+      return res.status(500).json({ error: 'internal error', ref });
+    }
+    res.status(status).json({ error: message, detail: err.detail || undefined });
   };
 }
 

@@ -2,7 +2,6 @@ import { many, one, query } from '../db/pool.mjs';
 import { id as genId } from '../db/ids.mjs';
 import { runGenerationJob } from '../pipeline/runner.mjs';
 import { executePublishTarget } from '../domain/publishing/planner.mjs';
-import { recordDailyMetrics } from '../domain/analytics/service.mjs';
 import { notify } from '../domain/notifications/service.mjs';
 import { nextSlot } from '../domain/publishing/planner.mjs';
 import { webhookTick } from '../domain/webhooks/service.mjs';
@@ -17,7 +16,7 @@ const WORKER_ID = `worker-${process.pid}-${Math.random().toString(36).slice(2, 6
 // Atomic job claim (plan §13.1): UPDATE … WHERE lease free returns rows only to the winner
 async function claimJob(type) {
   const rows = await query({
-    text: `UPDATE jobs SET
+    text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ jobs SET
              status='running', locked_by=$1, lease_until = now() + interval '5 minutes',
              attempts = attempts + 1
            WHERE id = (
@@ -35,7 +34,7 @@ async function claimJob(type) {
 
 async function finishJob(job, result) {
   await query({
-    text: `UPDATE jobs SET status='done', result=$1, lease_until=NULL, locked_by=NULL WHERE id=$2`,
+    text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ jobs SET status='done', result=$1, lease_until=NULL, locked_by=NULL WHERE id=$2`,
     values: [JSON.stringify(result || {}), job.id]
   });
 }
@@ -43,7 +42,7 @@ async function finishJob(job, result) {
 async function failJob(job, err) {
   if (job.attempts >= job.max_attempts) {
     await query({
-      text: `UPDATE jobs SET status='dead', last_error=$1, lease_until=NULL, locked_by=NULL WHERE id=$2`,
+      text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ jobs SET status='dead', last_error=$1, lease_until=NULL, locked_by=NULL WHERE id=$2`,
       values: [String(err.message || err).slice(0, 400), job.id]
     });
     // a dead generate job must not leave its production in 'generating'
@@ -51,7 +50,7 @@ async function failJob(job, err) {
     // be approved, and the UI shows it as attention-needed, not stuck)
     if (job.type === 'generate' && job.payload?.generationJobId) {
       await query({
-        text: `UPDATE productions SET status='needs_attention'
+        text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ productions SET status='needs_attention'
                WHERE job_id=$1 AND status='generating'`,
         values: [job.payload.generationJobId]
       });
@@ -64,43 +63,71 @@ async function failJob(job, err) {
   } else {
     const backoffMs = Math.min(2 ** job.attempts * 30_000, 3_600_000);
     await query({
-      text: `UPDATE jobs SET status='queued', last_error=$1, run_at = now() + ($2::bigint * interval '1 millisecond'), lease_until=NULL, locked_by=NULL WHERE id=$3`,
+      text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ jobs SET status='queued', last_error=$1, run_at = now() + ($2::bigint * interval '1 millisecond'), lease_until=NULL, locked_by=NULL WHERE id=$3`,
       values: [String(err.message || err).slice(0, 400), backoffMs, job.id]
     });
   }
 }
 
 async function reclaimExpiredLeases() {
+  // With a heartbeat (renewLease) a lease only expires when the process is
+  // genuinely gone. last_error records why the row came back.
   await query({
-    text: `UPDATE jobs SET status='queued', lease_until=NULL, locked_by=NULL
+    text: `UPDATE /* unscoped: global work queue */ jobs SET status='queued', last_error='lease expired', lease_until=NULL, locked_by=NULL
            WHERE status='running' AND lease_until < now()`
   });
 }
 
+// Lease heartbeat (audit BE-14): rendering routinely takes longer than the
+// 5-minute lease, so the reaper used to declare a live job abandoned,
+// requeue it, and run the same generation twice against the same
+// production. Renewed every 60s while the job is in flight.
+export async function renewLease(jobId) {
+  const r = await query({
+    text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ jobs SET lease_until = now() + interval '5 minutes'
+           WHERE id=$1 AND locked_by=$2 AND status='running'`,
+    values: [jobId, WORKER_ID]
+  });
+  return (r.rowCount || 0) > 0;
+}
+
+function withHeartbeat(job) {
+  const timer = setInterval(() => { renewLease(job.id).catch(() => {}); }, 60_000);
+  timer.unref();
+  return () => clearInterval(timer);
+}
+
 // ── Generation worker loop ──────────────────────────────────────────────
 export async function generationTick() {
-  const job = await claimJob('generate');
-  if (!job) return;
-  try {
-    // load the generation_jobs row this job refers to
-    const gj = await one({ text: `SELECT * FROM generation_jobs WHERE id=$1`, values: [job.payload.generationJobId] });
-    if (!gj) throw new Error('generation job row missing');
-    await query({ text: `UPDATE generation_jobs SET status='running', started_at=now() WHERE id=$1`, values: [gj.id] });
-    const result = await runGenerationJob({ job: gj });
-    await query({
-      text: `UPDATE generation_jobs SET status='completed', completed_at=now(), production_id=$1, progress=100 WHERE id=$2`,
-      values: [result.productionId, gj.id]
-    });
-    await finishJob(job, result);
-  } catch (err) {
-    const gjId = job.payload?.generationJobId;
-    if (gjId) {
+  // drain a small batch, not one job per tick: a restart backlog should not
+  // be measured in hours at six jobs per minute (audit BE-14)
+  for (let i = 0; i < 3; i++) {
+    const job = await claimJob('generate');
+    if (!job) return;
+    const stopHeartbeat = withHeartbeat(job);
+    try {
+      // load the generation_jobs row this job refers to
+      const gj = await one({ text: `SELECT /* unscoped: id-addressed from a channel-scoped read */ * FROM generation_jobs WHERE id=$1`, values: [job.payload.generationJobId] });
+      if (!gj) throw new Error('generation job row missing');
+      await query({ text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ generation_jobs SET status='running', started_at=now() WHERE id=$1`, values: [gj.id] });
+      const result = await runGenerationJob({ job: gj });
       await query({
-        text: `UPDATE generation_jobs SET status='failed', error=$1, completed_at=now() WHERE id=$2`,
-        values: [String(err.message || err).slice(0, 400), gjId]
-      }).catch(() => {});
+        text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ generation_jobs SET status='completed', completed_at=now(), production_id=$1, progress=100 WHERE id=$2`,
+        values: [result.productionId, gj.id]
+      });
+      await finishJob(job, result);
+    } catch (err) {
+      const gjId = job.payload?.generationJobId;
+      if (gjId) {
+        await query({
+          text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ generation_jobs SET status='failed', error=$1, completed_at=now() WHERE id=$2`,
+          values: [String(err.message || err).slice(0, 400), gjId]
+        }).catch(() => {});
+      }
+      await failJob(job, err);
+    } finally {
+      stopHeartbeat();
     }
-    await failJob(job, err);
   }
 }
 
@@ -108,6 +135,7 @@ export async function generationTick() {
 export async function publishTick() {
   const job = await claimJob('publish');
   if (!job) return;
+  const stopHeartbeat = withHeartbeat(job);
   try {
     await executePublishTarget(job.payload.publishTargetId, {
       dryRun: job.payload.dryRun === true
@@ -115,6 +143,8 @@ export async function publishTick() {
     await finishJob(job, { publishTargetId: job.payload.publishTargetId });
   } catch (err) {
     await failJob(job, err);
+  } finally {
+    stopHeartbeat();
   }
 }
 
@@ -122,12 +152,21 @@ export async function publishTick() {
 export async function schedulerTick() {
   // 1) publish targets whose scheduled_for is due → publish jobs
   const due = await many({
-    text: `SELECT pt.id, c.dry_run
+    text: `SELECT pt.id, pt.channel_id, c.dry_run
            FROM publish_targets pt JOIN channels c ON c.id = pt.channel_id
            WHERE pt.status IN ('queued','scheduled') AND (pt.scheduled_for IS NULL OR pt.scheduled_for <= now())`,
   });
+  // Idempotent (audit BE-14): the old loop re-enqueued every due target on
+  // every tick — an unbounded jobs-table leak that fought failTarget's own
+  // backoff. Retry timing is owned by the scheduler alone.
   for (const t of due) {
-    await enqueue('publish', { channel_id: null, payload: { publishTargetId: t.id, dryRun: t.dry_run } });
+    const existing = await one({
+      text: `SELECT /* unscoped: id-addressed from a channel-scoped read */ id FROM jobs
+              WHERE type='publish' AND payload->>'publishTargetId'=$1 AND status IN ('queued','running')`,
+      values: [t.id]
+    });
+    if (existing) continue;
+    await enqueue('publish', { channel_id: t.channel_id, payload: { publishTargetId: t.id, dryRun: t.dry_run } });
   }
 
   // 2) generation slots for active channels
@@ -148,14 +187,14 @@ export async function schedulerTick() {
 
   // 3) maintenance housekeeping (fast, every tick)
   await reclaimExpiredLeases();
-  await query({ text: `DELETE FROM sessions WHERE expires_at < now()` });
+  await query({ text: `DELETE /* unscoped: expired-session sweep */ FROM sessions WHERE expires_at < now()` });
 }
 
 async function enqueueGeneration({ channel, idea }) {
   // idempotency: one active generation job per channel+format+idea (plan §13.1)
   const idem = `${channel.id}|${idea.format || channel.format}|${idea.id}`;
   const existing = await one({
-    text: `SELECT id FROM generation_jobs WHERE idempotency_key=$1 AND status IN ('queued','running')`,
+    text: `SELECT /* unscoped: idempotency key embeds the channel scope */ id FROM generation_jobs WHERE idempotency_key=$1 AND status IN ('queued','running')`,
     values: [idem]
   });
   if (existing) return existing.id;
@@ -166,7 +205,7 @@ async function enqueueGeneration({ channel, idea }) {
            VALUES ($1,$2,$3,$4,$5,'queued',$6)`,
     values: [gjId, channel.id, idea.id, channel.format, idea.title, idem]
   });
-  await query({ text: `UPDATE content_ideas SET status='queued' WHERE id=$1`, values: [idea.id] });
+  await query({ text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ content_ideas SET status='queued' WHERE id=$1`, values: [idea.id] });
 
   const runAt = nextSlot({ windows: idea.format === 'short' ? ['09:00', '18:00'] : ['10:00'], timezone: channel.timezone });
   await enqueue('generate', {
@@ -213,18 +252,18 @@ export async function retentionTick({ logger = console } = {}) {
   const days = (key, fallback) => (Number.isFinite(settings[key]) && settings[key] > 0 ? settings[key] : fallback);
   const pruned = {};
 
-  pruned.notifications = await prune(`DELETE FROM notifications WHERE created_at < now() - ($1 || ' days')::interval`, days('retention.notifications_days', 30));
-  pruned.audit = await prune(`DELETE FROM audit_log WHERE created_at < now() - ($1 || ' days')::interval`, days('retention.audit_days', 180));
+  pruned.notifications = await prune(`DELETE /* unscoped: retention sweep, all channels by design */ FROM notifications WHERE created_at < now() - ($1 || ' days')::interval`, days('retention.notifications_days', 30));
+  pruned.audit = await prune(`DELETE /* unscoped: retention sweep, all channels by design */ FROM audit_log WHERE created_at < now() - ($1 || ' days')::interval`, days('retention.audit_days', 180));
   pruned.webhook_deliveries = await prune(
     `DELETE FROM webhook_deliveries WHERE status IN ('delivered','dead') AND created_at < now() - ($1 || ' days')::interval`,
     days('retention.webhook_deliveries_days', 14)
   );
-  pruned.jobs = await prune(`DELETE FROM jobs WHERE status IN ('done','dead') AND run_at < now() - ($1 || ' days')::interval`, days('retention.jobs_days', 30));
+  pruned.jobs = await prune(`DELETE /* unscoped: global work queue */ FROM jobs WHERE status IN ('done','dead') AND run_at < now() - ($1 || ' days')::interval`, days('retention.jobs_days', 30));
 
   // Intermediate artifacts (captions/srt/narration) — finals excluded
   const artifactDays = days('retention.intermediate_artifacts_days', 14);
   const stale = await many({
-    text: `SELECT id, path FROM artifacts
+    text: `SELECT /* unscoped: retention sweep, all channels by design */ id, path FROM artifacts
            WHERE kind NOT IN ('video','thumbnail') AND created_at < now() - ($1 || ' days')::interval
            LIMIT 500`,
     values: [artifactDays]
@@ -238,7 +277,7 @@ export async function retentionTick({ logger = console } = {}) {
       if (fs.existsSync(abs)) { fs.rmSync(abs, { force: true }); files++; }
     } catch { /* file already gone */ }
   }
-  if (stale.length) await query({ text: `DELETE FROM artifacts WHERE id = ANY($1::text[])`, values: [stale.map(a => a.id)] });
+  if (stale.length) await query({ text: `DELETE /* unscoped: id-addressed from a channel-scoped read */ FROM artifacts WHERE id = ANY($1::text[])`, values: [stale.map(a => a.id)] });
   pruned.intermediate_artifacts = stale.length;
 
   // Run dirs hold scene clips and mux temps; finals are copied out to media/

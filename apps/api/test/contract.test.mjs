@@ -42,8 +42,8 @@ test('password: scrypt hash/verify', () => {
   assert.equal(verifyPassword('wrong password', hash), false);
 });
 
-test('mode manifest: 12 modes with valid harnesses', () => {
-  assert.equal(MODE_MANIFESTS.length, 12);
+test('mode manifest: 8 modes with valid harnesses', () => {
+  assert.equal(MODE_MANIFESTS.length, 8);
   for (const m of MODE_MANIFESTS) {
     assert.ok(m.harnesses.length >= 1, `${m.id} has harnesses`);
     for (const h of m.harnesses) {
@@ -90,7 +90,8 @@ test('harness contract: every registered harness satisfies the interface', () =>
 });
 
 test('engine registry: each mode is its own engine (one per mode)', () => {
-  assert.deepEqual(listHarnessesForMode('stickman_code'), ['stickman_code']);
+  assert.deepEqual(listHarnessesForMode('stickman_code'), ['stickman']);
+  assert.deepEqual(listHarnessesForMode('stickman'), ['stickman']);
   assert.deepEqual(listHarnessesForMode('stock_slideshow'), ['stock_slideshow']);
   // old pre-restructure harness ids resolve through the compat aliases
   assert.ok(getHarnessClass('slideshow_ffmpeg'));
@@ -138,7 +139,12 @@ test('captions: kinetic ASS generation has events and header', () => {
     width: 1080, height: 1920
   });
   assert.match(ass, /\[Script Info\]/);
-  assert.match(ass, /Dialogue: 0,00:00:00\.10,00:00:00\.60/);
+  // one Dialogue line per 4-word chunk, spanning the chunk (not per word),
+  // with karaoke \k timing so each word lights up in sequence inside it
+  assert.match(ass, /Dialogue: 0,00:00:00\.10,00:00:01\.10/);
+  assert.match(ass, /\\k\d+/);
+  assert.match(ass, /Hello/);
+  assert.match(ass, /world/);
 });
 
 test('getMode + getHarness lookups', () => {

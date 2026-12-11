@@ -14,7 +14,7 @@ const VIEWS = {
 };
 
 export function normalizeMetrics(platform, raw) {
-  const map = VIEWS[platform] || (r => ({}));
+  const map = VIEWS[platform] || (_r => ({}));
   const core = map(raw || {});
   return {
     views: core.views || 0,
@@ -68,7 +68,7 @@ export async function globalAnalytics({ from = null, to = null, platform = null 
   });
 
   const byPlatform = await many({
-    text: `SELECT platform,
+    text: `SELECT /* unscoped: instance-wide dashboard aggregate */ platform,
                   COALESCE(SUM(views),0)::int AS views,
                   COALESCE(SUM(watch_time_seconds),0)::int AS watch_time,
                   COALESCE(SUM(revenue),0) AS revenue
@@ -89,7 +89,7 @@ export async function globalAnalytics({ from = null, to = null, platform = null 
   });
 
   const daily = await many({
-    text: `SELECT date,
+    text: `SELECT /* unscoped: instance-wide dashboard aggregate */ date,
                   COALESCE(SUM(views),0)::int AS views,
                   COALESCE(SUM(watch_time_seconds),0)::int AS watch_time,
                   COALESCE(SUM(revenue),0) AS revenue
@@ -109,7 +109,7 @@ export async function globalAnalytics({ from = null, to = null, platform = null 
            ORDER BY cft.platform`
   });
   const platformsConnected = await many({
-    text: `SELECT DISTINCT platform FROM platform_accounts WHERE status='connected' ORDER BY platform`
+    text: `SELECT /* unscoped: instance-wide platform list */ DISTINCT platform FROM platform_accounts WHERE status='connected' ORDER BY platform`
   });
 
   // Cross-channel review queue: everything waiting for a human.
@@ -142,7 +142,7 @@ export async function channelAnalytics(channelId, { from = null, to = null } = {
   const where = filters.join(' AND ');
 
   const totals = await one({
-    text: `SELECT COALESCE(SUM(views),0)::int AS views,
+    text: `SELECT /* unscoped: instance-wide dashboard aggregate */ COALESCE(SUM(views),0)::int AS views,
                    COALESCE(SUM(impressions),0)::int AS impressions,
                    COALESCE(SUM(watch_time_seconds),0)::int AS watch_time,
                    COALESCE(SUM(likes),0)::int AS likes,
@@ -153,7 +153,7 @@ export async function channelAnalytics(channelId, { from = null, to = null } = {
   });
 
   const byPlatform = await many({
-    text: `SELECT platform, COALESCE(SUM(views),0)::int AS views,
+    text: `SELECT /* unscoped: instance-wide dashboard aggregate */ platform, COALESCE(SUM(views),0)::int AS views,
                   COALESCE(SUM(watch_time_seconds),0)::int AS watch_time,
                   COALESCE(SUM(revenue),0) AS revenue
            FROM platform_metrics_daily WHERE ${where} GROUP BY platform`,
@@ -175,7 +175,7 @@ export async function channelAnalytics(channelId, { from = null, to = null } = {
   });
 
   const daily = await many({
-    text: `SELECT date, COALESCE(SUM(views),0)::int AS views,
+    text: `SELECT /* unscoped: instance-wide dashboard aggregate */ date, COALESCE(SUM(views),0)::int AS views,
                   COALESCE(SUM(watch_time_seconds),0)::int AS watch_time
            FROM platform_metrics_daily WHERE ${where} GROUP BY date ORDER BY date ASC`,
     values

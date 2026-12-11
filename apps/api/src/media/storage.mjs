@@ -2,7 +2,6 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from '../config.mjs';
-import { one } from '../db/pool.mjs';
 
 // Asset hosting abstraction (plan §9.2): local storage now, signed
 // expiring URLs (`/api/media/:token`), S3-compatible later. The HMAC key
@@ -17,9 +16,22 @@ function sign(data) {
   return crypto.createHmac('sha256', KEY).update(data).digest('base64url');
 }
 
-export function mediaUrl(relPath, { ttlMinutes = config.mediaUrlTtlMinutes } = {}) {
+// Media URLs carry DATA_DIR-relative paths (audit CS-10): the old token
+// payload was base64 of "<exp>|<absolute path>", which is not encryption —
+// anyone with a clip URL could atob() it and read the deploy user, the
+// directory layout and the internal id scheme. Relative paths also survive
+// a DATA_DIR move.
+export function toRel(absOrRelPath) {
+  const abs = path.isAbsolute(absOrRelPath) ? path.resolve(absOrRelPath) : path.resolve(config.dataDir, absOrRelPath);
+  const rel = path.relative(config.dataDir, abs);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('media path outside DATA_DIR');
+  return rel;
+}
+
+export function mediaUrl(absOrRelPath, { ttlMinutes = config.mediaUrlTtlMinutes } = {}) {
+  const rel = path.isAbsolute(absOrRelPath) ? toRel(absOrRelPath) : absOrRelPath;
   const exp = Date.now() + ttlMinutes * 60_000;
-  const payload = `${exp}|${relPath}`;
+  const payload = `${exp}|${rel}`;
   const token = `${Buffer.from(payload).toString('base64url')}.${sign(payload)}`;
   return `/api/media/${token}`;
 }
@@ -43,8 +55,11 @@ export function registerMediaRoute(app) {
     const rel = verifyMediaToken(req.params.token);
     if (!rel) return res.status(404).json({ error: 'media link expired or invalid' });
     const abs = path.resolve(config.dataDir, rel);
-    // Path traversal guard: media must live under DATA_DIR
-    if (!abs.startsWith(path.resolve(config.dataDir))) {
+    // Path traversal guard: containment by path.relative, not a string
+    // prefix — a prefix check accepted /srv/data-evil for a dataDir of
+    // /srv/data (audit CS-10)
+    const relative = path.relative(config.dataDir, abs);
+    if (relative.startsWith('..') || path.isAbsolute(relative)) {
       return res.status(403).json({ error: 'forbidden' });
     }
     if (!fs.existsSync(abs)) return res.status(404).json({ error: 'media not found' });

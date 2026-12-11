@@ -53,7 +53,7 @@ export async function runGenerationJob({ job }) {
   if (!job.harness_snapshot?.id) {
     const mode = getMode(channel.mode_id);
     await query({
-      text: `UPDATE generation_jobs SET mode_snapshot=$1, harness_snapshot=$2, engine_snapshot=$3 WHERE id=$4`,
+      text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ generation_jobs SET mode_snapshot=$1, harness_snapshot=$2, engine_snapshot=$3 WHERE id=$4`,
       values: [
         JSON.stringify({ id: channel.mode_id, label: mode?.label, capabilities: mode?.capabilities }),
         JSON.stringify({ id: harnessId }),
@@ -103,7 +103,7 @@ export async function runGenerationJob({ job }) {
 
   for (const stage of stagePlanList) {
     if (done.has(stage)) continue;
-    await query({ text: `UPDATE generation_jobs SET stage=$1, progress=$2 WHERE id=$3`, values: [stage, progressFor(stage, stagePlanList), job.id] });
+    await query({ text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ generation_jobs SET stage=$1, progress=$2 WHERE id=$3`, values: [stage, progressFor(stage, stagePlanList), job.id] });
 
     let lastErr = null;
     for (let attempt = 1; attempt <= MAX_STAGE_ATTEMPTS; attempt++) {
@@ -126,11 +126,11 @@ export async function runGenerationJob({ job }) {
       text: `INSERT INTO generation_checkpoints (id, job_id, stage, status, data) VALUES ($1,$2,$3,'done',$4)`,
       values: [genId('ckp'), job.id, stage, JSON.stringify({ summary: stageSummary(ctx, stage), ctxState: snapshotCtx(ctx) })]
     });
-    await query({ text: `UPDATE generation_jobs SET progress=$1 WHERE id=$2`, values: [progressFor(stage, stagePlanList), job.id] });
+    await query({ text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ generation_jobs SET progress=$1 WHERE id=$2`, values: [progressFor(stage, stagePlanList), job.id] });
   }
 
   // Final state: needs_review (or needs_attention when QA failed → simulated)
-  const production = await one({ text: `SELECT id, status, simulated, quality FROM productions WHERE job_id=$1`, values: [job.id] });
+  const production = await one({ text: `SELECT /* unscoped: id-addressed from a channel-scoped read */ id, status, simulated, quality FROM productions WHERE job_id=$1`, values: [job.id] });
   if (!production) throw new Error('pipeline finished without a production row');
 
   await notify({

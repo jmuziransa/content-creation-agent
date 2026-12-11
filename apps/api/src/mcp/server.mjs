@@ -9,7 +9,10 @@ const API_TOKEN = process.env.CCA_API_TOKEN || '';
 const MCP_PROTOCOL = '2025-06-18';
 
 if (!API_TOKEN) {
+  // an MCP client would see a working tool list that fails on every call —
+  // exit instead (audit IN-04): an absent surface is honest, a lying one is not
   process.stderr.write('[cca-mcp] CCA_API_TOKEN is required: create a scoped token in Settings → Users & access.\n');
+  process.exit(1);
 }
 
 async function api(path, method = 'GET', body) {
@@ -141,19 +144,52 @@ const TOOLS = [
       api(`/api/channels/${channel_id}/productions/${production_id}/approve`, 'POST', { notes })
   },
   {
-    name: 'publish_now',
-    description: 'Dry-run aside: schedules the queued publish targets for a production immediately (publish scope, explicit action).',
+    name: 'approve_production',
+    description: 'Approve a production that passed QA review — queues its publish targets (write scope).',
     inputSchema: {
       type: 'object',
-      properties: { channel_id: { type: 'string' } },
-      required: ['channel_id']
+      properties: {
+        channel_id: { type: 'string' },
+        production_id: { type: 'string' },
+        visibility: { type: 'string', enum: ['public', 'unlisted', 'private'] }
+      },
+      required: ['channel_id', 'production_id']
     },
-    run: async ({ channel_id }) => {
-      const prods = await api(`/api/channels/${channel_id}/productions`);
-      const approved = (prods.productions || []).filter(p => p.status === 'approved');
-      if (!approved.length) throw new Error('no approved productions waiting for publish');
-      return { note: 'approved productions already have publish targets; the publish worker picks up due targets every loop', approved: approved.map(p => p.id) };
-    }
+    run: ({ channel_id, production_id, visibility }) =>
+      api(`/api/channels/${channel_id}/productions/${production_id}/approve`, 'POST', { visibility: visibility || 'public' })
+  },
+  {
+    name: 'clips_status',
+    description: 'Clip Studio toolchain readiness on the API host (yt-dlp / ffmpeg probed, cookies presence).',
+    inputSchema: { type: 'object', properties: {} },
+    run: () => api('/api/clips/status')
+  },
+  {
+    name: 'list_clips',
+    description: 'List clip imports for a channel, or one import with its clips.',
+    inputSchema: {
+      type: 'object',
+      properties: { channel_id: { type: 'string' }, import_id: { type: 'string' } }
+    },
+    run: ({ channel_id, import_id }) =>
+      import_id ? api(`/api/clips/${import_id}?channelId=${channel_id}`) : api(`/api/clips?channelId=${channel_id}`)
+  },
+  {
+    name: 'create_clip_import',
+    description: 'Start a Clip Studio import from a YouTube URL (1-10 clips, 5-180s each).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        channel_id: { type: 'string' },
+        url: { type: 'string' },
+        count: { type: 'integer', minimum: 1, maximum: 10 },
+        min_duration: { type: 'integer', minimum: 5, maximum: 120 },
+        max_duration: { type: 'integer', minimum: 10, maximum: 180 }
+      },
+      required: ['channel_id', 'url']
+    },
+    run: ({ channel_id, url, count, min_duration, max_duration }) =>
+      api('/api/clips', 'POST', { channelId: channel_id, url, count, min_duration, max_duration })
   }
 ];
 

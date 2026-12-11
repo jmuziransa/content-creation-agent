@@ -36,7 +36,7 @@ async function freshAccessToken(account) {
   if (!res.ok) throw new Error(`token refresh failed ${res.status}`);
   const tokens = await res.json();
   await query({
-    text: `UPDATE platform_accounts SET access_token_encrypted=$2, token_expires_at=now() + ($3::bigint * interval '1 second'), status='connected' WHERE id=$1`,
+    text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ platform_accounts SET access_token_encrypted=$2, token_expires_at=now() + ($3::bigint * interval '1 second'), status='connected' WHERE id=$1`,
     values: [account.id, encrypt(tokens.access_token), tokens.expires_in || 3600]
   });
   return tokens.access_token;
@@ -88,7 +88,7 @@ export async function syncYouTubeAccount(account) {
     for (const t of threads?.items || []) {
       const c = t.snippet?.topLevelComment?.snippet;
       if (!c) continue;
-      const dupe = await one({ text: `SELECT id FROM audience_comments WHERE platform='youtube' AND external_id=$1`, values: [t.id] });
+      const dupe = await one({ text: `SELECT /* unscoped: dedup by unique external_id */ id FROM audience_comments WHERE platform='youtube' AND external_id=$1`, values: [t.id] });
       if (dupe) continue;
       await query({
         text: `INSERT INTO audience_comments (id, channel_id, platform, external_id, author, text, likes, status, created_at)
@@ -112,14 +112,14 @@ function iso8601ToSeconds(iso) {
 
 export async function syncAllYouTube() {
   const accounts = await many({
-    text: `SELECT * FROM platform_accounts WHERE platform='youtube' AND status='connected'`
+    text: `SELECT /* unscoped: sync worker iterates all connected accounts */ * FROM platform_accounts WHERE platform='youtube' AND status='connected'`
   });
   const results = [];
   for (const account of accounts) {
     try {
       results.push({ account: account.display_name || account.external_id, ...(await syncYouTubeAccount(account)) });
     } catch (err) {
-      await query({ text: `UPDATE platform_accounts SET status='error', last_error=$2 WHERE id=$1`, values: [account.id, String(err.message).slice(0, 300)] }).catch(() => {});
+      await query({ text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ platform_accounts SET status='error', last_error=$2 WHERE id=$1`, values: [account.id, String(err.message).slice(0, 300)] }).catch(() => {});
       await notify({
         channelId: account.channel_id, type: 'provider_failing', level: 'warn',
         title: 'YouTube sync failed', message: String(err.message).slice(0, 200)

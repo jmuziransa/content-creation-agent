@@ -305,7 +305,7 @@ async function llmBriefs(formula, niche, count, channelId) {
   const adapter = createTextAdapter({ providerId: p.providerId, secret: p.secret, model: p.model, baseUrl: p.baseUrl, extra: p.extra });
   const system = 'You are a content strategist. You extract the FORMULA of successful channels (cadence, structure, title patterns) and generate NEW briefs for a different niche. You never copy titles or phrasing — same structure, original expression. Return strict JSON.';
   const user = `Channel formula (measured from their public catalog):\n${JSON.stringify({ cadencePerWeek: formula.cadencePerWeek, durationProfile: formula.durationProfile, dominantFormula: formula.dominantFormula, formulaMix: formula.formulaMix, titlePatterns: formula.titlePatterns, recurringTopics: formula.recurringTopics }, null, 1)}\n\nTarget niche: ${niche || 'general'}.\nGenerate ${count} video briefs that follow this formula's structure and format mix but with entirely original wording and angles for the target niche. Each brief: {"title", "hook", "structure": ["beat1", ...], "formatRecommendation": {"format": "short"|"long", "reason"}, "rationale"}.\nReturn JSON: {"briefs": [...]} with no markdown.`;
-  const raw = await adapter.complete({ messages: [{ role: 'user', content: user }], maxTokens: 2400, json: true, temperature: 0.8 });
+  const raw = await adapter.complete({ messages: [{ role: 'system', content: system }, { role: 'user', content: user }], maxTokens: 2400, json: true, temperature: 0.8 });
   let parsed;
   try {
     const text = typeof raw === 'string' ? raw : raw?.text || raw?.content || JSON.stringify(raw);

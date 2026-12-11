@@ -60,20 +60,11 @@ function character({ x, groundY, scale = 1, mood = 'neutral', look = 0, pose = '
   const limb = (x1, y1, x2, y2, width = 16 * scale) =>
     `<path d="M ${x1} ${y1} Q ${(x1 + x2) / 2 + (x2 - x1) * 0.15} ${(y1 + y2) / 2} ${x2} ${y2}" stroke="${INK}" stroke-width="${width}" fill="none" stroke-linecap="round"/>`;
 
-  const armAngle = {
-    idle: [200, 340], point: [270, 340], explain: [250, 290], up: [220, 260],
-    shrug: [195, 345], run: [235, 305], talk: [255, 285], sit: [210, 330]
-  }[pose] || [200, 340];
   const legSpread = { idle: 14, run: 26, sit: 8, point: 12 }[pose] || 14;
 
   const shoulderL = { x: cx - bodyW * 0.85, y: bodyTop + 26 * scale };
   const shoulderR = { x: cx + bodyW * 0.85, y: bodyTop + 26 * scale };
-  const armLen = 92 * scale;
-  const deg = a => a * Math.PI / 180;
-  const handAt = (from, angle) => ({ x: from.x + Math.cos(deg(angle)) * armLen, y: from.y + Math.sin(deg(angle)) * armLen });
 
-  const lHand = handAt(shoulderL, 180 - armAngle[0] / 6);
-  const rHand = handAt(shoulderR, armAngle[1] / 1 + 350);
 
   // Simplified: left arm raised/angle from vertical
   const armPose = {

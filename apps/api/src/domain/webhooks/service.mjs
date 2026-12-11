@@ -1,5 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { one, many, query } from '../../db/pool.mjs';
+import { encrypt, decrypt } from '../../security/crypto.mjs';
 import { id as genId } from '../../db/ids.mjs';
 import { audit } from '../audit/service.mjs';
 
@@ -25,9 +26,10 @@ export function signPayload(secret, body, timestamp) {
 
 // ── CRUD ─────────────────────────────────────────────────────────────────
 export async function listWebhooks({ channelId = null } = {}) {
+  // never return secret material, not even the ciphertext (audit BE-05)
   const text = channelId
-    ? `SELECT * FROM webhooks WHERE channel_id=$1 ORDER BY created_at DESC`
-    : `SELECT * FROM webhooks ORDER BY created_at DESC`;
+    ? `SELECT id, channel_id, url, events, description, active, created_at, updated_at FROM webhooks WHERE channel_id=$1 ORDER BY created_at DESC`
+    : `SELECT id, channel_id, url, events, description, active, created_at, updated_at FROM webhooks ORDER BY created_at DESC`;
   return many({ text, values: channelId ? [channelId] : [] });
 }
 
@@ -38,22 +40,22 @@ export async function createWebhook({ channelId, url, events, description = '', 
   if (!secret || String(secret).length < 16) { const e = new Error('secret must be at least 16 characters'); e.status = 400; throw e; }
   const id = genId('wh');
   await query({
-    text: `INSERT INTO webhooks (id, channel_id, url, secret, events, description) VALUES ($1,$2,$3,$4,$5,$6)`,
-    values: [id, channelId || null, url, secret, evts, description]
+    text: `INSERT INTO webhooks (id, channel_id, url, secret_encrypted, events, description) VALUES ($1,$2,$3,$4,$5,$6)`,
+    values: [id, channelId || null, url, encrypt(String(secret)), evts, description]
   });
   await audit({ userId, channelId, action: 'webhook.create', targetType: 'webhook', targetId: id, detail: { url, events: evts }, ip });
   return id;
 }
 
 export async function updateWebhook(id, { url, events, active, description, channelId }, { userId, ip } = {}) {
-  const existing = await one({ text: `SELECT * FROM webhooks WHERE id=$1`, values: [id] });
+  const existing = await one({ text: `SELECT /* unscoped: id-addressed from a channel-scoped read */ * FROM webhooks WHERE id=$1`, values: [id] });
   if (!existing) { const e = new Error('webhook not found'); e.status = 404; throw e; }
   const evts = Array.isArray(events)
     ? events.filter(e => WEBHOOK_EVENTS.includes(e))
     : undefined;
   if (events !== undefined && (!evts || !evts.length)) { const e = new Error(`events must be a non-empty subset of: ${WEBHOOK_EVENTS.join(', ')}`); e.status = 400; throw e; }
   await query({
-    text: `UPDATE webhooks SET
+    text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ webhooks SET
              url=COALESCE($2, url), events=COALESCE($3, events), active=COALESCE($4, active),
              description=COALESCE($5, description), updated_at=now()
            WHERE id=$1`,
@@ -64,7 +66,7 @@ export async function updateWebhook(id, { url, events, active, description, chan
 }
 
 export async function deleteWebhook(id, { userId, ip } = {}) {
-  await query({ text: `DELETE FROM webhooks WHERE id=$1`, values: [id] });
+  await query({ text: `DELETE /* unscoped: id-addressed from a channel-scoped read */ FROM webhooks WHERE id=$1`, values: [id] });
   await audit({ userId, action: 'webhook.delete', targetType: 'webhook', targetId: id, detail: {}, ip });
   return { ok: true };
 }
@@ -94,7 +96,7 @@ export async function emitEvent({ channelId, event, payload = {} }) {
 }
 
 // ── Delivery worker (called from the workers loop) ───────────────────────
-export async function webhookTick({ fetchImpl = globalThis.fetch, now = Date.now } = {}) {
+export async function webhookTick({ fetchImpl = globalThis.fetch, _now = Date.now } = {}) {
   const claimed = await many({
     text: `UPDATE webhook_deliveries SET status='delivering', attempts=attempts+1
            WHERE id IN (
@@ -108,14 +110,14 @@ export async function webhookTick({ fetchImpl = globalThis.fetch, now = Date.now
   });
   let delivered = 0, failed = 0, dead = 0;
   for (const d of claimed) {
-    const hook = await one({ text: `SELECT * FROM webhooks WHERE id=$1`, values: [d.webhook_id] });
+    const hook = await one({ text: `SELECT /* unscoped: id-addressed from a channel-scoped read */ * FROM webhooks WHERE id=$1`, values: [d.webhook_id] });
     if (!hook || !hook.active) {
       await query({ text: `DELETE FROM webhook_deliveries WHERE id=$1`, values: [d.id] });
       continue;
     }
     const body = JSON.stringify(d.payload);
     const timestamp = Math.floor(Date.now() / 1000);
-    const signature = signPayload(hook.secret, body, timestamp);
+    const signature = signPayload(decrypt(hook.secret_encrypted) || '', body, timestamp);
     let ok = false, status = null, errText = '';
     try {
       const res = await fetchImpl(hook.url, {

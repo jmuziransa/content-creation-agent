@@ -1,23 +1,21 @@
 import { Router } from 'express';
 import { one, many, query } from '../../db/pool.mjs';
 import { id as genId } from '../../db/ids.mjs';
+import { encrypt } from '../../security/crypto.mjs';
 import {
   listChannels, getChannel, createChannel, updateChannel, switchChannelMode, channelCapabilities
 } from '../../domain/channels/service.mjs';
-import { MODE_MANIFESTS, getMode, getHarness, getDefaultHarness } from '../../domain/modes/manifests.mjs';
+import { MODE_MANIFESTS, getMode} from '../../domain/modes/manifests.mjs';
 import { getHarnessClass } from '../../harness/registry.mjs';
 import { engineStatus } from '../../engines/registry.mjs';
 import { resolveProvider, checkModeRequirements } from '../../domain/providers/registry.mjs';
 import { approveProduction, rejectProduction } from '../../domain/publishing/planner.mjs';
 import { channelAnalytics } from '../../domain/analytics/service.mjs';
-import { runGenerationJob } from '../../pipeline/runner.mjs';
 import { enqueue } from '../../workers/index.mjs';
 import { mediaUrl, decorateProduction } from '../../media/storage.mjs';
 import { notify } from '../../domain/notifications/service.mjs';
 import { audit } from '../../domain/audit/service.mjs';
-import { h } from '../middleware.mjs';
-import fs from 'node:fs';
-import path from 'node:path';
+import { h, requireRole } from '../middleware.mjs';
 import { config } from '../../config.mjs';
 
 export function channelsRouter() {
@@ -56,7 +54,7 @@ export function channelsRouter() {
     res.json({ channels: await listChannels({ includeArchived: false }) });
   }));
 
-  router.post('/', h(async (req, res) => {
+  router.post('/', requireRole('admin'), h(async (req, res) => {
     const channel = await createChannel(req.body || {}, { userId: req.user?.id, ip: req.ip });
     res.status(201).json({ channel });
   }));
@@ -67,12 +65,12 @@ export function channelsRouter() {
     res.json({ channel });
   }));
 
-  router.patch('/:channelId', h(async (req, res) => {
+  router.patch('/:channelId', requireRole('admin'), h(async (req, res) => {
     const channel = await updateChannel(req.params.channelId, req.body || {}, { userId: req.user?.id, ip: req.ip });
     res.json({ channel });
   }));
 
-  router.delete('/:channelId', h(async (req, res) => {
+  router.delete('/:channelId', requireRole('admin'), h(async (req, res) => {
     await query({ text: `UPDATE channels SET status='archived', updated_at=now() WHERE id=$1`, values: [req.params.channelId] });
     res.json({ ok: true });
   }));
@@ -82,7 +80,6 @@ export function channelsRouter() {
     const channel = await getChannel(req.params.channelId);
     if (!channel) return res.status(404).json({ error: 'channel not found' });
     const mode = getMode(channel.mode_id);
-    const harness = getHarnessClass(channel.harness_id);
     const requirements = await checkModeRequirements({ channelId: channel.id, modeId: channel.mode_id, costMode: channel.cost_mode });
     const revisions = await many({
       text: `SELECT * FROM channel_mode_revisions WHERE channel_id=$1 ORDER BY created_at DESC LIMIT 10`,
@@ -101,7 +98,7 @@ export function channelsRouter() {
     });
   }));
 
-  router.post('/:channelId/mode', h(async (req, res) => {
+  router.post('/:channelId/mode', requireRole('admin'), h(async (req, res) => {
     const channel = await switchChannelMode(req.params.channelId, req.body || {}, { userId: req.user?.id, ip: req.ip });
     res.json({ channel });
   }));
@@ -118,7 +115,7 @@ export function channelsRouter() {
     res.json({ formats: rows });
   }));
 
-  router.put('/:channelId/formats', h(async (req, res) => {
+  router.put('/:channelId/formats', requireRole('admin'), h(async (req, res) => {
     const { formats } = req.body || {};
     if (!Array.isArray(formats) || !formats.length) return res.status(400).json({ error: 'formats array required' });
     const channel = await getChannel(req.params.channelId);
@@ -167,7 +164,7 @@ export function channelsRouter() {
   }));
 
   // ── Wizard test render (plan §7): 3-second proof in the chosen mode ──
-  router.post('/:channelId/test-render', h(async (req, res) => {
+  router.post('/:channelId/test-render', requireRole('editor'), h(async (req, res) => {
     const channel = await getChannel(req.params.channelId);
     if (!channel) return res.status(404).json({ error: 'channel not found' });
     const gjId = genId('gj');
@@ -192,7 +189,7 @@ export function channelsRouter() {
     res.json({ ideas: rows });
   }));
 
-  router.post('/:channelId/ideas', h(async (req, res) => {
+  router.post('/:channelId/ideas', requireRole('editor'), h(async (req, res) => {
     const { title, angle = '', format = 'short', sourceUrl = null } = req.body || {};
     if (!title || String(title).trim().length < 3) return res.status(400).json({ error: 'idea title required' });
     const iid = genId('idea');
@@ -208,7 +205,7 @@ export function channelsRouter() {
   // Title only → the writer invents the description; a description is
   // treated as the brief to cover and improve on. One click runs the
   // whole pipeline: script → voice → render → QA → review gate.
-  router.post('/:channelId/generate', h(async (req, res) => {
+  router.post('/:channelId/generate', requireRole('editor'), h(async (req, res) => {
     const channel = await getChannel(req.params.channelId);
     if (!channel) return res.status(404).json({ error: 'channel not found' });
     if (channel.status !== 'active') return res.status(409).json({ error: `channel is ${channel.status}; activate it first` });
@@ -324,7 +321,7 @@ export function channelsRouter() {
 
   // Studio play tracking: a real engagement signal from this console (the
   // review dialog fires it once per open).
-  router.post('/:channelId/productions/:pid/play', h(async (req, res) => {
+  router.post('/:channelId/productions/:pid/play', requireRole('editor'), h(async (req, res) => {
     const p = await one({ text: `SELECT id, duration_seconds FROM productions WHERE id=$1 AND channel_id=$2`, values: [req.params.pid, req.params.channelId] });
     if (!p) return res.status(404).json({ error: 'production not found' });
     const today = new Date().toISOString().slice(0, 10);
@@ -339,7 +336,7 @@ export function channelsRouter() {
     res.json({ ok: true });
   }));
 
-  router.post('/:channelId/productions/:pid/approve', h(async (req, res) => {
+  router.post('/:channelId/productions/:pid/approve', requireRole('editor'), h(async (req, res) => {
     const result = await approveProduction(req.params.pid, {
       userId: req.user?.id, ip: req.ip,
       notes: req.body?.notes || '',
@@ -349,7 +346,7 @@ export function channelsRouter() {
     res.json(result);
   }));
 
-  router.post('/:channelId/productions/:pid/reject', h(async (req, res) => {
+  router.post('/:channelId/productions/:pid/reject', requireRole('editor'), h(async (req, res) => {
     const result = await rejectProduction(req.params.pid, { userId: req.user?.id, ip: req.ip, notes: req.body?.notes || '' });
     res.json(result);
   }));
@@ -450,7 +447,7 @@ export function channelsRouter() {
   }));
 
   // save a reply draft for a comment (posts only after approval)
-  router.post('/:channelId/engagement/comments/:commentId/reply', h(async (req, res) => {
+  router.post('/:channelId/engagement/comments/:commentId/reply', requireRole('editor'), h(async (req, res) => {
     const text = String(req.body?.text || '').trim();
     if (!text) return res.status(400).json({ error: 'reply text required' });
     const row = await one({
@@ -463,7 +460,7 @@ export function channelsRouter() {
 
   // approve the reply: marked replied — the platform adapter posts it on
   // the next sync for connected accounts
-  router.post('/:channelId/engagement/comments/:commentId/approve', h(async (req, res) => {
+  router.post('/:channelId/engagement/comments/:commentId/approve', requireRole('editor'), h(async (req, res) => {
     const row = await one({
       text: `UPDATE audience_comments SET status='replied' WHERE id=$1 AND channel_id=$2 AND reply_draft IS NOT NULL RETURNING id, reply_draft`,
       values: [req.params.commentId, req.params.channelId]
@@ -474,7 +471,7 @@ export function channelsRouter() {
   }));
 
   // dismiss a comment (spam / ignore)
-  router.post('/:channelId/engagement/comments/:commentId/reject', h(async (req, res) => {
+  router.post('/:channelId/engagement/comments/:commentId/reject', requireRole('editor'), h(async (req, res) => {
     const row = await one({
       text: `UPDATE audience_comments SET status='spam', reply_draft=NULL WHERE id=$1 AND channel_id=$2 RETURNING id`,
       values: [req.params.commentId, req.params.channelId]
@@ -563,7 +560,7 @@ export function channelsRouter() {
 
   // YouTube OAuth connect: generates the consent URL with the user's own
   // Google OAuth client (client id+secret stored encrypted per channel)
-  router.post('/:channelId/platforms/youtube/connect', h(async (req, res) => {
+  router.post('/:channelId/platforms/youtube/connect', requireRole('admin'), h(async (req, res) => {
     const { clientId, clientSecret, redirectUri } = req.body || {};
     if (!clientId || !clientSecret) return res.status(400).json({ error: 'Google OAuth client id and secret required (create a Desktop app OAuth client in Google Cloud Console)' });
     const crypto = await import('node:crypto');
@@ -640,7 +637,7 @@ export function channelsRouter() {
     });
   }));
 
-  router.put('/:channelId/flags', h(async (req, res) => {
+  router.put('/:channelId/flags', requireRole('admin'), h(async (req, res) => {
     const { flag, enabled } = req.body || {};
     if (!flag || !/^[a-z0-9_.:-]{2,40}$/.test(String(flag))) {
       return res.status(400).json({ error: 'flag must be 2-40 chars of a-z 0-9 . _ : -' });
@@ -654,7 +651,7 @@ export function channelsRouter() {
     res.json({ ok: true, flag, enabled: Boolean(enabled) });
   }));
 
-  router.delete('/:channelId/flags/:flag', h(async (req, res) => {
+  router.delete('/:channelId/flags/:flag', requireRole('admin'), h(async (req, res) => {
     await query({ text: `DELETE FROM channel_feature_flags WHERE channel_id=$1 AND flag=$2`, values: [req.params.channelId, req.params.flag] });
     await audit({ userId: req.user.id, channelId: req.params.channelId, action: 'channel.flag.delete', targetType: 'channel', targetId: req.params.channelId, detail: { flag: req.params.flag }, ip: req.ip });
     res.json({ ok: true });
@@ -700,7 +697,7 @@ export function channelsRouter() {
   // POST /api/channels/import — creates a NEW channel from an export bundle.
   // The create path runs the full wizard validation; bindings re-attach by
   // provider_config_id only when that config still exists in this database.
-  router.post('/import', h(async (req, res) => {
+  router.post('/import', requireRole('admin'), h(async (req, res) => {
     const bundle = req.body || {};
     if (bundle.format !== 'cca-channel-config' || !bundle.channel) {
       return res.status(400).json({ error: 'not a cca-channel-config bundle (use the export endpoint output)' });

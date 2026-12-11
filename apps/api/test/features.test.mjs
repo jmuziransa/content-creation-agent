@@ -304,13 +304,13 @@ test('retention: prunes by policy settings, keeps finals', async () => {
 
 test('backup/restore: full roundtrip restores deleted rows', async () => {
   if (!pool) return test.skip('db not available');
-  const { TABLES, dumpDatabase, restoreDatabase } = await import('../src/domain/backup/service.mjs');
-
-  assert.ok(TABLES.length >= 37, 'all tables covered');
+  const { dumpDatabase, restoreDatabase } = await import('../src/domain/backup/service.mjs');
 
   // channelA and its rows exist from earlier tests — snapshot them
   const dump = await dumpDatabase();
-  assert.ok(dump.format === 'cca-backup');
+  assert.equal(dump.format, 'cca-backup');
+  assert.ok(Object.keys(dump.tables).length >= 37, 'all tables covered');
+  assert.equal(dump.tableCounts.channels, dump.tables.channels.length, 'header counts match the arrays');
   const channelsBefore = dump.tables.channels.length;
   assert.ok(channelsBefore >= 2, 'snapshot contains the channels created by earlier tests');
 
@@ -318,8 +318,13 @@ test('backup/restore: full roundtrip restores deleted rows', async () => {
   await q(`DELETE FROM channels`);
   assert.equal((await q(`SELECT COUNT(*)::int AS n FROM channels`))[0].n, 0);
 
+  // a tampered/truncated dump is refused before any TRUNCATE runs
+  const tampered = structuredClone(dump);
+  tampered.tableCounts.channels = 999;
+  await assert.rejects(() => restoreDatabase({ dump: tampered, snapshot: false }), /integrity check failed/);
+
   // restore from the in-memory dump and verify
-  const restored = await restoreDatabase({ dump });
+  const restored = await restoreDatabase({ dump, snapshot: false });
   assert.equal(restored.channels, channelsBefore);
   const after = await q(`SELECT id FROM channels WHERE id=$1`, [channelA]);
   assert.equal(after.length, 1, 'channelA restored');

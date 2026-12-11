@@ -116,7 +116,7 @@ export async function encodeFrames({ framesDir, fps = 30, width, height, out, du
 }
 
 // ── Concat segments (hard cuts — exact scene timing for caption sync) ──
-export async function concatSegments({ segmentFiles, out, transitionSeconds = 0 }) {
+export async function concatSegments({ segmentFiles, out, _transitionSeconds = 0 }) {
   if (segmentFiles.length === 0) throw new Error('no segments to concat');
   if (segmentFiles.length === 1) {
     fs.copyFileSync(segmentFiles[0], out);

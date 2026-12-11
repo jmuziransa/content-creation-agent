@@ -141,15 +141,22 @@ test('scheduler lease: concurrent claims return exactly one winner', { timeout: 
     return rows.rows[0] || null;
   };
 
-  // Sequential claims: the first wins, later claims find nothing queued.
+  // Sequential claims: the first wins THIS job; later claims may only take
+  // OTHER queued jobs, never this one. Scoped assertions (audit TE-08): the
+  // old version asserted b === c === null globally, which passed alone and
+  // failed the moment another test left a queued generate job behind.
   // (Concurrent FOR UPDATE SKIP LOCKED atomicity is a real-Postgres guarantee;
   //  embedded PGlite serializes handlers, so parallel firing is not meaningful here.)
   const a = await claim('w1');
   const b = await claim('w2');
   const c = await claim('w3');
-  assert.ok(a, 'first claim wins');
-  assert.equal(b, null);
-  assert.equal(c, null);
+  assert.equal(a?.id, jid, 'the first claim takes this specific job');
+  assert.notEqual(b?.id, jid, 'the same job is never claimed twice');
+  assert.notEqual(c?.id, jid, 'the same job is never claimed twice');
+
+  // lease heartbeat (audit BE-14): only the lock owner can renew
+  const { renewLease } = await import('../src/workers/index.mjs');
+  assert.equal(await renewLease(jid), false, 'renewLease from this (non-owner) test process must not match');
 });
 
 test('teardown', async () => {

@@ -893,6 +893,62 @@ test('clips mode: a caption failure flags the production instead of passing sile
   await q(`DELETE FROM channels WHERE id=$1`, [ch.id]);
 });
 
+test('clips mode: approvalRequired OFF auto-approves QA-passed cuts (wizard promise kept)', { timeout: 30_000 }, async () => {
+  if (!pool) return test.skip('db not available');
+  const { createChannel, updateChannel } = await import('../src/domain/channels/service.mjs');
+  const { createClipProductions } = await import('../src/domain/clips/clips-mode.mjs');
+  const { id: genId } = await import('../src/db/ids.mjs');
+  const ch = await createChannel({
+    name: 'ClipperAuto', mode_id: 'clips',
+    formats: [{ format: 'short', aspect_ratio: '9:16', max_duration_seconds: 60, targets: [] }],
+    gates: { approvalRequired: false }
+  }, { userId: null, ip: '127.0.0.1' });
+  const importId = genId('imp');
+  await q(
+    `INSERT INTO source_imports (id, channel_id, source_url, video_id, status, stage)
+     VALUES ($1,$2,'https://youtu.be/test3','test3','ready','done')`,
+    [importId, ch.id]
+  );
+  const clipId = genId('clip');
+  await q(
+    `INSERT INTO source_clips (id, import_id, start_seconds, end_seconds, duration_seconds, score, video_path)
+     VALUES ($1,$2,5,35,30,8.2,'media/sources/z/${clipId}.mp4')`,
+    [clipId, importId]
+  );
+  const created = await createClipProductions({
+    channelId: ch.id, importId,
+    clips: [{ id: clipId, title: 'clean cut', hook: '', score: 8.2, reason: 'payoff line', captionError: null, duration: 30, text: '' }],
+    sourceTitle: 'source', sourceUrl: 'https://youtu.be/test3'
+  });
+  assert.equal(created.length, 1);
+  assert.equal(created[0].autoApproved, true, 'QA-passed cut on a gate-off channel is auto-approved');
+  const prod = (await q(`SELECT status, review_status FROM productions WHERE id=$1`, [created[0].id]))[0];
+  assert.equal(prod.status, 'approved');
+  assert.equal(prod.review_status, 'approved');
+  // the auto-approve notification is the publish-queued one, not review_required
+  const notif = (await q(`SELECT type FROM notifications WHERE channel_id=$1 AND data->>'import_id'=$2`, [ch.id, importId]))[0];
+  assert.equal(notif?.type, 'publish_queued');
+  await q(`DELETE FROM channels WHERE id=$1`, [ch.id]);
+});
+
+test('channel settings: PATCH persists channel_settings KV (stickman variant) with validation', { timeout: 30_000 }, async () => {
+  if (!pool) return test.skip('db not available');
+  const { createChannel, updateChannel } = await import('../src/domain/channels/service.mjs');
+  const ch = await createChannel({
+    name: 'StickSettings', mode_id: 'stickman',
+    formats: [{ format: 'short', aspect_ratio: '9:16', max_duration_seconds: 60, targets: [] }],
+    settings: { stickman_variant: '2d' }
+  }, { userId: null, ip: '127.0.0.1' });
+
+  // the wizard's one-time pick is now PATCHable — and validated
+  await assert.rejects(() => updateChannel(ch.id, { settings: { stickman_variant: '4d' } }, {}), /2d.*3d|stickman_variant/);
+  await assert.rejects(() => updateChannel(ch.id, { settings: { nonsense: true } }, {}), /unknown channel setting/);
+
+  const updated = await updateChannel(ch.id, { settings: { stickman_variant: '3d' } }, {});
+  assert.equal(updated.settings.stickman_variant, '3d', 'the variant change is visible through getChannel');
+  await q(`DELETE FROM channels WHERE id=$1`, [ch.id]);
+});
+
 test('teardown', async () => {
   const { pool } = await import('../src/db/pool.mjs');
   const { stopNotificationListener } = await import('../src/domain/notifications/service.mjs');

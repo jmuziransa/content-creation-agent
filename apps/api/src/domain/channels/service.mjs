@@ -324,13 +324,25 @@ export async function switchChannelMode(channelId, { mode_id, harness_id, engine
 }
 
 export async function updateChannel(channelId, patch, { userId, ip } = {}) {
-  const allowed = ['name', 'description', 'language', 'timezone', 'status', 'cost_mode', 'brand', 'gates', 'monthly_budget_cap', 'per_video_cap', 'dry_run'];
+  const allowed = ['name', 'description', 'language', 'timezone', 'status', 'cost_mode', 'brand', 'gates', 'monthly_budget_cap', 'per_video_cap', 'dry_run', 'settings'];
 
   // ── validation: settings honesty (11 Dec 2026 round) ──────────────────
   // These fields were always writable through the API, but nothing checked
   // them and no screen exposed them — a typo'd timezone ("Europe/Berln")
   // would have been stored, silently ignored by the scheduler's old
   // `_timezone` parameter, and undiscoverable from the UI.
+  if (patch.settings !== undefined && patch.settings !== null) {
+    if (typeof patch.settings !== 'object' || Array.isArray(patch.settings)) {
+      const e = new Error('settings must be an object'); e.status = 400; throw e;
+    }
+    const known = ['stickman_variant'];
+    for (const [k, v] of Object.entries(patch.settings)) {
+      if (!known.includes(k)) { const e = new Error(`unknown channel setting "${k}"`); e.status = 400; throw e; }
+      if (k === 'stickman_variant' && !['2d', '3d'].includes(v)) {
+        const e = new Error('stickman_variant must be "2d" or "3d"'); e.status = 400; throw e;
+      }
+    }
+  }
   if (patch.timezone !== undefined) {
     const tz = String(patch.timezone);
     try {
@@ -386,17 +398,34 @@ export async function updateChannel(channelId, patch, { userId, ip } = {}) {
   const sets = [];
   const values = [];
   let n = 0;
+  // `settings` is NOT a channels column — it lives in the channel_settings
+  // KV table and is upserted below, so it must not enter the column UPDATE.
   for (const key of allowed) {
-    if (patch[key] === undefined) continue;
+    if (key === 'settings' || patch[key] === undefined) continue;
     n++;
     sets.push(`${key} = $${n}`);
     values.push(typeof patch[key] === 'object' ? JSON.stringify(patch[key]) : patch[key]);
   }
-  if (!sets.length && !Array.isArray(patch.formats)) return getChannel(channelId);
+  if (!sets.length && !Array.isArray(patch.formats) && !(patch.settings && typeof patch.settings === 'object')) {
+    return getChannel(channelId);
+  }
   if (sets.length) {
     n++;
     values.push(channelId);
     await query({ text: `UPDATE channels SET ${sets.join(', ')}, updated_at=now() WHERE id=$${n}`, values });
+  }
+
+  // channel_settings KV upsert (stickman_variant and friends): the wizard
+  // writes these on create; PATCH now keeps them editable from the Mode &
+  // Engine panel instead of freezing the wizard's choice forever.
+  if (patch.settings && typeof patch.settings === 'object') {
+    for (const [key, value] of Object.entries(patch.settings)) {
+      await query({
+        text: `INSERT INTO channel_settings (channel_id, key, value) VALUES ($1,$2,$3)
+               ON CONFLICT (channel_id, key) DO UPDATE SET value=$3, updated_at=now()`,
+        values: [channelId, key, String(value)]
+      });
+    }
   }
 
   // formats patch (channel settings): upsert format rows + targets

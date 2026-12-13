@@ -104,6 +104,11 @@ export function channelsRouter() {
         engine: { id: channel.engine_id, status: engineStatus(channel.engine_id) },
         requirements: mode?.capabilities
       },
+      // the wizard collects the stickman 2D/3D variant and nothing ever
+      // showed it again — surface it here so the settings panel can
+      // display and change it ("chosen in the wizard and never shown
+      // again" from the settings-honesty audit)
+      settings: channel.settings || {},
       requirementsStatus: requirements,
       revisions
     });

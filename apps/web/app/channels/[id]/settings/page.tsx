@@ -178,6 +178,23 @@ function ModeEngine({ channelId }: { channelId: string }) {
 
   const current = data?.current;
   const req = data?.requirementsStatus;
+  const [variantSaved, setVariantSaved] = useState<string | null>(null);
+  const [variantError, setVariantError] = useState<string | null>(null);
+
+  async function saveVariant(v: string) {
+    setVariantSaved(null);
+    setVariantError(null);
+    try {
+      await api(`/api/channels/${channelId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ settings: { stickman_variant: v } })
+      });
+      setVariantSaved("Saved — new videos use this unless a render overrides it.");
+      refresh();
+    } catch (e: any) {
+      setVariantError(e.message);
+    }
+  }
 
   async function doSwitch() {
     if (!target || !confirm) return;
@@ -229,6 +246,47 @@ function ModeEngine({ channelId }: { channelId: string }) {
             </span>
           ))}
         </div>
+
+        {/* Stickman render style — the wizard's one-time 2D/3D pick, finally
+            visible and changeable here (settings audit: "chosen in the wizard
+            and never shown again"). The engine reads channel.settings.
+            stickman_variant as the channel default; a per-video override still
+            wins. */}
+        {current?.mode?.id === "stickman" && (
+          <div className="tile p-5 mt-5">
+            <span className="t-body-md text-white block">Render style (channel default)</span>
+            <span className="t-caption block mt-1 mb-3">
+              One mode, two looks: flat 2D cast, or the same cast inside 3D sets. Individual videos can still override this.
+            </span>
+            <div className="flex items-center gap-2">
+              {["2d", "3d"].map(v => (
+                <button
+                  key={v}
+                  className={`chip cursor-pointer ${(data?.settings?.stickman_variant || "2d") === v ? "chip-lime" : ""}`}
+                  onClick={() => saveVariant(v)}
+                >
+                  {v.toUpperCase()} {v === "2d" ? "(always free)" : "(Blender or depth fallback)"}
+                </button>
+              ))}
+              {variantSaved && <span className="t-caption text-ok">{variantSaved}</span>}
+              {variantError && <span role="alert" className="t-caption text-error">{variantError}</span>}
+            </div>
+          </div>
+        )}
+
+        {/* A clips-mode channel's engine is the import flow itself — the
+            honest "what now" is the Clip Studio page, not a generation
+            button that its own API refuses. */}
+        {current?.mode?.id === "clips" && (
+          <div className="tile p-5 mt-5 border-ok">
+            <span className="t-body-md text-white block">This channel makes videos by importing them</span>
+            <span className="t-caption block mt-1">
+              There is nothing to generate here: paste a YouTube link or upload a file on the Clip Studio page —
+              each cut becomes a production on this channel&apos;s pipeline, with QA, review and the publish
+              windows from its short format. Text and voice providers are optional (title polish only).
+            </span>
+          </div>
+        )}
 
         {req && !req.ok && (
           <p className="t-caption text-warn mt-4">Missing required providers: {(req.missing || []).join(", ")} — the channel still runs its free path if it has one.</p>

@@ -90,28 +90,53 @@ export async function createClipProductions({ channelId, importId, clips, source
     await query({
       text: `UPDATE source_clips SET production_id=$2 WHERE id=$1`,
       values: [clip.id, prodId]
-    }).catch(async () => {
-      // the column ships with migration 012 — if it is missing, the link is
-      // still discoverable through productions.packaging.source_clip_id
-      void 0;
+    }).catch(() => {
+      // the column ships with migration 014; if it is ever missing, the
+      // link is still discoverable through packaging.source_clip_id
     });
     created.push({ id: prodId, title: clip.title, passed: quality.passed });
   }
 
+  // Approval-gate parity with the generative modes (the wizard's promise):
+  // a channel with approvalRequired OFF auto-approves QA-passed productions
+  // through the real approve flow, so publish targets are created against
+  // the channel's windows without a human click. QA-failed clips and any
+  // auto-approve error keep the human review path.
+  if (channel.gates?.approvalRequired === false) {
+    const { approveProduction } = await import('../publishing/planner.mjs');
+    for (const c of created.filter(c => c.passed)) {
+      try {
+        await approveProduction(c.id, {
+          userId: null,
+          notes: 'auto-approved: channel has the approval gate turned off and the clip passed QA',
+          visibility: 'public',
+          scheduledFor: null // the planner picks the channel's next window
+        });
+        c.autoApproved = true;
+      } catch (e) {
+        console.warn('[clips-mode] auto-approve failed, leaving for human review:', String(e?.message || e).slice(0, 200));
+      }
+    }
+  }
+
   if (created.length) {
     const good = created.filter(c => c.passed).length;
+    const auto = created.filter(c => c.autoApproved).length;
+    const all = auto === created.length;
     await notify({
       channelId,
-      type: 'review_required',
+      type: all ? 'publish_queued' : 'review_required',
       level: 'info',
-      title: 'Clips ready for review',
-      message: `${created.length} clip${created.length === 1 ? '' : 's'} cut from "${sourceTitle || 'the source'}" — ${good} passed QA and ${created.length - good} flagged (captions/duration). Review and approve the ones you want to publish.`,
+      title: all ? 'Clips auto-approved' : 'Clips ready for review',
+      message: all
+        ? `${created.length} clip${created.length === 1 ? '' : 's'} from "${sourceTitle || 'the source'}" passed QA and were auto-approved (approval gate off) — publish targets queued for the channel's windows.`
+        : `${created.length} clip${created.length === 1 ? '' : 's'} cut from "${sourceTitle || 'the source'}" — ${good} passed QA and ${created.length - good} flagged (captions/duration). Review and approve the ones you want to publish.`,
       data: { import_id: importId, productions: created.map(c => c.id) }
     });
     await emitEvent({
       channelId,
-      event: 'review.required',
-      payload: { import_id: importId, clips: created.length, passed: good, production_ids: created.map(c => c.id) }
+      event: all ? 'review.approved' : 'review.required',
+      payload: { import_id: importId, clips: created.length, passed: good, auto_approved: auto, production_ids: created.map(c => c.id) }
     }).catch(() => {});
   }
   return created;

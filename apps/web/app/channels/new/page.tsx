@@ -157,8 +157,12 @@ function Wizard() {
         {step === 4 && selectedMode && (
           <StepProviders mode={selectedMode} draft={draft} set={set} />
         )}
-        {step === 5 && <StepBrand draft={draft} set={set} />}
-        {step === 6 && <StepGates draft={draft} set={set} />}
+        {step === 5 && selectedMode && (
+          <StepBrand mode={selectedMode} draft={draft} set={set} />
+        )}
+        {step === 6 && selectedMode && (
+          <StepGates mode={selectedMode} draft={draft} set={set} />
+        )}
         {step === 7 && <StepBudget draft={draft} set={set} />}
       </section>
 
@@ -591,12 +595,13 @@ function StepProviders({ mode, draft, set }: any) {
 
 /* ── 6. Brand — voice dropdown with per-voice play preview + custom ──── */
 
-function StepBrand({ draft, set }: any) {
+function StepBrand({ mode, draft, set }: any) {
   const { data } = useApi<any>("/api/providers/voices");
   const voices = data?.voices || [];
   const [playing, setPlaying] = useState<string | null>(null);
   const [loading, setLoading] = useState<string | null>(null);
   const [audio, setAudio] = useState<HTMLAudioElement | null>(null);
+  const isClips = mode?.id === "clips";
 
   // a preview kept playing after the Brand step unmounted (clicking
   // "Continue" mid-sample) — pause whatever is still running on unmount
@@ -623,66 +628,88 @@ function StepBrand({ draft, set }: any) {
   return (
     <div className="flex flex-col gap-5 max-w-lg">
       <h2 className="t-heading-md">Brand</h2>
-      <div>
-        <span className="t-caption block mb-2">Narrator voice — click ▶ to hear how it sounds</span>
-        <div className="flex flex-col gap-1.5 max-h-64 overflow-y-auto tile p-2">
-          {voices.length === 0 && <p className="t-caption px-2 py-1">loading voices…</p>}
-          {voices.map((v: any) => (
-            <div
-              key={v.id}
-              className={`flex items-center gap-3 px-2 py-2 rounded-lg cursor-pointer transition ${draft.brand.voice === v.id ? "bg-canvas-deep text-white border border-ok" : "hover:bg-canvas-deep/60 text-on-canvas-subdued"}`}
-              onClick={() => set({ brand: { ...draft.brand, voice: v.id } })}
-            >
-              <button
-                aria-label={`Play ${v.label}`}
-                className={`w-8 h-8 grid place-items-center rounded-full shrink-0 ${loading === v.id ? "bg-ok text-canvas animate-pulse" : playing === v.id ? "bg-primary text-canvas" : "bg-hairline text-white hover:bg-hairline-warm"}`}
-                onClick={e => { e.stopPropagation(); preview(v.id); }}
-              >
-                {loading === v.id ? "…" : playing === v.id ? "■" : "▶"}
-              </button>
-              <span className="min-w-0 flex-1">
-                <span className="t-body-md block truncate">{v.label} · {v.gender}</span>
-                <span className="t-caption block truncate">{v.tone} · {v.language}</span>
-              </span>
-              {draft.brand.voice === v.id && <span className="chip chip-lime shrink-0">selected</span>}
-            </div>
-          ))}
+      {isClips ? (
+        /* Honesty for the Clip Studio mode: this channel narrates nothing —
+           a clip's audio IS the source video's audio, so a narrator voice
+           would never be used. CTA/banned topics also do nothing there
+           (no script is generated), so say so instead of collecting
+           settings the pipeline ignores. */
+        <div className="tile p-5 border-ok">
+          <span className="t-body-md text-white block">Nothing to brand on a Clip Studio channel</span>
+          <span className="t-caption block mt-1">
+            This channel cuts existing videos — the audio, voice and wording come from the source
+            itself, so a narrator voice, a CTA and banned-topic rules have nothing to attach to.
+            You can still set a description and timezone under Basics in channel Settings later.
+          </span>
         </div>
-      </div>
+      ) : (
+        <>
+          <div>
+            <span className="t-caption block mb-2">Narrator voice — click ▶ to hear how it sounds</span>
+            <div className="flex flex-col gap-1.5 max-h-64 overflow-y-auto tile p-2">
+              {voices.length === 0 && <p className="t-caption px-2 py-1">loading voices…</p>}
+              {voices.map((v: any) => (
+                <div
+                  key={v.id}
+                  className={`flex items-center gap-3 px-2 py-2 rounded-lg cursor-pointer transition ${draft.brand.voice === v.id ? "bg-canvas-deep text-white border border-ok" : "hover:bg-canvas-deep/60 text-on-canvas-subdued"}`}
+                  onClick={() => set({ brand: { ...draft.brand, voice: v.id } })}
+                >
+                  <button
+                    aria-label={`Play ${v.label}`}
+                    className={`w-8 h-8 grid place-items-center rounded-full shrink-0 ${loading === v.id ? "bg-ok text-canvas animate-pulse" : playing === v.id ? "bg-primary text-canvas" : "bg-hairline text-white hover:bg-hairline-warm"}`}
+                    onClick={e => { e.stopPropagation(); preview(v.id); }}
+                  >
+                    {loading === v.id ? "…" : playing === v.id ? "■" : "▶"}
+                  </button>
+                  <span className="min-w-0 flex-1">
+                    <span className="t-body-md block truncate">{v.label} · {v.gender}</span>
+                    <span className="t-caption block truncate">{v.tone} · {v.language}</span>
+                  </span>
+                  {draft.brand.voice === v.id && <span className="chip chip-lime shrink-0">selected</span>}
+                </div>
+              ))}
+            </div>
+          </div>
 
-      <label className="flex flex-col gap-1.5">
-        <span className="t-caption">Custom voice (beta) — upload a sample</span>
-        <input
-          className="field"
-          type="file"
-          accept="audio/*"
-          onChange={e => {
-            const f = e.target.files?.[0];
-            if (f) set({ brand: { ...draft.brand, custom_voice_name: f.name, custom_voice_note: "stored — cloning requires a paid voice provider (e.g. ElevenLabs)" } });
-          }}
-        />
-        {draft.brand.custom_voice_name && (
-          <p className="t-caption text-ok">sample "{draft.brand.custom_voice_name}" saved with the channel — {draft.brand.custom_voice_note}</p>
-        )}
-      </label>
+          <label className="flex flex-col gap-1.5">
+            <span className="t-caption">Custom voice (beta) — upload a sample</span>
+            <input
+              className="field"
+              type="file"
+              accept="audio/*"
+              onChange={e => {
+                const f = e.target.files?.[0];
+                if (f) set({ brand: { ...draft.brand, custom_voice_name: f.name, custom_voice_note: "stored — cloning requires a paid voice provider (e.g. ElevenLabs)" } });
+              }}
+            />
+            {draft.brand.custom_voice_name && (
+              <p className="t-caption text-ok">sample "{draft.brand.custom_voice_name}" saved with the channel — {draft.brand.custom_voice_note}</p>
+            )}
+          </label>
 
-      <label className="flex flex-col gap-1.5">
-        <span className="t-caption">Banned topics (comma separated)</span>
-        <input className="field" value={draft.brand.bannedTopics} onChange={e => set({ brand: { ...draft.brand, bannedTopics: e.target.value } })} placeholder="politics, tragedy, medical advice" />
-      </label>
-      <label className="flex flex-col gap-1.5">
-        <span className="t-caption">Default call-to-action</span>
-        <input className="field" value={draft.brand.cta} onChange={e => set({ brand: { ...draft.brand, cta: e.target.value } })} placeholder="Follow for the part nobody explains." />
-      </label>
+          <label className="flex flex-col gap-1.5">
+            <span className="t-caption">Banned topics (comma separated)</span>
+            <input className="field" value={draft.brand.bannedTopics} onChange={e => set({ brand: { ...draft.brand, bannedTopics: e.target.value } })} placeholder="politics, tragedy, medical advice" />
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className="t-caption">Default call-to-action</span>
+            <input className="field" value={draft.brand.cta} onChange={e => set({ brand: { ...draft.brand, cta: e.target.value } })} placeholder="Follow for the part nobody explains." />
+          </label>
+        </>
+      )}
     </div>
   );
 }
 
 /* ── 7. Gates — approval semantics; auto-labeling always on ─────────── */
 
-function StepGates({ draft, set }: any) {
+function StepGates({ mode, draft, set }: any) {
+  const isClips = mode?.id === "clips";
   const gates = [
-    ["approvalRequired", "Approval required before publishing", "ON: every production waits for your review — the suggested publish time is editable there. OFF: the agent picks a suitable publish time itself and publishes automatically."],
+    ["approvalRequired", "Approval required before publishing",
+      isClips
+        ? "ON: every cut waits for your review on the channel pipeline. OFF: cuts that pass QA (duration + captions) are auto-approved and queued to the channel's publish windows."
+        : "ON: every production waits for your review — the suggested publish time is editable there. OFF: the agent picks a suitable publish time itself and publishes automatically."],
     ["factReview", "Fact review gate", "Claims link to sources before approval."],
     ["mediaRights", "Media rights confirmation", "Stock/AI licenses recorded per scene."]
   ];
@@ -692,11 +719,20 @@ function StepGates({ draft, set }: any) {
       <p className="t-caption mt-1 mb-5">Autonomy never skips these. Generate → review → publish, always.</p>
       <div className="flex flex-col gap-3 max-w-xl">
         {gates.map(([key, title, note]) => (
-          <label key={key} className="card p-5 flex items-start gap-3 cursor-pointer">
-            <input type="checkbox" checked={draft.gates[key]} onChange={e => set({ gates: { ...draft.gates, [key]: e.target.checked } })} />
+          <label key={key} className={`card p-5 flex items-start gap-3 ${isClips && key !== "approvalRequired" ? "opacity-60" : "cursor-pointer"}`}>
+            <input
+              type="checkbox"
+              disabled={isClips && key !== "approvalRequired"}
+              checked={isClips && key !== "approvalRequired" ? false : draft.gates[key]}
+              onChange={e => set({ gates: { ...draft.gates, [key]: e.target.checked } })}
+            />
             <span>
               <span className="t-body-md text-white block">{title}</span>
-              <span className="t-caption">{note}</span>
+              <span className="t-caption">
+                {isClips && key !== "approvalRequired"
+                  ? "Does not apply to Clip Studio: cuts have no generated claims or licensed stock scenes — the source video is the provenance."
+                  : note}
+              </span>
             </span>
           </label>
         ))}

@@ -1,4 +1,4 @@
-import { runFfmpeg } from '../../../engines/ffmpeg.mjs';
+import { runFfmpeg } from '../../../media/ffmpeg.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 

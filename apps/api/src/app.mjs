@@ -6,7 +6,8 @@ import { authRouter } from './http/routes/auth.mjs';
 import { channelsRouter } from './http/routes/channels.mjs';
 import { providersRouter } from './http/routes/providers.mjs';
 import { notificationsRouter, SseHub } from './http/routes/notifications.mjs';
-import { usersRouter, tokensRouter, auditRouter, settingsRouter } from './http/routes/users.mjs';
+import { startNotificationListener } from './domain/notifications/service.mjs';
+import { usersRouter, tokensRouter, auditRouter, settingsRouter, sessionsRouter } from './http/routes/users.mjs';
 import { webhooksRouter } from './http/routes/webhooks.mjs';
 import { promptsRouter } from './http/routes/prompts.mjs';
 import { clipsRouter } from './http/routes/clips.mjs';
@@ -14,6 +15,7 @@ import { modesRouter } from './http/routes/modes.mjs';
 import { inspirationRouter } from './http/routes/inspiration.mjs';
 import { adminRouter } from './http/routes/admin.mjs';
 import { registerMediaRoute } from './media/storage.mjs';
+import { isTrustedOrigin } from './http/origins.mjs';
 import { globalAnalytics } from './domain/analytics/service.mjs';
 import { startWorkers } from './workers/index.mjs';
 import { h } from './http/middleware.mjs';
@@ -24,6 +26,13 @@ export async function createApp() {
   assertProductionConfig();
   const app = express();
   app.disable('x-powered-by');
+  // Behind the Next.js rewrite the TCP peer is the Next server, so req.ip
+  // is the proxy's address for every client: the per-IP login limiter
+  // collapses into one instance-wide bucket (30 failed logins lock out
+  // everyone) and every audit/session row records the proxy as the client.
+  // Deployment shapes that terminate a proxy in front of the API can opt
+  // into one trusted hop; a directly exposed API keeps the default.
+  if (process.env.API_TRUST_PROXY) app.set('trust proxy', 1);
   app.use(express.json({ limit: '2mb' }));
 
   // Security headers (helmet-lite, no extra dep). `frame-ancestors` on its
@@ -47,44 +56,48 @@ export async function createApp() {
     next();
   });
 
-  // ── CORS: allow the web app's public surfaces to call this API directly ──
-  // (localhost dev, the sandbox preview, and any Cloudflare quick tunnel).
-  // Credentials stay enabled because auth is a session cookie. The check
-  // compares the origin's HOSTNAME — URL.host includes the port, so
-  // "localhost:3000" never matched the portless "localhost" pattern and
-  // credentialed dev origins were silently denied.
-  const corsAllowed = (origin) => {
-    let hostname = '';
-    try { hostname = new URL(origin).hostname; } catch { return false; }
-    return hostname === 'localhost' || hostname === '127.0.0.1' ||
-      hostname.endsWith('.trycloudflare.com') || hostname.endsWith('.space-z.ai');
-  };
+  // ── CORS: only origins the operator named (audit BE-09) ───────────────
+  // Credentials stay enabled because auth is a session cookie, which is
+  // exactly why the allowlist must not be a wildcard over a public tunnel
+  // service. `Vary: Origin` is sent on every response, not only allowed
+  // ones — otherwise a shared cache can serve one origin's allow decision
+  // to another. A disallowed origin gets no CORS headers at all, so the
+  // browser refuses the response regardless of the status line.
   app.use((req, res, next) => {
     const origin = req.headers.origin;
-    if (origin && corsAllowed(origin)) {
+    // res.vary() appends; setHeader() would replace whatever another
+    // middleware had already put there
+    res.vary('Origin');
+    if (origin && isTrustedOrigin(origin)) {
       res.setHeader('access-control-allow-origin', origin);
-      res.setHeader('vary', 'origin');
       res.setHeader('access-control-allow-credentials', 'true');
       res.setHeader('access-control-allow-methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
       res.setHeader('access-control-allow-headers', 'content-type,x-csrf-token,x-channel-id,authorization');
+      res.setHeader('access-control-max-age', '600');
+      if (req.method === 'OPTIONS') return res.status(204).end();
     }
-    if (req.method === 'OPTIONS' && origin) return res.status(204).end();
+    if (req.method === 'OPTIONS') return res.status(403).json({ error: 'origin not allowed' });
     next();
   });
 
   // ── health ────────────────────────────────────────────────────────────
   app.get('/health', h(async (req, res) => {
     const started = Date.now();
-    let db = 'ok';
+    let ok = true;
     try {
       const { one } = await import('./db/pool.mjs');
       await one({ text: `SELECT 1` });
     } catch (e) {
-      db = String(e.message || e).slice(0, 200);
+      ok = false;
+      // This route is public. It used to return the driver's message
+      // verbatim — in practice "password authentication failed for user
+      // 'postgres'", the database host and sometimes the tenant name. Log
+      // the detail, tell the caller only that the dependency is down.
+      console.error('[api:health] database check failed:', e.message);
     }
-    res.status(db === 'ok' ? 200 : 503).json({
-      ok: db === 'ok',
-      db,
+    res.status(ok ? 200 : 503).json({
+      ok,
+      db: ok ? 'ok' : 'unavailable',
       latencyMs: Date.now() - started,
       version: '3.1.0',
       ts: new Date().toISOString()
@@ -100,8 +113,13 @@ export async function createApp() {
   app.use('/api/channels', channelsRouter());
   app.use('/api/providers', providersRouter());
   app.use('/api/notifications', notificationsRouter(sseHub));
+  // audit BE-17: the SSE hub is fed by Postgres LISTEN/NOTIFY, not by the
+  // process that happened to write the row — so a notification reaches the
+  // browser no matter which instance served the request.
+  await startNotificationListener(sseHub);
   app.use('/api/users', usersRouter());
   app.use('/api/tokens', tokensRouter());
+  app.use('/api/sessions', sessionsRouter());
   app.use('/api/audit', auditRouter());
   app.use('/api/settings', settingsRouter());
   app.use('/api/webhooks', webhooksRouter());
@@ -127,6 +145,10 @@ export async function createApp() {
 }
 
 export async function startServer({ migrate = true, withWorkers = true } = {}) {
+  // Fail before touching the database: a misconfigured production boot used
+  // to run migrations against whatever DATABASE_URL resolved to and only
+  // then refuse to serve.
+  assertProductionConfig();
   if (migrate) {
     const { applied } = await runMigrations({ auto: true });
     if (applied.length) console.log(`[api] applied migrations: ${applied.join(', ')}`);

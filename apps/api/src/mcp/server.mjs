@@ -76,19 +76,18 @@ const TOOLS = [
   },
   {
     name: 'set_channel_mode',
-    description: 'Switch a channel mode triple (publish scope; archives a revision; cancels queued jobs).',
+    description: 'Switch a channel mode (publish scope; archives a revision; cancels queued jobs). One engine per mode — there is no separate harness to choose.',
     inputSchema: {
       type: 'object',
       properties: {
         channel_id: { type: 'string' },
         mode_id: { type: 'string' },
-        harness_id: { type: 'string' },
         reason: { type: 'string' }
       },
       required: ['channel_id', 'mode_id']
     },
-    run: async ({ channel_id, mode_id, harness_id, reason }) =>
-      api(`/api/channels/${channel_id}/mode`, 'POST', { mode_id, harness_id, reason: reason || 'via MCP', confirm: true })
+    run: async ({ channel_id, mode_id, reason }) =>
+      api(`/api/channels/${channel_id}/mode`, 'POST', { mode_id, reason: reason || 'via MCP', confirm: true })
   },
   {
     name: 'get_channel_analytics',
@@ -129,8 +128,12 @@ const TOOLS = [
       },
       required: ['channel_id', 'topic']
     },
-    run: async ({ channel_id, topic, format = 'short' }) =>
-      api(`/api/channels/${channel_id}/generate`, 'POST', { topic, format })
+    // The format is optional: the API picks the channel's own first
+    // enabled format. The old default of "short" meant a long-form
+    // channel could not be driven from MCP at all — the API refused the
+    // format with 422 because the channel does not publish shorts.
+    run: async ({ channel_id, topic, format }) =>
+      api(`/api/channels/${channel_id}/generate`, 'POST', format ? { topic, format } : { topic })
   },
   {
     // ONE tool, not two: the list used to register approve_production

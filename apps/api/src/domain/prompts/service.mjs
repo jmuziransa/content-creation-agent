@@ -1,4 +1,4 @@
-import { one, many, query } from '../../db/pool.mjs';
+import { one, many, query, withTransaction } from '../../db/pool.mjs';
 import { id as genId } from '../../db/ids.mjs';
 import { audit } from '../audit/service.mjs';
 import { MODE_MANIFESTS, getMode } from '../modes/manifests.mjs';
@@ -93,8 +93,14 @@ export async function savePrompt({ modeId, stage, name, template, system = '', n
 export async function activatePrompt(id, { userId = null, ip, skipAudit = false } = {}) {
   const row = await one({ text: `SELECT * FROM prompt_templates WHERE id=$1`, values: [id] });
   if (!row) { const e = new Error('prompt template not found'); e.status = 404; throw e; }
-  await query({ text: `UPDATE prompt_templates SET is_active=FALSE WHERE mode_id=$1 AND stage=$2`, values: [row.mode_id, row.stage] });
-  await query({ text: `UPDATE prompt_templates SET is_active=TRUE, updated_at=now() WHERE id=$1`, values: [id] });
+  // one transaction: deactivate + activate. Two unguarded statements meant a
+  // failure (or a concurrent activation hitting the one-active partial
+  // unique index) left the stage with ZERO active templates, and
+  // getActivePrompt then silently ran the pipeline on the bundled default.
+  await withTransaction(async tx => {
+    await tx.query({ text: `UPDATE prompt_templates SET is_active=FALSE WHERE mode_id=$1 AND stage=$2`, values: [row.mode_id, row.stage] });
+    await tx.query({ text: `UPDATE prompt_templates SET is_active=TRUE, updated_at=now() WHERE id=$1`, values: [id] });
+  });
   if (!skipAudit) await audit({ userId, action: 'prompt.activate', targetType: 'prompt', targetId: id, detail: { modeId: row.mode_id, stage: row.stage, version: row.version }, ip });
   return { ok: true };
 }

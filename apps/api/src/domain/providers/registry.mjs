@@ -1,5 +1,7 @@
 import { many, one } from '../../db/pool.mjs';
 import { decrypt } from '../../security/crypto.mjs';
+import { assertPublicHttpUrl } from '../../security/net.mjs';
+import { config } from '../../config.mjs';
 import { capabilityAllowed, getMode } from '../modes/manifests.mjs';
 import { isFreeProvider } from './catalog.mjs';
 
@@ -7,6 +9,31 @@ import { isFreeProvider } from './catalog.mjs';
 // defaults; filtered by mode manifest (forbidden → empty), enabled,
 // health, cost mode ($0 removes paid), priority. No process.env reads
 // inside the pipeline — secrets come decrypted from the DB.
+
+// Audit BE-03: "allowlist https: and reject private ranges on save AND
+// before use". The save-side check lives in the route; this is the
+// before-use half — a base_url that has become private (a DNS change, a
+// row edited outside the API) must not receive the decrypted secret.
+// A local endpoint is a legitimate base_url for the local providers, so
+// it takes the explicit opt-in (ALLOW_PRIVATE_PROVIDER_URLS=1); the
+// built-in local defaults are not stored in the database and are not
+// affected either way.
+//
+// `resolve: false` is the save-time check (a literal address is judged,
+// a hostname is not looked up yet); `resolve: true` is the use-time
+// check, where the hostname is resolved and every address must be public.
+export async function assertSafeProviderUrl(raw, { resolve = false } = {}) {
+  if (!raw) return null;
+  let u;
+  try { u = new URL(String(raw)); } catch { const e = new Error('baseUrl must be a valid URL'); e.status = 400; throw e; }
+  if (config.allowPrivateProviderUrls) {
+    if (!['http:', 'https:'].includes(u.protocol)) { const e = new Error('baseUrl must be a http(s) URL'); e.status = 400; throw e; }
+    return String(raw);
+  }
+  if (u.protocol !== 'https:') { const e = new Error('baseUrl must use https'); e.status = 400; throw e; }
+  await assertPublicHttpUrl(String(raw), { allowPrivate: false, resolve, message: 'baseUrl must be a public host, not a private address' });
+  return String(raw);
+}
 
 export async function listConfigs({ channelId, capability } = {}) {
   const rows = await many({
@@ -58,7 +85,30 @@ export async function resolveProvider({ channelId, capability, costMode = 'stand
   }
 
   if (!viable.length) return null;
-  const chosen = viable[0];
+  // 4. the URL gate, re-checked at use time: a stored base_url can point
+  // at the server's own network (a DNS change, a row edited outside the
+  // API) and the adapter would then post the decrypted secret to it.
+  // An unsafe candidate is skipped, not fatal — the next candidate wins.
+  let chosen = null;
+  let lastUrlError = null;
+  for (const pc of viable) {
+    if (!pc.base_url) { chosen = pc; break; }
+    try {
+      await assertSafeProviderUrl(pc.base_url, { resolve: true });
+      chosen = pc;
+      break;
+    } catch (err) {
+      lastUrlError = err;
+    }
+  }
+  if (!chosen) {
+    // Every candidate was refused by the URL gate. This is reported as
+    // "no provider" (the same signal as an empty candidate set) so the
+    // callers that list missing capabilities keep working, but the
+    // reason is logged instead of vanishing.
+    console.warn('[providers] no usable provider for', capability, '—', lastUrlError?.message || 'none available');
+    return null;
+  }
   return {
     configId: chosen.id,
     capability: chosen.capability,

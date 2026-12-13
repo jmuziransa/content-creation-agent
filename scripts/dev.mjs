@@ -3,7 +3,8 @@
 //   1. embedded Postgres (PGlite socket, :5433)
 //   2. migrations + first-run seed
 //   3. the API server (Express, 127.0.0.1:4000)
-//   4. the Next.js web app (Turbopack, 0.0.0.0:3000, proxies /api → :4000)
+//   4. the Next.js web app (0.0.0.0:3000 by default, WEB_PORT to override,
+//      proxies /api → :4000)
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -52,6 +53,8 @@ if (userCount?.n === 0) {
 }
 
 // 3) API + 4) web
+// Trust the Next.js proxy so req.ip reads x-forwarded-for (rate limits, audit)
+process.env.API_TRUST_PROXY = '1';
 start('api', process.execPath, ['src/app.mjs'], 'apps/api');
 const apiUp = await waitFor('http://127.0.0.1:4000/health');
 if (!apiUp) {
@@ -61,7 +64,11 @@ if (!apiUp) {
 console.log('[dev] API is up on 127.0.0.1:4000');
 
 start('web', 'npm', ['run', 'dev'], 'apps/web');
-console.log('[dev] web app starting on http://0.0.0.0:3000 (Turbopack)');
+const webPort = process.env.WEB_PORT || '3000';
+console.log(`[dev] web app starting on http://localhost:${webPort}`);
+if (!process.env.WEB_DEV_ORIGINS) {
+  console.log('[dev] tunnelling? set WEB_DEV_ORIGINS="localhost,127.0.0.1,<tunnel-host>" or Next rejects /_next/static for that host');
+}
 
 const stop = () => {
   for (const c of children) { try { c.kill('SIGTERM'); } catch {} }

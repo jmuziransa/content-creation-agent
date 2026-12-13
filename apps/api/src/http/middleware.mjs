@@ -2,6 +2,11 @@ import { one, query } from '../db/pool.mjs';
 import { sha256 } from '../db/ids.mjs';
 import { safeEqual, tokenHash } from '../security/sessions.mjs';
 import { withContext } from '../security/context.mjs';
+import { sameOriginAllowed } from './origins.mjs';
+import { setSessionCookie } from './cookie.mjs';
+import {
+  rotateSession, sessionDueForRotation, sessionIsCurrent, touchSession
+} from '../domain/auth/sessions.mjs';
 
 // HTTP middleware (plan §3.3): session auth, CSRF, channel resolver,
 // roles, rate limits. Order: origin → session → csrf → channel → route.
@@ -30,7 +35,9 @@ export async function loadSession(req) {
            WHERE s.id = $1 AND s.expires_at > now()`,
     values: [tokenHash(sid)]
   });
-  if (!row) return null;
+  // a session replaced by rotation is only valid for the grace window
+  // (SEC-21) — otherwise the old id would stay usable for its full TTL
+  if (!row || !sessionIsCurrent(row)) return null;
   return { session: row, user: { id: row.user_id, email: row.email, name: row.name, role: row.role } };
 }
 
@@ -63,34 +70,16 @@ export async function authenticate(req) {
     user: found.user,
     via: 'session',
     csrfToken: found.session.csrf_token,
-    csrfExempt: false
+    csrfExempt: false,
+    session: found.session
   };
 }
 
 function safeJson(s, d) { try { return JSON.parse(s); } catch { return d; } }
 
-// Trusted CORS origins for the same-origin check (comma-separated env list).
-// Default: the public surfaces of this app — any Cloudflare quick tunnel,
-// the sandbox preview host, and plain localhost. The x-csrf-token must still
-// be valid, so this only widens *which front-ends* may call us.
-const trustedOrigins = (process.env.APP_TRUSTED_ORIGINS || '')
-  .split(',').map(s => s.trim()).filter(Boolean);
-const defaultTrusted = [
-  '*.trycloudflare.com',
-  '*.space-z.ai',
-  'localhost',
-  '127.0.0.1'
-];
-const allTrustedOrigins = [...new Set([...defaultTrusted, ...trustedOrigins])];
-
-function hostMatches(host, pattern) {
-  if (!host || !pattern) return false;
-  if (pattern.startsWith('*.')) {
-    const suffix = pattern.slice(1); // ".trycloudflare.com"
-    return host.endsWith(suffix) && host.length > suffix.length;
-  }
-  return host === pattern;
-}
+// Trusted CORS origins for the same-origin check live in http/origins.mjs
+// (audit BE-09): one policy shared by CORS and CSRF instead of two
+// hardcoded copies that could drift apart.
 
 export function requireAuth() {
   return (req, res, next) => {
@@ -112,33 +101,19 @@ export function requireAuth() {
         }
         // Same-origin enforcement.
         //
-        // The browser always talks to the *Next.js* origin (localhost:3000 or a
-        // *.trycloudflare.com tunnel); the Express API only ever sees requests
-        // that the Next server proxied to 127.0.0.1:4000. So the raw Host
-        // header on arrival is "127.0.0.1:4000" while Origin is the public
-        // origin — a naive `origin.host !== host` check blocks EVERY mutation
-        // with "cross-origin request blocked". Compare against the forwarded
-        // host chain too, and trust the well-known local/quick-tunnel origins
-        // (configurable via APP_TRUSTED_ORIGINS, comma-separated, `*.`-wildcards
-        // allowed). The CSRF token above already proves this is our own app.
+        // The browser always talks to the *Next.js* origin (localhost:3000 or
+        // a tunnel); the Express API only ever sees requests that the Next
+        // server proxied to 127.0.0.1:4000. So the raw Host header on arrival
+        // is "127.0.0.1:4000" while Origin is the public origin — a naive
+        // `origin.host !== host` check blocks EVERY mutation with
+        // "cross-origin request blocked". sameOriginAllowed() compares against
+        // the forwarded host chain too, and then the shared allowlist
+        // (http/origins.mjs) — which is configuration, not a hardcoded
+        // wildcard over a third-party tunnel service. The CSRF token above
+        // already proves this is our own app.
         const origin = req.headers.origin;
-        if (origin) {
-          let allowed = false;
-          try {
-            const o = new URL(origin);
-            const hosts = new Set([
-              req.headers.host || '',
-              req.headers['x-forwarded-host'] || '',
-              ...(req.headers['x-forwarded-host'] || '').split(',').map(s => s.trim()),
-              'localhost:3000', 'localhost:4000', 'localhost',
-              '127.0.0.1:3000', '127.0.0.1:4000', '127.0.0.1'
-            ]);
-            if (hosts.has(o.host)) allowed = true;
-            for (const pattern of allTrustedOrigins) {
-              if (hostMatches(o.host, pattern)) { allowed = true; break; }
-            }
-          } catch { allowed = false; }
-          if (!allowed) return res.status(403).json({ error: 'cross-origin request blocked' });
+        if (!sameOriginAllowed(req, origin)) {
+          return res.status(403).json({ error: 'cross-origin request blocked' });
         }
       }
       // scope enforcement for token auth
@@ -173,9 +148,33 @@ export function requireAuth() {
               p.startsWith('/analytics') || p.startsWith('/users') || p.startsWith('/audit') ||
               p.startsWith('/settings') || p.startsWith('/webhooks') || p.startsWith('/admin') ||
               p.startsWith('/providers') || p.startsWith('/clips/cookies') || p.startsWith('/clips/status') ||
+              // the notification feed is instance-wide (it returns every
+              // channel's rows), the admin token list joins every user's
+              // email, and the session endpoints manage the *user*, not the
+              // channel — all three leak past a channel binding
+              p.startsWith('/notifications') || p.startsWith('/tokens/all') || p.startsWith('/sessions') ||
               (p.startsWith('/channels') && req.method !== 'GET');
             if (instanceWide) return res.status(403).json({ error: 'this token is bound to specific channels' });
           }
+        }
+      }
+      // Session upkeep (audit SEC-21). Rotation mints a new id on a timer
+      // and copies the absolute expiry across, so the credential a stolen
+      // cookie holds stops working once the real user makes one request
+      // after the interval. Both writes are cheap and off the hot path:
+      // touch is a no-op until a minute of activity has passed.
+      if (auth.via === 'session' && auth.session) {
+        const rotated = sessionDueForRotation(auth.session)
+          ? await rotateSession(auth.session).catch(() => null)
+          : null;
+        if (rotated?.token) {
+          setSessionCookie(res, rotated.token, auth.session.expires_at, req);
+          // downstream handlers that report "this session" (the sessions
+          // list, "sign out everywhere") must see the id the browser now
+          // holds, not the one that was just retired
+          req.auth.session = { ...auth.session, id: rotated.id, rotated_to: null };
+        } else {
+          await touchSession(auth.session);
         }
       }
       next();

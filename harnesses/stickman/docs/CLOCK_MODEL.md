@@ -19,7 +19,7 @@ cheaper machine.
 | `check/gates.ts` (LOGIC FLOOR CROP …) | staging inspected before render | `gates.mjs` — CROP / LOGIC / FLOOR, auto-clamped, count reported to QA |
 | `timeline.ts` CAPS (`WORDS[CAPS[i][0]][1] <= t`) | 1–3 lowercase words, hard swap | `clock.mjs` `buildCaps()` + `captions.mjs` `hardswap` style (white, fat black stroke) |
 | ffmpeg posters from rendered frames | thumbnails ARE video stills | `stageFinalize` — frame grab at a word-timed caption moment |
-| `npx remotion ffmpeg` silencedetect | audio measurements | `ffprobeJson` / `probeDuration` (`engines/ffmpeg.mjs`) |
+| `npx remotion ffmpeg` silencedetect | audio measurements | `ffprobeJson` / `probeDuration` (`media/ffmpeg.mjs`) |
 
 ## The pipeline contract
 

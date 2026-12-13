@@ -58,7 +58,7 @@ and may add mode-specific stages (see `animations` → `beats` + `map_render`).
 
 ## How the runner finds a harness
 
-`apps/api/src/engine/index.mjs` imports every `harnesses/<mode>/engine.mjs`
+`apps/api/src/engines/registry.mjs` imports every `harnesses/<mode>/engine.mjs`
 and registers the exported class by its `static id`. Old mode ids (from
 before this restructure) resolve through `ALIASES` so existing channels keep
 running without a rewrite.

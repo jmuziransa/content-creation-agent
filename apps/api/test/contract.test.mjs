@@ -9,12 +9,13 @@ process.env.NODE_ENV = 'test';
 
 const { encrypt, decrypt } = await import('../src/security/crypto.mjs');
 const { hashPassword, verifyPassword } = await import('../src/security/password.mjs');
-const { capabilityAllowed, requiredCapabilities, getMode, getHarness, MODE_MANIFESTS } = await import('../src/domain/modes/manifests.mjs');
+const { capabilityAllowed, requiredCapabilities, getMode, getHarness, MODE_MANIFESTS, MODE_ALIASES } = await import('../src/domain/modes/manifests.mjs');
 const { getHarnessClass, listHarnessesForMode } = await import('../src/harness/registry.mjs');
-const { engineStatus } = await import('../src/engines/registry.mjs');
+const { engineStatus } = await import('../src/engines/availability.mjs');
 const { publishIdempotencyKey, getPublishAdapter } = await import('../src/domain/publishing/adapters.mjs');
 const { normalizeMetrics } = await import('../src/domain/analytics/service.mjs');
-const { writeKineticAss } = await import('../src/engines/captions.mjs');
+const { writeKineticAss } = await import('../src/media/captions.mjs');
+const shared = await import('@content-creation-agent/shared');
 
 test('crypto: AES-256-GCM roundtrip', () => {
   const secret = 'sk-live-abcdef1234567890';
@@ -152,4 +153,43 @@ test('getMode + getHarness lookups', () => {
   assert.equal(getHarness('stickman_code', 'nope'), null);
   assert.ok(getHarness('stickman_code', 'stickman_code'));
   assert.ok(getHarness('stock_slideshow', 'stock_slideshow'));
+});
+
+// Audit BE-13: packages/shared carried a stale copy of the mode list that
+// nothing compared against the server. It is declared as an API dependency
+// and re-exported to the CLI/MCP tooling, so a drift here would validate
+// the wrong mode ids outside the server. The list must be exactly the
+// canonical modes followed by every legacy alias getMode() still accepts.
+test('shared package MODE_IDS matches the server manifests', () => {
+  const canonical = MODE_MANIFESTS.map(m => m.id);
+  const aliases = Object.keys(MODE_ALIASES);
+  assert.deepEqual(shared.MODE_IDS, [...canonical, ...aliases]);
+  // and every id in it really resolves on the server, not just string-equals
+  for (const id of shared.MODE_IDS) assert.ok(getMode(id), `${id} should resolve`);
+  // the rest of the shared surface has to stay honest too
+  assert.deepEqual(shared.ROLES, ['owner', 'admin', 'editor', 'viewer']);
+  assert.deepEqual(shared.PLATFORMS, ['youtube', 'tiktok', 'x', 'instagram']);
+});
+
+// Audit BE-11: the pipeline reaches out of apps/api into the repo-root
+// harnesses/ tree with four-level relative imports, and nothing exercised
+// those paths — a missing COPY in the Dockerfile or a moved file would
+// surface as a runtime failure mid-render, not as a failing test.
+test('pipeline harness imports resolve from the API process', async () => {
+  const { wordsFromCues } = await import('../../../harnesses/stickman/clock.mjs');
+  const { searchBroll } = await import('../../../harnesses/_shared/index.mjs');
+  assert.equal(typeof wordsFromCues, 'function');
+  assert.equal(typeof searchBroll, 'function');
+
+  // every engine module the registry statically imports must also exist,
+  // because a single missing file breaks the whole registry import
+  const engines = await import('../src/engines/registry.mjs');
+  const modes = engines.listEngineModes().map(e => e.mode);
+  assert.deepEqual([...modes].sort(), MODE_MANIFESTS.map(m => m.id).sort());
+  for (const mode of modes) assert.ok(engines.getEngineClass(mode), `${mode} has an engine class`);
+
+  // and the container image has to ship the tree the imports reach into
+  const { readFile } = await import('node:fs/promises');
+  const dockerfile = await readFile(new URL('../../../Dockerfile.api', import.meta.url), 'utf8');
+  assert.match(dockerfile, /^COPY harnesses harnesses$/m, 'Dockerfile.api must COPY harnesses/');
 });

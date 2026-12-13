@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import { probeDuration } from '../../../engines/ffmpeg.mjs';
+import { probeDuration } from '../../../media/ffmpeg.mjs';
 
 // TTS provider adapters (plan §6.1): synthesize({ text, voice, outPath })
 // → { audioPath, durationSeconds, wordTimings? }
@@ -23,7 +23,11 @@ function edgeTtsAdapter({ voice } = {}) {
   return {
     id: 'edge_tts',
     async synthesize({ text, outPath, subtitlesPath }) {
-      const v = voice || 'en-US-ChristopherNeural';
+      // The voice comes from the channel's brand config, which is free-form
+      // user input and lands on a command line. Only a voice id is accepted;
+      // anything else falls back to the default instead of reaching the CLI.
+      const candidate = String(voice || '').trim();
+      const v = /^[A-Za-z0-9][A-Za-z0-9_-]{0,80}$/.test(candidate) ? candidate : 'en-US-ChristopherNeural';
       const args = ['--text', String(text).slice(0, 5000), '--write-media', outPath, '--voice', v];
       if (subtitlesPath) args.push('--write-subtitles', subtitlesPath);
       await run('edge-tts', args);

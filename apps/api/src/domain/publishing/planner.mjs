@@ -4,7 +4,7 @@ import { getPublishAdapter, publishIdempotencyKey } from './adapters.mjs';
 import { notify } from '../notifications/service.mjs';
 import { audit } from '../audit/service.mjs';
 import { emitEvent } from '../webhooks/service.mjs';
-import { PLATFORM_RULES } from '../channels/service.mjs';
+import { PLATFORM_RULES, validPublishWindows } from '../channels/service.mjs';
 
 // Publishing planner (plan §8.3 + §9.3-9.4): platform routing from
 // channel_format_targets, one publish_target per (production, platform),
@@ -78,8 +78,11 @@ export function nextSlot({ windows, _timezone = 'UTC', from = new Date() }) {
   // windows as UTC offsets of the wall-clock; good enough for scheduling.
   const now = new Date(from);
   const candidates = [];
+  // only usable windows: "99:00" used to roll setUTCHours forward four
+  // days, so one bad value moved the publish slot out of the week
+  const usable = validPublishWindows(windows);
   for (let day = 0; day < 8; day++) {
-    for (const w of windows) {
+    for (const w of usable) {
       const [h, m] = String(w).split(':').map(Number);
       const d = new Date(now);
       d.setUTCDate(d.getUTCDate() + day);
@@ -92,10 +95,35 @@ export function nextSlot({ windows, _timezone = 'UTC', from = new Date() }) {
 }
 
 // ── Publish target execution (state machine, plan §9.3) ────────────────
+// Claim a publish target for execution. Exactly one caller can win: the
+// UPDATE is conditional on the target still being claimable, so the
+// database decides the winner, not the application. Returns the claimed
+// row, or null when somebody else already holds the target.
+export async function claimPublishTarget(targetId) {
+  // ONE statement, on purpose. A read-then-write claim is a check-then-act
+  // race: the row status is read, something else claims the target, and the
+  // write lands anyway — two executors, one upload. The conditional UPDATE
+  // evaluates its WHERE clause against the row as it is when the write
+  // happens, so the database itself decides the winner.
+  return one({
+    text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ publish_targets
+            SET status='uploading', attempt=attempt+1
+            WHERE id=$1 AND status IN ('queued','scheduled')
+            RETURNING *`,
+    values: [targetId]
+  });
+}
+
 export async function executePublishTarget(targetId, { dryRun = false } = {}) {
-  const target = await one({ text: `SELECT /* unscoped: id-addressed from a channel-scoped read */ * FROM publish_targets WHERE id=$1`, values: [targetId] });
+  // Claim the target atomically, and claim it *first*. The platform call
+  // happens outside the database, so the row status is the only thing
+  // standing between two callers and a duplicate upload: a job lease that
+  // expired while the first publish was still in flight, or a second API
+  // process, both used to read status='queued' and both published the same
+  // video. The conditional UPDATE hands the target to exactly one caller —
+  // the loser gets no row back and returns without touching the platform.
+  const target = await claimPublishTarget(targetId);
   if (!target) return;
-  if (!['queued', 'scheduled'].includes(target.status)) return;
 
   const production = await one({ text: `SELECT /* unscoped: id-addressed from a channel-scoped read */ * FROM productions WHERE id=$1`, values: [target.production_id] });
   if (!production) {
@@ -106,7 +134,7 @@ export async function executePublishTarget(targetId, { dryRun = false } = {}) {
   // Fail-closed: simulated content never publishes (plan §9.3)
   if (production.simulated) {
     await failTarget(target, 'production is simulated and failed QA — publishing is blocked');
-    await notify({ channelId: target.channel_id, type: 'publish_failed', level: 'error', title: 'Publish blocked', message: `"${production.title}" is simulated; it can never be published.` });
+    await notify({ channelId: target.channel_id, type: 'publish_failed', level: 'error', title: 'Publish blocked', message: `"${production.title}" is simulated; it can never be published.`, data: { production_id: production.id, publish_target_id: targetId, platform: target.platform } });
     await emitEvent({ channelId: target.channel_id, event: 'publish.failed', payload: { publish_target_id: targetId, platform: target.platform, production_id: production.id, title: production.title, error: 'simulated production blocked' } });
     return;
   }
@@ -137,13 +165,22 @@ export async function executePublishTarget(targetId, { dryRun = false } = {}) {
   const { decrypt } = await import('../../security/crypto.mjs');
   const accessToken = account ? decrypt(account.access_token_encrypted) : null;
 
-  await query({ text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ publish_targets SET status='uploading', attempt=attempt+1 WHERE id=$1`, values: [targetId] });
+  // (the target was already claimed atomically above — status='uploading',
+  // attempt incremented — so it is never executed twice)
 
   try {
     const importFs = await import('node:fs');
     const path = await import('node:path');
     const { config } = await import('../../config.mjs');
-    const videoAbs = path.join(config.dataDir, production.video_path);
+    const videoAbs = path.resolve(config.dataDir, production.video_path);
+    // The file that goes to the platform must live inside DATA_DIR. A
+    // stored path that escapes it would turn the publish adapter into a
+    // way to upload an arbitrary file from the host (the same containment
+    // rule media/storage.mjs enforces on the read path).
+    const rel = path.relative(config.dataDir, videoAbs);
+    if (rel.startsWith('..') || path.isAbsolute(rel)) {
+      throw new Error('the rendered video path is outside DATA_DIR — refusing to publish it');
+    }
     if (!importFs.existsSync(videoAbs)) throw new Error(`video file missing: ${production.video_path}`);
 
     if (dryRun) {
@@ -155,7 +192,7 @@ export async function executePublishTarget(targetId, { dryRun = false } = {}) {
         text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ publish_targets SET status='dry_run', published_at=NULL, external_video_id=NULL, external_url=NULL, metadata=$1 WHERE id=$2`,
         values: [JSON.stringify({ dryRun: true, adapter: adapter.platform, at: new Date().toISOString() }), targetId]
       });
-      await notify({ channelId: target.channel_id, type: 'publish_succeeded', level: 'info', title: 'Dry-run publish completed', message: `"${production.title}" passed the publish gate in dry-run mode (no platform call).` });
+      await notify({ channelId: target.channel_id, type: 'publish_succeeded', level: 'info', title: 'Dry-run publish completed', message: `"${production.title}" passed the publish gate in dry-run mode (no platform call).`, data: { production_id: production.id, publish_target_id: targetId, platform: target.platform, dry_run: true } });
       await emitEvent({ channelId: target.channel_id, event: 'publish.succeeded', payload: { publish_target_id: targetId, platform: target.platform, production_id: production.id, title: production.title, dry_run: true } });
       return;
     }
@@ -175,16 +212,18 @@ export async function executePublishTarget(targetId, { dryRun = false } = {}) {
       values: [result.externalVideoId, result.externalUrl, JSON.stringify({ adapter: adapter.platform }), targetId]
     });
     await query({ text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ productions SET status='published', published_at=now() WHERE id=$1`, values: [production.id] });
-    await notify({ channelId: target.channel_id, type: 'publish_succeeded', level: 'success', title: 'Published', message: `"${production.title}" is live on ${adapter.label}: ${result.externalUrl}` });
+    await notify({ channelId: target.channel_id, type: 'publish_succeeded', level: 'success', title: 'Published', message: `"${production.title}" is live on ${adapter.label}: ${result.externalUrl}`, data: { production_id: production.id, publish_target_id: targetId, platform: target.platform, external_url: result.externalUrl } });
     await emitEvent({ channelId: target.channel_id, event: 'publish.succeeded', payload: { publish_target_id: targetId, platform: target.platform, production_id: production.id, title: production.title, external_url: result.externalUrl, external_video_id: result.externalVideoId } });
   } catch (err) {
-    const attempt = target.attempt + 1;
+    // the claim already counted this attempt, so `target.attempt` is the
+    // attempt number that just failed (1 on the first try)
+    const attempt = target.attempt;
     if (attempt >= 3) {
       await query({
         text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ publish_targets SET status='dead', error_message=$1 WHERE id=$2`,
         values: [String(err.message).slice(0, 400), targetId]
       });
-      await notify({ channelId: target.channel_id, type: 'job_dead', level: 'error', title: 'Publish dead-lettered', message: `"${production.title}" → ${target.platform}: ${err.message}` });
+      await notify({ channelId: target.channel_id, type: 'job_dead', level: 'error', title: 'Publish dead-lettered', message: `"${production.title}" → ${target.platform}: ${err.message}`, data: { production_id: production.id, publish_target_id: targetId, platform: target.platform } });
       await emitEvent({ channelId: target.channel_id, event: 'publish.dead', payload: { publish_target_id: targetId, platform: target.platform, production_id: production.id, title: production.title, error: String(err.message).slice(0, 300) } });
     } else {
       const backoffMs = Math.min(2 ** attempt * 30_000, 3_600_000);
@@ -192,18 +231,21 @@ export async function executePublishTarget(targetId, { dryRun = false } = {}) {
         text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ publish_targets SET status='scheduled', scheduled_for=now() + ($1::bigint * interval '1 millisecond'), error_message=$2 WHERE id=$3`,
         values: [backoffMs, String(err.message).slice(0, 400), targetId]
       });
-      await notify({ channelId: target.channel_id, type: 'publish_failed', level: 'warn', title: 'Publish retry scheduled', message: `"${production.title}" → ${target.platform} failed (attempt ${attempt}): retry in ${Math.round(backoffMs / 60000)} min.` });
+      await notify({ channelId: target.channel_id, type: 'publish_failed', level: 'warn', title: 'Publish retry scheduled', message: `"${production.title}" → ${target.platform} failed (attempt ${attempt}): retry in ${Math.round(backoffMs / 60000)} min.`, data: { production_id: production.id, publish_target_id: targetId, platform: target.platform, attempt } });
       await emitEvent({ channelId: target.channel_id, event: 'publish.failed', payload: { publish_target_id: targetId, platform: target.platform, production_id: production.id, title: production.title, attempt, retry_in_ms: backoffMs, error: String(err.message).slice(0, 300) } });
     }
   }
 }
 
 async function failTarget(target, message) {
+  // no attempt increment here: the atomic claim at the top of
+  // executePublishTarget already counted it, and counting it twice
+  // skipped a retry
   await query({
-    text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ publish_targets SET status='failed', error_message=$1, attempt=attempt+1 WHERE id=$2`,
+    text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ publish_targets SET status='failed', error_message=$1 WHERE id=$2`,
     values: [String(message).slice(0, 400), target.id]
   });
-  await notify({ channelId: target.channel_id, type: 'publish_failed', level: 'warn', title: 'Publish failed', message: `${target.platform}: ${message}` });
+  await notify({ channelId: target.channel_id, type: 'publish_failed', level: 'warn', title: 'Publish failed', message: `${target.platform}: ${message}`, data: { production_id: target.production_id, publish_target_id: target.id, platform: target.platform } });
 }
 
 // ── Approval gate (plan §8.4) ──────────────────────────────────────────
@@ -225,10 +267,22 @@ export async function approveProduction(productionId, { userId, ip, notes = '', 
     when = d.toISOString();
   }
 
+  // Fact-review gate: the reviewer's click is the verification event, so it
+  // is recorded as one. Claims used to sit at verified:false forever — the
+  // evidence desk showed every claim unconfirmed even after a human had
+  // read and approved the video.
+  const channel = await one({ text: `SELECT /* unscoped: id-addressed from a channel-scoped read */ gates FROM channels WHERE id=$1`, values: [production.channel_id] });
+  const provenance = { ...(production.provenance || {}) };
+  const factReview = Boolean(channel?.gates?.factReview);
+  if (factReview && Array.isArray(provenance.claims) && provenance.claims.length) {
+    provenance.claims = provenance.claims.map(c => ({ ...c, verified: true, verified_at: new Date().toISOString(), verified_by: userId || null }));
+  }
+
   await withTransaction(async tx => {
     await tx.query({
-      text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ productions SET status='approved', review_status='approved', approved_at=now(), approved_by=$2 WHERE id=$1`,
-      values: [productionId, userId]
+      text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ productions
+             SET status='approved', review_status='approved', approved_at=now(), approved_by=$2, provenance=$3 WHERE id=$1`,
+      values: [productionId, userId, JSON.stringify(provenance)]
     });
     await tx.query({
       text: `INSERT INTO content_reviews (id, production_id, reviewer_id, decision, notes) VALUES ($1,$2,$3,'approved',$4)`,
@@ -265,7 +319,10 @@ export async function approveProduction(productionId, { userId, ip, notes = '', 
   await notify({
     channelId: production.channel_id, type: 'review_required', level: 'info',
     title: 'Video approved',
-    message: `"${production.title}" was approved — ${created.length} of ${created.length + skipped.length} platform(s) will publish.${whenText}${skippedText}`
+    message: `"${production.title}" was approved — ${created.length} of ${created.length + skipped.length} platform(s) will publish.${whenText}${skippedText}`,
+    // audit IN-06: without the production id the inbox could only link to the
+    // channel dashboard; the notification is *about* one production
+    data: { production_id: productionId, publish_targets: created.map(t => t.platform) }
   });
   await emitEvent({
     channelId: production.channel_id, event: 'review.approved',

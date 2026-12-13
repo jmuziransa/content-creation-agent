@@ -11,9 +11,9 @@ export function context() {
   return als.getStore() || {};
 }
 
-export function currentChannelId() {
-  return context().channelId || 'default';
-}
+// NB: no currentChannelId() — an invented channel id was BE-01's whole
+// defect. Callers that need a channel take it from the resolved request
+// (req.channelId) and pass it explicitly.
 
 export function currentUserId() {
   return context().userId || null;

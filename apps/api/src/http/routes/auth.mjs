@@ -2,11 +2,12 @@ import { Router } from 'express';
 import { one, query } from '../../db/pool.mjs';
 import { id as genId} from '../../db/ids.mjs';
 import { hashPassword, verifyPassword, verifyDummyPassword } from '../../security/password.mjs';
-import { newSessionToken, newCsrfToken, tokenHash } from '../../security/sessions.mjs';
-import { config } from '../../config.mjs';
+import { tokenHash, safeEqual } from '../../security/sessions.mjs';
 import { h, rateLimit, parseCookies, authenticate } from '../middleware.mjs';
+import { sameOriginAllowed } from '../origins.mjs';
 import { audit } from '../../domain/audit/service.mjs';
-import { setSessionCookie } from '../cookie.mjs';
+import { setSessionCookie, clearSessionCookie } from '../cookie.mjs';
+import { createSession, revokeOtherSessions } from '../../domain/auth/sessions.mjs';
 
 export function authRouter() {
   const router = Router();
@@ -27,7 +28,7 @@ export function authRouter() {
     });
     await audit({ userId, action: 'user.setup', targetType: 'user', targetId: userId, ip: req.ip });
     const session = await createSession(userId, req);
-    setSessionCookie(res, session.token);
+    setSessionCookie(res, session.token, null, req);
     res.json({ user: { id: userId, email, name, role: 'owner' }, csrfToken: session.csrfToken });
   }));
 
@@ -59,7 +60,7 @@ export function authRouter() {
       });
       await audit({ userId: row.id, action: 'user.invite.redeem', targetType: 'user', targetId: row.id, ip: req.ip });
       const session = await createSession(row.id, req);
-      setSessionCookie(res, session.token);
+      setSessionCookie(res, session.token, null, req);
       res.json({ ok: true, email: row.email });
     })
   );
@@ -69,9 +70,14 @@ export function authRouter() {
   // attacker had unlimited fresh keys and could also fill the bucket map
   // to throttle nothing at all. The per-IP+email bucket (5/15min) keeps
   // the tight per-account brute-force guard.
+  // In development, all requests appear to come from 127.0.0.1 (the Next.js
+  // proxy), so we raise the limits significantly to avoid false positives.
+  const isDev = process.env.NODE_ENV !== 'production';
+  const loginIpLimit = isDev ? 300 : 30;
+  const loginIpEmailLimit = isDev ? 50 : 5;
   router.post('/login',
-    rateLimit({ key: r => `login-ip:${r.ip}`, limit: 30, windowMs: 15 * 60_000 }),
-    rateLimit({ key: r => `login:${r.ip}:${String(r.body?.email || '').toLowerCase()}`, limit: 5, windowMs: 15 * 60_000 }),
+    rateLimit({ key: r => `login-ip:${r.ip}`, limit: loginIpLimit, windowMs: 15 * 60_000 }),
+    rateLimit({ key: r => `login:${r.ip}:${String(r.body?.email || '').toLowerCase()}`, limit: loginIpEmailLimit, windowMs: 15 * 60_000 }),
     h(async (req, res) => {
       const { email, password } = req.body || {};
       const user = await one({ text: `SELECT * FROM users WHERE email=$1`, values: [String(email || '').toLowerCase()] });
@@ -84,7 +90,7 @@ export function authRouter() {
         return res.status(401).json({ error: 'invalid email or password' });
       }
     const session = await createSession(user.id, req);
-    setSessionCookie(res, session.token);
+    setSessionCookie(res, session.token, null, req);
     await audit({ userId: user.id, action: 'user.login', targetType: 'user', targetId: user.id, ip: req.ip });
     res.json({ user: { id: user.id, email: user.email, name: user.name, role: user.role }, csrfToken: session.csrfToken });
   }));
@@ -94,9 +100,45 @@ export function authRouter() {
     if (cookies.sid) {
       await query({ text: `DELETE FROM sessions WHERE id=$1`, values: [tokenHash(cookies.sid)] });
     }
-    res.clearCookie('sid');
+    clearSessionCookie(res, req);
     res.json({ ok: true });
   }));
+
+  // Password change (audit SEC-21). There was no way to change a password
+  // at all from the app, so "rotate credentials after a leak" was a
+  // database edit. Changing it now revokes every other session: if the
+  // reason for the change was a stolen cookie, the old cookie is already
+  // dead when the response lands. The calling tab stays signed in.
+  router.post('/password',
+    rateLimit({ key: r => `pwd:${r.ip}`, limit: 10, windowMs: 15 * 60_000 }),
+    h(async (req, res) => {
+      const auth = await authenticate(req);
+      if (!auth || auth.error) return res.status(401).json({ error: 'authentication required' });
+      // this router mounts before requireAuth(), so the CSRF + origin guard
+      // that middleware installs for cookie mutations has to run here too
+      if (!auth.csrfExempt) {
+        if (!safeEqual(req.headers['x-csrf-token'], auth.csrfToken)) {
+          return res.status(403).json({ error: 'CSRF token missing or invalid' });
+        }
+        if (!sameOriginAllowed(req, req.headers.origin)) {
+          return res.status(403).json({ error: 'cross-origin request blocked' });
+        }
+      }
+      const { currentPassword, newPassword } = req.body || {};
+      if (!newPassword || String(newPassword).length < 12) {
+        return res.status(400).json({ error: 'new password must be at least 12 characters' });
+      }
+      const user = await one({ text: `SELECT id, password_hash FROM users WHERE id=$1`, values: [auth.user.id] });
+      if (!user) return res.status(401).json({ error: 'authentication required' });
+      if (!verifyPassword(String(currentPassword || ''), user.password_hash)) {
+        return res.status(403).json({ error: 'current password is incorrect' });
+      }
+      await query({ text: `UPDATE users SET password_hash=$2, updated_at=now() WHERE id=$1`, values: [user.id, hashPassword(String(newPassword))] });
+      const revoked = await revokeOtherSessions(user.id, auth.session?.id || null);
+      await audit({ userId: user.id, action: 'user.password.change', targetType: 'user', targetId: user.id, detail: { revokedSessions: revoked }, ip: req.ip });
+      res.json({ ok: true, revokedOtherSessions: revoked });
+    })
+  );
 
   router.get('/me', h(async (req, res) => {
     const count = await one({ text: `SELECT COUNT(*)::int AS n FROM users` });
@@ -114,15 +156,4 @@ export function authRouter() {
   }));
 
   return router;
-}
-
-async function createSession(userId, req) {
-  const token = newSessionToken();
-  const csrfToken = newCsrfToken();
-  await query({
-    text: `INSERT INTO sessions (id, user_id, csrf_token, expires_at, ip, user_agent)
-           VALUES ($1,$2,$3, now() + ($4::bigint * interval '1 hour'), $5, $6)`,
-    values: [tokenHash(token), userId, csrfToken, config.sessionTtlHours, req.ip, String(req.headers['user-agent'] || '').slice(0, 200)]
-  });
-  return { token, csrfToken };
 }

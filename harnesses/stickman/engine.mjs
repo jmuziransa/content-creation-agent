@@ -41,7 +41,7 @@ export class StickmanEngine extends ModeHarness {
       return stillsStage(ctx);
     }
     if (stage === 'concat') {
-      const { concatSegments, mixAudio } = await import('../../apps/api/src/engines/ffmpeg.mjs');
+      const { concatSegments, mixAudio } = await import('../../apps/api/src/media/ffmpeg.mjs');
       ctx.videoPath = path.join(ctx.dirs.run, 'visual.mp4');
       await concatSegments({ segmentFiles: ctx.script.scenes.map(s => s.segment_path).filter(Boolean), out: ctx.videoPath });
       const mixedAudio = path.join(ctx.dirs.run, 'audio_final.m4a');

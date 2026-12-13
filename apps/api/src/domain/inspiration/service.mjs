@@ -479,10 +479,24 @@ export async function adoptBrief(briefId, { channelId, format }, { userId }) {
   const angle = [brief.hook, structure ? `Structure: ${structure}` : '', brief.rationale ? `Why: ${brief.rationale}` : '']
     .filter(Boolean).join('\n\n');
   const fmt = format === 'long' ? 'long' : format === 'short' ? 'short' : null;
+  // The adopted idea's format has to be one the channel actually
+  // publishes. An idea for a format the channel does not have can never
+  // be queued, so it would sit in the idea list forever as dead weight.
+  const enabled = await many({
+    text: `SELECT format FROM channel_formats WHERE channel_id=$1 AND enabled=TRUE ORDER BY format DESC`,
+    values: [channelId]
+  });
+  if (!enabled.length) { const e = new Error('channel has no enabled format'); e.status = 422; throw e; }
+  const wanted = fmt || enabled[0].format;
+  if (!enabled.some(f => f.format === wanted)) {
+    const e = new Error(`format "${wanted}" is not enabled for this channel (${enabled.map(f => f.format).join(', ')})`);
+    e.status = 422;
+    throw e;
+  }
   await query({
     text: `INSERT INTO content_ideas (id, channel_id, title, angle, format, source, source_url)
            VALUES ($1,$2,$3,$4,$5,'inspiration',$6)`,
-    values: [iid, channelId, brief.title, angle.slice(0, 2000), fmt || 'short', null]
+    values: [iid, channelId, brief.title, angle.slice(0, 2000), wanted, null]
   });
   await query({ text: `UPDATE inspiration_briefs SET status='adopted', adopted_channel_id=$2 WHERE id=$1`, values: [briefId, channelId] });
   await audit({ userId, action: 'inspiration.adopt', targetType: 'content_idea', targetId: iid, detail: { briefId, channelId }, ip: null });

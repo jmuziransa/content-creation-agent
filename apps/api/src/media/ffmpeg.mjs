@@ -2,8 +2,13 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-// FFmpeg engine helpers. All rendering funnels through these so every mode
+// FFmpeg media helpers. All rendering funnels through these so every mode
 // produces a REAL mp4 (or fails honestly).
+//
+// This is a TOOL, not an engine: the engine classes live in
+// src/engines/registry.mjs and the "is ffmpeg installed?" probe in
+// src/engines/availability.mjs (audit BE-19 — the old `src/engines/`
+// directory mixed tools and engines under one name).
 
 export function runFfmpeg(args, { cwd } = {}) {
   return new Promise((resolve, reject) => {

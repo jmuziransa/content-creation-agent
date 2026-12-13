@@ -38,7 +38,7 @@ export function adminRouter() {
   // The engine probe caches settled answers, so a wrong "not installed"
   // (e.g. after installing ffmpeg) used to need a process restart to clear.
   router.post('/engines/recheck', h(async (req, res) => {
-    const { resetEngineCache, listEngines } = await import('../../engines/registry.mjs');
+    const { resetEngineCache, listEngines } = await import('../../engines/availability.mjs');
     resetEngineCache();
     res.json({ engines: listEngines() });
   }));

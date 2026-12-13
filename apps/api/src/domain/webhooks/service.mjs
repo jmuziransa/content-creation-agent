@@ -1,6 +1,8 @@
 import { createHmac } from 'node:crypto';
 import { one, many, query } from '../../db/pool.mjs';
 import { encrypt, decrypt } from '../../security/crypto.mjs';
+import { assertPublicHttpUrl, safeFetch } from '../../security/net.mjs';
+import { config } from '../../config.mjs';
 import { id as genId } from '../../db/ids.mjs';
 import { audit } from '../audit/service.mjs';
 
@@ -35,6 +37,16 @@ export async function listWebhooks({ channelId = null } = {}) {
 
 export async function createWebhook({ channelId, url, events, description = '', secret }, { userId, ip } = {}) {
   if (!/^https?:\/\/.+/.test(String(url || ''))) { const e = new Error('url must be a http(s) URL'); e.status = 400; throw e; }
+  // The receiver is fetched by this server, so a URL that points at the
+  // server's own network (loopback, the private ranges, the cloud metadata
+  // address) turns the delivery worker into an SSRF probe. A literal
+  // address is refused here; a hostname is judged again at delivery time,
+  // when it is resolved.
+  await assertPublicHttpUrl(url, {
+    allowPrivate: config.allowPrivateWebhookTargets,
+    resolve: false,
+    message: 'the webhook URL must be a public address (set ALLOW_PRIVATE_WEBHOOK_TARGETS=1 to allow an internal receiver)'
+  });
   const evts = Array.isArray(events) ? events.filter(e => WEBHOOK_EVENTS.includes(e)) : [];
   if (!evts.length) { const e = new Error(`events must be a non-empty subset of: ${WEBHOOK_EVENTS.join(', ')}`); e.status = 400; throw e; }
   if (!secret || String(secret).length < 16) { const e = new Error('secret must be at least 16 characters'); e.status = 400; throw e; }
@@ -54,6 +66,15 @@ export async function updateWebhook(id, { url, events, active, description, chan
     ? events.filter(e => WEBHOOK_EVENTS.includes(e))
     : undefined;
   if (events !== undefined && (!evts || !evts.length)) { const e = new Error(`events must be a non-empty subset of: ${WEBHOOK_EVENTS.join(', ')}`); e.status = 400; throw e; }
+  // a new URL is checked the same way a new webhook is (the old URL may
+  // have been public; the new one must be too)
+  if (url) {
+    await assertPublicHttpUrl(url, {
+      allowPrivate: config.allowPrivateWebhookTargets,
+      resolve: false,
+      message: 'the webhook URL must be a public address (set ALLOW_PRIVATE_WEBHOOK_TARGETS=1 to allow an internal receiver)'
+    });
+  }
   await query({
     text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ webhooks SET
              url=COALESCE($2, url), events=COALESCE($3, events), active=COALESCE($4, active),
@@ -131,7 +152,9 @@ export async function webhookTick({ fetchImpl = globalThis.fetch, _now = Date.no
     const signature = signPayload(decrypt(hook.secret_encrypted) || '', body, timestamp);
     let ok = false, status = null, errText = '';
     try {
-      const res = await fetchImpl(hook.url, {
+      // safeFetch re-checks the host and follows redirects by hand: a
+      // public receiver cannot bounce the delivery to an internal address
+      const res = await safeFetch(fetchImpl, hook.url, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -143,7 +166,7 @@ export async function webhookTick({ fetchImpl = globalThis.fetch, _now = Date.no
         },
         body,
         signal: AbortSignal.timeout(10_000)
-      });
+      }, { allowPrivate: config.allowPrivateWebhookTargets });
       status = res.status;
       ok = res.ok;
       if (!ok) errText = `HTTP ${res.status}`;

@@ -3,11 +3,12 @@ import { one, many, query } from '../../db/pool.mjs';
 import { id as genId } from '../../db/ids.mjs';
 import { encrypt } from '../../security/crypto.mjs';
 import {
-  listChannels, getChannel, createChannel, updateChannel, switchChannelMode, channelCapabilities
+  listChannels, getChannel, createChannel, updateChannel, switchChannelMode, channelCapabilities,
+  isValidPublishWindow, publishWindowsOr, validPublishWindows, PLATFORM_RULES
 } from '../../domain/channels/service.mjs';
-import { MODE_MANIFESTS, getMode} from '../../domain/modes/manifests.mjs';
+import { MODE_MANIFESTS, getMode, durationBounds } from '../../domain/modes/manifests.mjs';
 import { getHarnessClass } from '../../harness/registry.mjs';
-import { engineStatus } from '../../engines/registry.mjs';
+import { engineStatus } from '../../engines/availability.mjs';
 import { resolveProvider, checkModeRequirements } from '../../domain/providers/registry.mjs';
 import { approveProduction, rejectProduction } from '../../domain/publishing/planner.mjs';
 import { channelAnalytics } from '../../domain/analytics/service.mjs';
@@ -51,7 +52,7 @@ export function channelsRouter() {
   }));
 
   router.get('/engines', h(async (req, res) => {
-    const { listEngines } = await import('../../engines/registry.mjs');
+    const { listEngines } = await import('../../engines/availability.mjs');
     res.json({ engines: listEngines() });
   }));
 
@@ -122,7 +123,21 @@ export function channelsRouter() {
   // ── Formats ──────────────────────────────────────────────────────────
   router.get('/:channelId/formats', h(async (req, res) => {
     const rows = await many({ text: `SELECT * FROM channel_formats WHERE channel_id=$1 ORDER BY format DESC`, values: [req.params.channelId] });
-    res.json({ formats: rows });
+    // The publish platforms chosen for a format live in their own table.
+    // The read used to return only channel_formats, so the settings screen
+    // had no idea which platforms a format was supposed to go to — and the
+    // only place that mapping was ever set was the creation wizard.
+    const targets = await many({
+      text: `SELECT format, platform FROM channel_format_targets
+             WHERE channel_id=$1 AND enabled=TRUE ORDER BY format, platform`,
+      values: [req.params.channelId]
+    });
+    const byFormat = new Map();
+    for (const t of targets) {
+      if (!byFormat.has(t.format)) byFormat.set(t.format, []);
+      byFormat.get(t.format).push(t.platform);
+    }
+    res.json({ formats: rows.map(r => ({ ...r, targets: byFormat.get(r.format) || [] })) });
   }));
 
   router.put('/:channelId/formats', requireRole('admin'), h(async (req, res) => {
@@ -134,6 +149,40 @@ export function channelsRouter() {
     if (!mode) return res.status(422).json({ error: 'channel has no valid mode' });
     for (const fmt of formats) {
       if (!mode.formats.includes(fmt.format)) return res.status(422).json({ error: `mode ${mode.id} does not support format ${fmt.format}` });
+      // publish windows drive the publish slot; an unusable value silently
+      // moved the slot days away (setUTCHours rolls over)
+      if (fmt.publish_windows !== undefined) {
+        if (!Array.isArray(fmt.publish_windows)) return res.status(400).json({ error: `${fmt.format} publish_windows must be an array of "HH:MM" strings` });
+        for (const w of fmt.publish_windows) {
+          if (!isValidPublishWindow(w)) return res.status(400).json({ error: `${fmt.format} publish window "${w}" is not a valid "HH:MM" time` });
+        }
+      }
+      // the cadence is read by the scheduler, so a nonsense value has to be
+      // refused here instead of being stored and silently ignored
+      if (fmt.videos_per_week !== undefined) {
+        const perWeek = Number(fmt.videos_per_week);
+        if (!Number.isInteger(perWeek) || perWeek < 1 || perWeek > 21) {
+          return res.status(400).json({ error: `${fmt.format} videos_per_week must be a whole number between 1 and 21` });
+        }
+      }
+      if (fmt.max_duration_seconds !== undefined) {
+        const dur = Number(fmt.max_duration_seconds);
+        const bounds = durationBounds(mode.id, fmt.format);
+        if (!Number.isFinite(dur) || dur < 1 || (bounds && (dur < bounds.min || dur > bounds.max))) {
+          return res.status(400).json({ error: bounds
+            ? `${fmt.format} max_duration_seconds must be between ${bounds.min} and ${bounds.max}`
+            : `${fmt.format} max_duration_seconds must be a positive number` });
+        }
+      }
+      if (fmt.aspect_ratio !== undefined && !mode.aspectRatios.includes(fmt.aspect_ratio)) {
+        return res.status(422).json({ error: `aspect ${fmt.aspect_ratio} not supported by mode ${mode.id}` });
+      }
+      if (fmt.targets !== undefined) {
+        if (!Array.isArray(fmt.targets)) return res.status(400).json({ error: `${fmt.format} targets must be an array of platform ids` });
+        for (const platform of fmt.targets) {
+          if (!PLATFORM_RULES[platform]) return res.status(422).json({ error: `unknown platform "${platform}"` });
+        }
+      }
     }
     for (const fmt of formats) {
       await query({
@@ -145,14 +194,19 @@ export function channelsRouter() {
           fmt.max_duration_seconds || (fmt.format === 'long' ? 900 : 60),
           fmt.aspect_ratio || (fmt.format === 'long' ? '16:9' : '9:16'),
           fmt.videos_per_week || 3,
-          JSON.stringify(fmt.publish_windows || ['09:00']), Boolean(fmt.shorts_hook), fmt.enabled !== false]
+          JSON.stringify(publishWindowsOr(fmt.publish_windows, ['09:00'])), Boolean(fmt.shorts_hook), fmt.enabled !== false]
       });
-      for (const platform of fmt.targets || []) {
-        await query({
-          text: `INSERT INTO channel_format_targets (channel_id, format, platform, enabled) VALUES ($1,$2,$3,$4)
-                 ON CONFLICT (channel_id, format, platform) DO UPDATE SET enabled=$4`,
-          values: [req.params.channelId, fmt.format, platform, fmt.targets ? true : false]
-        });
+      // Replace the format's platform set when the caller sent one. The old
+      // loop only ever INSERTed, so a platform removed in the UI stayed
+      // enabled in the database and kept receiving published videos.
+      if (Array.isArray(fmt.targets)) {
+        await query({ text: `DELETE FROM channel_format_targets WHERE channel_id=$1 AND format=$2`, values: [req.params.channelId, fmt.format] });
+        for (const platform of fmt.targets) {
+          await query({
+            text: `INSERT INTO channel_format_targets (channel_id, format, platform, enabled) VALUES ($1,$2,$3,TRUE)`,
+            values: [req.params.channelId, fmt.format, platform]
+          });
+        }
       }
     }
     res.json({ formats: await many({ text: `SELECT * FROM channel_formats WHERE channel_id=$1 ORDER BY format DESC`, values: [req.params.channelId] }) });
@@ -179,14 +233,21 @@ export function channelsRouter() {
   router.post('/:channelId/test-render', requireRole('editor'), h(async (req, res) => {
     const channel = await getChannel(req.params.channelId);
     if (!channel) return res.status(404).json({ error: 'channel not found' });
+    // The proof render used to hardcode "short", so on a channel that only
+    // publishes long form the job died in the worker with "format short not
+    // configured for channel" — the one screen meant to prove the setup
+    // works was the screen that failed.
+    const enabled = (channel.formats || []).filter(f => f.enabled);
+    if (!enabled.length) return res.status(422).json({ error: 'channel has no enabled format' });
+    const format = enabled[0].format;
     const gjId = genId('gj');
     await query({
       // status is inlined like the /generate route: the old version had
       // four $n placeholders for three values and 500'd on every call,
       // so the wizard's 3-second proof render never actually queued
       text: `INSERT INTO generation_jobs (id, channel_id, format, topic, status, idempotency_key)
-             VALUES ($1,$2,'short','studio test render','queued',$3)`,
-      values: [gjId, channel.id, `test-${Date.now()}`]
+             VALUES ($1,$2,$3,'studio test render','queued',$4)`,
+      values: [gjId, channel.id, format, `test-${Date.now()}`]
     });
     await enqueue('generate', {
       channel_id: channel.id,
@@ -207,6 +268,16 @@ export function channelsRouter() {
   router.post('/:channelId/ideas', requireRole('editor'), h(async (req, res) => {
     const { title, angle = '', format = 'short', sourceUrl = null } = req.body || {};
     if (!title || String(title).trim().length < 3) return res.status(400).json({ error: 'idea title required' });
+    const channel = await getChannel(req.params.channelId);
+    if (!channel) return res.status(404).json({ error: 'channel not found' });
+    const enabled = (channel.formats || []).filter(f => f.enabled);
+    if (!enabled.length) return res.status(422).json({ error: 'channel has no enabled format' });
+    // The format is not free text. An idea for a format the channel does
+    // not publish can never be queued, so it would sit in the list forever
+    // and every "generate" run against it would fail on a missing format.
+    if (!enabled.some(f => f.format === format)) {
+      return res.status(422).json({ error: `format "${format}" is not enabled for this channel (${enabled.map(f => f.format).join(', ')})` });
+    }
     const iid = genId('idea');
     await query({
       text: `INSERT INTO content_ideas (id, channel_id, title, angle, format, source, source_url)
@@ -225,18 +296,29 @@ export function channelsRouter() {
     if (!channel) return res.status(404).json({ error: 'channel not found' });
     if (channel.status !== 'active') return res.status(409).json({ error: `channel is ${channel.status}; activate it first` });
 
-    const { ideaId, topic, description = '', format = 'short' } = req.body || {};
+    const { ideaId, topic, description = '', format = null } = req.body || {};
     let idea = null;
     if (ideaId) {
       idea = await one({ text: `SELECT * FROM content_ideas WHERE id=$1 AND channel_id=$2`, values: [ideaId, channel.id] });
       if (!idea) return res.status(404).json({ error: 'idea not found' });
     }
-    const idem = `${channel.id}|${format}|${idea?.id || topic || 'adhoc'}|${Date.now()}`;
+    // The format is the idea's own when the caller did not name one: the
+    // old default of "short" meant a "long" idea generated as a short
+    // whenever the caller left the format out. And a format the channel
+    // does not publish is refused here instead of being accepted (202)
+    // and failing later in the worker with "format X not configured".
+    const enabled = (channel.formats || []).filter(f => f.enabled);
+    if (!enabled.length) return res.status(422).json({ error: 'channel has no enabled format' });
+    const wanted = format || idea?.format || enabled[0].format;
+    if (!enabled.some(f => f.format === wanted)) {
+      return res.status(422).json({ error: `format "${wanted}" is not enabled for this channel (${enabled.map(f => f.format).join(', ')})` });
+    }
+    const idem = `${channel.id}|${wanted}|${idea?.id || topic || 'adhoc'}|${Date.now()}`;
     const gjId = genId('gj');
     await query({
       text: `INSERT INTO generation_jobs (id, channel_id, idea_id, format, topic, brief, status, idempotency_key)
              VALUES ($1,$2,$3,$4,$5,$6,'queued',$7)`,
-      values: [gjId, channel.id, idea?.id || null, format,
+      values: [gjId, channel.id, idea?.id || null, wanted,
         String(topic || idea?.title || 'New video').slice(0, 200),
         String(description || idea?.angle || '').slice(0, 2000) || null, idem]
     });
@@ -413,25 +495,47 @@ export function channelsRouter() {
 
     const windows = {};
     const perWeek = {};
+    const enabledFormats = new Set();
     for (const f of channel?.formats || []) {
       windows[f.format] = f.publish_windows || [];
       perWeek[f.format] = f.videos_per_week || 0;
+      if (f.enabled) enabledFormats.add(f.format);
     }
 
     // spread planned ideas over upcoming window slots
+    //
+    // Each idea is planned in ITS OWN format's windows and cadence. The
+    // old projection took the first enabled format's publish_windows and
+    // videos_per_week for every idea on the channel, so a long-form idea
+    // on a short-form channel was shown at 09:00 with the short cadence —
+    // a different slot from the one the scheduler would actually use.
     const planned = [];
     {
-      const fmt = (channel?.formats || []).find(f => f.enabled) || (channel?.formats || [])[0];
-      const ws = (fmt && windows[fmt.format]?.length) ? windows[fmt.format] : ['10:00'];
-      const perWeekCount = (fmt && perWeek[fmt.format]) || 3;
-      const stepDays = Math.max(1, Math.round(7 / Math.max(1, perWeekCount)));
-      const base = new Date();
-      ideas.forEach((idea, idx) => {
-        const d = new Date(base.getTime() + idx * stepDays * 86400_000);
-        const [h, m] = String(ws[idx % ws.length] || '10:00').split(':').map(Number);
-        d.setUTCHours(h || 10, m || 0, 0, 0);
-        planned.push({ id: `plan_${idea.id}`, title: idea.title, format: idea.format || (fmt && fmt.format) || 'short', status: idea.status, scheduled_for: d.toISOString() });
+      const fallback = (channel?.formats || []).find(f => f.enabled) || (channel?.formats || [])[0];
+      const byFormat = new Map();
+      ideas.forEach(idea => {
+        // an idea for a format the channel does not publish is never
+        // queued by the scheduler, so showing it on the calendar is a lie
+        if (idea.format && !enabledFormats.has(idea.format)) return;
+        const format = idea.format && windows[idea.format] ? idea.format : (fallback && fallback.format);
+        if (!format) return;
+        if (!byFormat.has(format)) byFormat.set(format, []);
+        byFormat.get(format).push(idea);
       });
+      const base = new Date();
+      for (const [format, list] of byFormat) {
+        // only usable windows: a malformed one ("99:00") rolled the date
+        // forward by days and put the plan in the wrong week
+        const ws = validPublishWindows(windows[format] || ['10:00']);
+        const perWeekCount = perWeek[format] || 3;
+        const stepDays = Math.max(1, Math.round(7 / Math.max(1, perWeekCount)));
+        list.forEach((idea, idx) => {
+          const d = new Date(base.getTime() + idx * stepDays * 86400_000);
+          const [h, m] = String(ws[idx % ws.length] || '10:00').split(':').map(Number);
+          d.setUTCHours(h || 10, m || 0, 0, 0);
+          planned.push({ id: `plan_${idea.id}`, title: idea.title, format, status: idea.status, scheduled_for: d.toISOString() });
+        });
+      }
     }
 
     res.json({

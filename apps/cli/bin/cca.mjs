@@ -3,7 +3,7 @@
 //   cca auth login <url> <token>
 //   cca channel list | create | use | mode
 //   cca provider test
-//   cca publish <productionId> --target youtube,tiktok
+//   cca approve <productionId>          (approval — publishing is the scheduler's job)
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -70,10 +70,14 @@ switch (`${cmd || 'help'} ${sub || ''}`.trim()) {
     break;
   }
   case 'channel create': {
-    const name = args.name || args.positional || die('usage: cca channel create --name "..." --mode stickman_code [--harness stickman_svg]');
-    const mode = args.mode || 'stickman_code';
+    // One engine per mode since the harness restructure, so there is no
+    // harness to pick — the mode IS the engine (audit BE-12/BE-13: the old
+    // `--harness stickman_svg` flag and the `stickman_code` default were
+    // legacy aliases that no longer name anything a user should type).
+    const name = args.name || args.positional || die('usage: cca channel create --name "..." --mode stickman');
+    const mode = args.mode || 'stickman';
     const res = await api('/api/channels', 'POST', {
-      name, mode_id: mode, harness_id: args.harness || undefined,
+      name, mode_id: mode,
       formats: [{ format: 'short', max_duration_seconds: 60, aspect_ratio: '9:16', targets: ['youtube'] }]
     });
     console.log(`✓ channel created: ${res.channel.id} (${res.channel.slug})`);
@@ -87,11 +91,11 @@ switch (`${cmd || 'help'} ${sub || ''}`.trim()) {
     break;
   }
   case 'channel mode': {
-    const channelId = rest[0] || die('usage: cca channel mode <id> --mode ai_video --confirm');
+    const channelId = rest[0] || die('usage: cca channel mode <id> --mode b_roll --confirm');
     if (!args.mode) die('--mode required');
     if (!args.confirm) die('mode switch is explicit — add --confirm');
     const res = await api(`/api/channels/${channelId}/mode`, 'POST', {
-      mode_id: args.mode, harness_id: args.harness || undefined, confirm: true, reason: 'via CLI'
+      mode_id: args.mode, confirm: true, reason: 'via CLI'
     });
     console.log(`✓ switched to ${res.channel.mode_id}/${res.channel.harness_id}`);
     break;
@@ -209,7 +213,7 @@ switch (`${cmd || 'help'} ${sub || ''}`.trim()) {
   }
   case 'retention': {
     const { settings } = await api('/api/settings');
-    const keys = Object.entries(settings).filter(([k]) => k.startsWith('retention.'));
+    const keys = Object.entries(settings).filter(([k]) => k.startsWith('retention.') && k !== 'retention.last_run');
     for (const [k, v] of keys) console.log(`  ${k.padEnd(44)} ${v.value} days`);
     const last = settings['retention.last_run'];
     if (last) console.log(`  last run: ${last.value}`);
@@ -242,13 +246,13 @@ switch (`${cmd || 'help'} ${sub || ''}`.trim()) {
   auth login <url> <token>     store the API URL + scoped token (~/.cca/config.json)
   auth logout                  clear the stored login
   channel list                 every channel with its mode lock
-  channel create --name "…" --mode stickman_code [--harness stickman_svg]
+  channel create --name "…" --mode stickman         create a channel (mode = engine)
   channel use <id>             set the active channel
   channel mode <id> --mode kinetic --confirm   validated mode switch
   channel export <id> [--out f]   channel config bundle (no secrets)
   channel import <f.json>         clone a channel from a bundle
   provider test <configId>     run a provider connection test
-  approve <productionId>      approve → queued publish targets (needs write token)
+  approve <productionId>          approve → queued publish targets (needs write token)
   clips [list|add|show]       Clip Studio imports and clips
   status                       studio summary
   backup                       write a full DB backup on the server (admin)

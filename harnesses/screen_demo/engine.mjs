@@ -5,7 +5,7 @@ import {
   stagePlan, stageScript, stagePackaging, stageVoice, stageScenePlan,
   stageCaptions, stageQA, stageConcat, stageFinalize
 } from '../../apps/api/src/pipeline/stages.mjs';
-import { ensureDir, resolutionFor, staticSegment } from '../../apps/api/src/engines/ffmpeg.mjs';
+import { ensureDir, resolutionFor, staticSegment } from '../../apps/api/src/media/ffmpeg.mjs';
 import { escapeHtml } from '../_shared/index.mjs';
 
 // Screen Demo engine: each narration step renders as a self-contained

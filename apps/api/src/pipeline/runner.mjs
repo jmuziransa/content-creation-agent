@@ -1,4 +1,4 @@
-import { one, query } from '../db/pool.mjs';
+import { one, many, query } from '../db/pool.mjs';
 import { id as genId } from '../db/ids.mjs';
 import { getHarnessClass } from '../harness/registry.mjs';
 import { makeCtx } from './stages.mjs';
@@ -17,7 +17,8 @@ const MAX_STAGE_ATTEMPTS = 3;
 // "Resumable generation": every stage is checkpointed).
 const CTX_KEYS = ['script', 'packaging', 'narrationEvents', 'segments', 'narrationPath',
   'bgmPath', 'finalAudioPath', 'assPath', 'srtPath', 'videoPath', 'thumbnailPath',
-  'productionId', 'cost', 'warnings', 'totalDuration', 'quality', 'durationBounds', 'plan', 'licenseMusic'];
+  'productionId', 'cost', 'warnings', 'totalDuration', 'quality', 'durationBounds', 'plan', 'licenseMusic',
+  'promptVersion', 'captionStyle', 'noNarration', 'variant'];
 
 function snapshotCtx(ctx) {
   const out = {};
@@ -28,6 +29,24 @@ function snapshotCtx(ctx) {
 function hydrateCtx(ctx, state) {
   if (!state) return;
   for (const [k, v] of Object.entries(state)) if (v !== undefined && v !== null) ctx[k] = v;
+}
+
+// Does this production get a companion hook short?
+//
+// The channel's formats live in their own table (`channel_formats`). The
+// raw channels row has no `formats` property — only the service-layer
+// `getChannel()` attaches one — so the hook check used to read
+// `channel.formats`, which was always undefined, and the feature could
+// never fire: a long-form channel with shorts_hook turned on silently
+// produced no companion short.
+export async function hookShortEnabled(channelId, { format, simulated }) {
+  if (format !== 'long' || simulated) return false;
+  const formats = await many({
+    text: `SELECT format, enabled, shorts_hook FROM channel_formats WHERE channel_id = $1`,
+    values: [channelId]
+  });
+  return formats.some(f => f.format === 'long' && f.shorts_hook)
+    && formats.some(f => f.format === 'short' && f.enabled);
 }
 
 export async function runGenerationJob({ job }) {
@@ -86,7 +105,14 @@ export async function runGenerationJob({ job }) {
   }
 
   const ctx = makeCtx({ job, channel, formatRow, providers, logger: console });
-  ctx.durationBounds = durationBounds(channel.mode_id, job.format) || { min: 0, max: formatRow.max_duration_seconds };
+  // The manifest bound is the ceiling; the operator's per-format max is the
+  // real limit. A short format configured for 30s used to pass QA at 45s
+  // because only the manifest's 60s bound was consulted.
+  const modeBounds = durationBounds(channel.mode_id, job.format) || { min: 0, max: formatRow.max_duration_seconds };
+  ctx.durationBounds = {
+    min: modeBounds.min || 0,
+    max: Math.min(modeBounds.max || Infinity, Number(formatRow.max_duration_seconds) || Infinity)
+  };
 
   // Resume: hydrate from the newest done checkpoint that persisted ctxState
   const doneState = await one({
@@ -140,7 +166,9 @@ export async function runGenerationJob({ job }) {
     title: production.simulated ? 'Production failed QA' : 'Video ready for review',
     message: production.simulated
       ? `"${ctx.packaging?.title || job.topic}" finished but failed quality checks — it can never be approved.`
-      : `"${ctx.packaging?.title || job.topic}" is waiting for your review and approval.`
+      : `"${ctx.packaging?.title || job.topic}" is waiting for your review and approval.`,
+    // audit IN-06: the inbox links straight to this production's review row
+    data: { production_id: production.id, job_id: job.id }
   });
 
   // Webhook events (plan §20.10): external tools react to the review gate
@@ -158,9 +186,7 @@ export async function runGenerationJob({ job }) {
   // first; the hook short is its companion.
   if (job.format === 'long' && !production.simulated) {
     try {
-      const shortsHook = (channel.formats || []).some(f => f.format === 'long' && f.shorts_hook);
-      const shortEnabled = (channel.formats || []).some(f => f.format === 'short' && f.enabled);
-      if (shortsHook && shortEnabled) {
+      if (await hookShortEnabled(channel.id, { format: job.format, simulated: production.simulated })) {
         const { enqueue } = await import('../workers/index.mjs');
         const hookJobId = genId('gj');
         const title = String(ctx.packaging?.title || job.topic || 'this video').slice(0, 120);
@@ -178,7 +204,8 @@ export async function runGenerationJob({ job }) {
           type: 'info',
           level: 'info',
           title: 'Hook short queued',
-          message: `A companion short for "${title}" was queued — it summarizes the long video and drives viewers to it.`
+          message: `A companion short for "${title}" was queued — it summarizes the long video and drives viewers to it.`,
+          data: { production_id: production.id, generation_job_id: hookJobId, linked_production_id: production.id }
         });
       }
     } catch (e) {

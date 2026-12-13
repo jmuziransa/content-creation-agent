@@ -2,7 +2,7 @@
 // (user-locked list). Each mode IS its own engine living at
 // /harnesses/<mode>/engine.mjs with its own README.md + AGENTS.md +
 // sounds/ + effects/. Selecting a mode selects its engine.
-// Old mode ids resolve through ALIASES in engine/index.mjs.
+// Old mode ids resolve through ALIASES in engines/registry.mjs.
 // Capabilities are enforced structurally: 'forbidden' capabilities never
 // get providers constructed, never appear in the UI, and the API rejects
 // binding them (422 MODE_PROVIDER_FORBIDDEN).

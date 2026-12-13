@@ -1,10 +1,14 @@
 import sharp from 'sharp';
 
-// SVG scene engine — deterministic, code-drawn scenes rasterized with sharp.
+// SVG scene builder — deterministic, code-drawn scenes rasterized with sharp.
 // Character language follows the stickman/RicksClips style sheets: big white
 // round heads, thick dark outlines, pear bodies, chunky limbs, brows always
 // visible, expressive simple faces. Drawn as SVG primitives so every frame
 // is reproducible (no Date.now/Math.random at render time).
+//
+// A media helper, not an engine (audit BE-19): engine classes live in
+// src/engines/registry.mjs, renderer availability in
+// src/engines/availability.mjs.
 
 const INK = '#2b2119';       // dark warm-brown brush ink
 const HEAD_FILL = '#ffffff';

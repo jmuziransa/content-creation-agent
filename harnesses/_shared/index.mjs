@@ -1,8 +1,8 @@
 import path from 'node:path';
 import fs from 'node:fs';
-import { ensureDir, resolutionFor, staticSegment } from '../../apps/api/src/engines/ffmpeg.mjs';
+import { ensureDir, resolutionFor, staticSegment } from '../../apps/api/src/media/ffmpeg.mjs';
 import { directScene } from '../../packages/style-engines/src/index.mjs';
-import { buildSceneSvg, buildKineticSvg, buildProcessSvg, buildAmbientSvg } from '../../apps/api/src/engines/svg.mjs';
+import { buildSceneSvg, buildKineticSvg, buildProcessSvg, buildAmbientSvg } from '../../apps/api/src/media/svg.mjs';
 
 // Shared engine building blocks: every mode engine (engine/<mode>.mjs)
 // composes its stage plan from these. One mode = one engine = one harness.
@@ -20,12 +20,12 @@ export function framesStage({ buildSvg, motion = 'static' }) {
       const scene = ctx.script.scenes[i];
       const svg = buildSvg(ctx, scene, i, { width, height });
       const framePath = path.join(imgDir, `frame_${String(i).padStart(3, '0')}.png`);
-      const { rasterizeSvg } = await import('../../apps/api/src/engines/svg.mjs');
+      const { rasterizeSvg } = await import('../../apps/api/src/media/svg.mjs');
       await rasterizeSvg(svg, framePath, { width, height });
       scene.visual = { path: framePath, license: 'Locally rendered frame (no third-party rights)', source: 'local-render' };
       const segPath = path.join(segDir, `seg_${String(i).padStart(3, '0')}.mp4`);
       if (motion === 'kenburns') {
-        const { kenburnsSegment } = await import('../../apps/api/src/engines/ffmpeg.mjs');
+        const { kenburnsSegment } = await import('../../apps/api/src/media/ffmpeg.mjs');
         await kenburnsSegment({ image: framePath, durationSeconds: scene.duration_seconds, width, height, out: segPath, transitionSeed: i });
       } else {
         await staticSegment({ image: framePath, durationSeconds: scene.duration_seconds, width, height, out: segPath });

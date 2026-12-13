@@ -85,7 +85,7 @@ export class AnimationsEngine extends ModeHarness {
     }
 
     if (stage === 'concat') {
-      const { concatSegments, mixAudio } = await import('../../apps/api/src/engines/ffmpeg.mjs');
+      const { concatSegments, mixAudio } = await import('../../apps/api/src/media/ffmpeg.mjs');
       ctx.videoPath = ctx.videoPath || path.join(ctx.dirs.run, 'visual.mp4');
       const mixedAudio = path.join(ctx.dirs.run, 'audio_final.m4a');
       await mixAudio({ narration: ctx.narrationPath, music: ctx.bgmPath, out: mixedAudio, masterLufs: -14 });
@@ -156,7 +156,7 @@ async function renderGeoProject(ctx) {
   }
   // fallback 1: animated gradient for the narration duration
   try {
-    const { gradientBackground, probeDuration, resolutionFor } = await import('../../apps/api/src/engines/ffmpeg.mjs');
+    const { gradientBackground, probeDuration, resolutionFor } = await import('../../apps/api/src/media/ffmpeg.mjs');
     const seconds = Math.max(2, Math.round((await probeDuration(ctx.narrationPath)) || 15));
     const { width, height } = resolutionFor(ctx.formatRow?.aspect_ratio || '9:16');
     await gradientBackground({ width, height, seconds, colors: ['#0b3d2e', '#1d5c3f', '#0a2e4a'].slice(0, 2), out });
@@ -165,7 +165,7 @@ async function renderGeoProject(ctx) {
     console.warn('[animations] gradient fallback failed:', String(e).slice(0, 160));
   }
   // fallback 2: plain color — the stage never hard-fails
-  const { resolutionFor: rf } = await import('../../apps/api/src/engines/ffmpeg.mjs');
+  const { resolutionFor: rf } = await import('../../apps/api/src/media/ffmpeg.mjs');
   const { width: w, height: h } = rf(ctx.formatRow?.aspect_ratio || '9:16');
   const { spawn } = await import('node:child_process');
   await new Promise((resolve, reject) => {

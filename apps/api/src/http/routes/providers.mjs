@@ -5,6 +5,7 @@ import { encrypt, decrypt, secretHint } from '../../security/crypto.mjs';
 import { createTextAdapter } from '../../domain/providers/adapters/text.mjs';
 import { createTtsAdapter } from '../../domain/providers/adapters/tts.mjs';
 import { PROVIDER_CATALOG } from '../../domain/providers/catalog.mjs';
+import { assertSafeProviderUrl } from '../../domain/providers/registry.mjs';
 import { audit } from '../../domain/audit/service.mjs';
 import { h, requireRole } from '../middleware.mjs';
 
@@ -19,16 +20,10 @@ const CAPABILITIES = Object.keys(PROVIDER_CATALOG);
 
 // base_url must be https and public: it is fetched server-side with the
 // decrypted secret attached (audit BE-03, same SSRF class as CS-03).
-function assertSafeBaseUrl(raw) {
-  if (!raw) return null;
-  let u;
-  try { u = new URL(String(raw)); } catch { const e = new Error('baseUrl must be a valid URL'); e.status = 400; throw e; }
-  if (u.protocol !== 'https:') { const e = new Error('baseUrl must use https'); e.status = 400; throw e; }
-  const host = u.hostname;
-  if (/^(localhost|127\.|10\.|192\.168\.|169\.254\.|0\.0\.0\.0|\[::1\])/.test(host) || /^172\.(1[6-9]|2\d|3[01])\./.test(host)) {
-    const e = new Error('baseUrl must be a public host, not a private address'); e.status = 400; throw e;
-  }
-  return String(raw);
+// The rule lives in one place — domain/providers/registry.mjs — so the
+// save-side check and the use-side check cannot drift apart.
+async function assertSafeBaseUrl(raw) {
+  return assertSafeProviderUrl(raw, { resolve: false });
 }
 
 // Curated Edge-TTS voice catalog (subset that sounds good for narration);
@@ -120,7 +115,7 @@ export function providersRouter() {
     if (!CAPABILITIES.includes(capability)) return res.status(400).json({ error: `capability must be one of ${CAPABILITIES.join(', ')}` });
     const catalog = PROVIDER_CATALOG[capability].find(p => p.id === providerId);
     if (!catalog) return res.status(400).json({ error: `unknown provider "${providerId}" for ${capability}` });
-    const safeBaseUrl = assertSafeBaseUrl(baseUrl);
+    const safeBaseUrl = await assertSafeBaseUrl(baseUrl);
 
     const pid = genId('pc');
     await query({
@@ -147,7 +142,7 @@ export function providersRouter() {
     const row = await one({ text: `SELECT * FROM provider_configs WHERE id=$1`, values: [req.params.id] });
     if (!row) return res.status(404).json({ error: 'provider config not found' });
     const patch = req.body || {};
-    const safeBaseUrl = patch.baseUrl !== undefined ? assertSafeBaseUrl(patch.baseUrl) : null;
+    const safeBaseUrl = patch.baseUrl !== undefined ? await assertSafeBaseUrl(patch.baseUrl) : null;
     await query({
       text: `UPDATE provider_configs SET
                label = COALESCE($2, label),
@@ -187,6 +182,9 @@ export function providersRouter() {
     const started = Date.now();
     let ok = false, error = null, detail = '';
     try {
+      // the use-side half of the URL gate: the stored base_url is resolved
+      // and refused if it now points at the server's own network
+      await assertSafeProviderUrl(row.base_url, { resolve: true });
       if (row.capability === 'text') {
         const adapter = createTextAdapter({ providerId: row.provider_id, secret, model: row.model, baseUrl: row.base_url, extra: row.extra || {} });
         const out = await adapter.complete({ messages: [{ role: 'user', content: 'Reply with exactly: ok' }], maxTokens: 10 });

@@ -6,7 +6,7 @@
 //   async execute(stage, ctx) — per-stage work (delegates to shared stages)
 //   async qa(ctx) — mode-specific checks (folded into the qa stage)
 import { requiredCapabilities } from '../domain/modes/manifests.mjs';
-import { engineStatus } from '../engines/registry.mjs';
+import { engineStatus } from '../engines/availability.mjs';
 
 export class ModeHarness {
   static id = 'base';

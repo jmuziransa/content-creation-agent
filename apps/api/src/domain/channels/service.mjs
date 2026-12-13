@@ -3,7 +3,7 @@ import { id as genId} from '../../db/ids.mjs';
 import { getMode, getHarness, getDefaultHarness, durationBounds, capabilityAllowed } from '../modes/manifests.mjs';
 import { PROVIDER_CATALOG } from '../providers/catalog.mjs';
 const CAPABILITIES = Object.keys(PROVIDER_CATALOG);
-import { engineStatus } from '../../engines/registry.mjs';
+import { engineStatus } from '../../engines/availability.mjs';
 import { checkModeRequirements, resolveProvider } from '../providers/registry.mjs';
 import { audit } from '../audit/service.mjs';
 
@@ -13,6 +13,28 @@ import { audit } from '../audit/service.mjs';
 export function slugify(name) {
   const base = String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
   return base || `ch-${Date.now().toString(36)}`;
+}
+
+// Publish windows are "HH:MM" strings, stored verbatim. They were never
+// validated, and an unvalidated value is not harmless: the scheduler does
+// `setUTCHours(h)`, so "99:00" rolled the publish slot four days forward,
+// and the calendar projected its planned events at nonsense times.
+const WINDOW_RE = /^([01]?\d|2[0-3]):([0-5]\d)$/;
+
+export function isValidPublishWindow(window) {
+  return WINDOW_RE.test(String(window).trim());
+}
+
+// The windows that survive validation. An empty result means "nothing
+// usable was given" — the caller decides on the fallback.
+export function validPublishWindows(windows) {
+  if (!Array.isArray(windows)) return [];
+  return windows.filter(isValidPublishWindow).map(w => String(w).trim());
+}
+
+export function publishWindowsOr(windows, fallback) {
+  const clean = validPublishWindows(windows);
+  return clean.length ? clean : fallback;
 }
 
 export async function listChannels({ includeArchived = false } = {}) {
@@ -89,6 +111,14 @@ export async function validateChannelDraft(input) {
       if (rule.aspect && !rule.aspect.includes(aspect_ratio)) errors.push(`${platform} needs ${rule.aspect.join('/')} but ${format} is ${aspect_ratio}`);
       if (rule.maxDuration && max_duration_seconds > rule.maxDuration) {
         warnings.push(`${platform} accepts up to ${rule.maxDuration}s — longer videos get trimmed or split at publish time`);
+      }
+    }
+    // publish windows drive the publish slot; an unusable value silently
+    // moved the slot days away (setUTCHours rolls over)
+    if (fmt.publish_windows !== undefined) {
+      if (!Array.isArray(fmt.publish_windows)) errors.push(`${format} publish_windows must be an array of "HH:MM" strings`);
+      else for (const w of fmt.publish_windows) {
+        if (!isValidPublishWindow(w)) errors.push(`${format} publish window "${w}" is not a valid "HH:MM" time`);
       }
     }
   }
@@ -168,7 +198,7 @@ export async function createChannel(input, { userId, ip } = {}) {
         values: [genId('cf'), channelId, fmt.format, fmt.max_duration_seconds || (fmt.format === 'short' ? 60 : 600),
           fmt.aspect_ratio || (fmt.format === 'short' ? '9:16' : '16:9'),
           'auto', fmt.videos_per_week || 3,
-          JSON.stringify(fmt.publish_windows || (fmt.format === 'short' ? ['09:00', '18:00'] : ['10:00'])),
+          JSON.stringify(publishWindowsOr(fmt.publish_windows, fmt.format === 'short' ? ['09:00', '18:00'] : ['10:00'])),
           Boolean(fmt.shorts_hook)]
       });
       for (const platform of fmt.targets || []) {
@@ -338,7 +368,7 @@ export async function updateChannel(channelId, patch, { userId, ip } = {}) {
                  enabled = TRUE`,
         values: [genId('cf'), channelId, fmt.format, dur, aspect,
           fmt.videos_per_week ?? 3,
-          JSON.stringify(fmt.publish_windows || (fmt.format === 'short' ? ['09:00', '18:00'] : ['10:00'])),
+          JSON.stringify(publishWindowsOr(fmt.publish_windows, fmt.format === 'short' ? ['09:00', '18:00'] : ['10:00'])),
           Boolean(fmt.shorts_hook)]
       });
       if (Array.isArray(fmt.targets)) {

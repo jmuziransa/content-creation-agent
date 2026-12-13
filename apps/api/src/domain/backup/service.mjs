@@ -234,6 +234,18 @@ export async function restoreDatabase({ file = null, dump = null, snapshot = tru
   const ignored = names.filter(name => !existing.has(name));
   if (!targets.length) throw new Error('no table in the dump exists in this database');
 
+  // The restore must not strand the instance with zero owners: the API has
+  // no path that creates an owner role, so a restore whose users rows hold
+  // no `role='owner'` would make every owner-only operation unreachable
+  // until someone edits the database by hand. Refuse here, before any
+  // TRUNCATE.
+  if (targets.includes('users')) {
+    const rows = Array.isArray(tables.users) ? tables.users : [];
+    if (!rows.some(u => u?.role === 'owner')) {
+      throw new Error('refusing to restore: the users table in this dump contains no owner account, and the API cannot create one afterwards');
+    }
+  }
+
   // Pre-restore snapshot: a restore that turns out wrong must be undoable.
   // Written before anything is truncated; refuses to continue if it fails.
   if (snapshot) {

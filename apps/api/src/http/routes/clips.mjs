@@ -49,24 +49,28 @@ export function clipsRouter() {
   const router = Router();
 
   router.get('/status', h(async (req, res) => {
-    res.json({ ...(await clipsToolStatus()), cookies: cookiesStatus() });
+    const channelId = await requireChannelId(req);
+    res.json({ ...(await clipsToolStatus(channelId)), cookies: cookiesStatus(channelId) });
   }));
 
   // ── cookies.txt: upload / status / clear (QA round 2) ─────────────────
-  // One jar for the whole instance = an instance credential, not a per-user
-  // setting; reading and replacing it are admin actions (audit CS-04).
+  // One jar per channel = channel-scoped credential (audit CS-04).
+  // Admin can manage any channel's cookies; editor can manage their channel's.
   router.get('/cookies', requireRole('admin'), h(async (req, res) => {
-    res.json(cookiesStatus());
+    const channelId = await requireChannelId(req);
+    res.json(cookiesStatus(channelId));
   }));
 
   router.post('/cookies', requireRole('admin'), rateLimit({ key: r => `cookies:${r.ip}`, limit: 5, windowMs: 60_000 }),
     h(async (req, res) => {
       if (!req.body || !req.body.length) return res.status(400).json({ error: 'empty file' });
-      res.status(201).json(saveCookies(req.body));
+      const channelId = await requireChannelId(req);
+      res.status(201).json(saveCookies(req.body, channelId));
     }));
 
   router.delete('/cookies', requireRole('admin'), h(async (req, res) => {
-    res.json(clearCookies());
+    const channelId = await requireChannelId(req);
+    res.json(clearCookies(channelId));
   }));
 
   // ── direct video upload (QA round 2, hardened 10 Dec 2026) ────────────

@@ -14,7 +14,7 @@ COPY packages/shared/package.json packages/shared/
 COPY packages/style-engines/package.json packages/style-engines/
 RUN npm ci -w apps/api --omit=dev --no-audit --no-fund
 # The API statically imports the 8 mode engines from the repo-root harnesses/
-# tree (src/engine/index.mjs reaches ../../../../harnesses/*/engine.mjs) —
+# tree (src/engines/registry.mjs reaches ../../../../harnesses/*/engine.mjs) —
 # without this COPY the image booted straight into ERR_MODULE_NOT_FOUND.
 COPY apps/api apps/api
 COPY packages packages

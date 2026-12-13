@@ -29,10 +29,12 @@ jobs:
         run: corepack enable
       - name: Install monorepo
         run: npm ci --no-audit --no-fund
-      - name: Lint everything (api + web + cli + scripts, must pass)
+      - name: Lint everything (api + api tests + web + cli + scripts, must pass)
         # one surface locally and in CI — the old step only linted
-        # apps/api/src while web TS and scripts/ were never linted anywhere
-        run: npx eslint apps/api/src apps/api/scripts apps/web scripts apps/cli/bin --max-warnings=0
+        # apps/api/src while web TS and scripts/ were never linted anywhere.
+        # apps/api/test belongs here too: the test files are the first place
+        # a bad pattern (an unscoped query, a swallowed error) shows up.
+        run: npx eslint apps/api/src apps/api/test apps/api/scripts apps/web scripts apps/cli/bin --max-warnings=0
       - name: Tests (all files, fail-fast)
         run: node --test apps/api/test/contract.test.mjs apps/api/test/features.test.mjs apps/api/test/integration.test.mjs apps/api/test/clips.test.mjs apps/api/test/hardening.test.mjs
         env:
@@ -42,10 +44,34 @@ jobs:
           for f in apps/api/test/*.test.mjs; do
             grep -q "$(basename "$f")" .github/workflows/ci.yml || { echo "✘ $f is not run by CI"; exit 1; }
           done
+          for f in apps/web/test/*.test.ts; do
+            grep -q "apps/web/test/\*.test.ts" .github/workflows/ci.yml || { echo "✘ $f is not run by CI"; exit 1; }
+          done
       - name: Guard: scoped queries must filter by channel (migration-derived)
         run: node scripts/check-tenancy.mjs
       - name: Audit (high and above)
         run: npm audit --audit-level=high
+
+  # Audit TE-07: the suite was API-only — `find apps/web -name '*.test.*'`
+  # returned nothing, so nothing in the web app could fail a build. These
+  # are the pure-logic tests (no browser, no database), run with Node's
+  # built-in type stripping. They need Node >= 22.6, which is why this is
+  # its own job rather than a step in the 20/22 matrix.
+  test-web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Enable corepack (pin npm to npm 11)
+        run: corepack enable
+      - name: Install monorepo
+        run: npm ci --no-audit --no-fund
+      - name: Frontend unit tests
+        run: node --experimental-strip-types --test apps/web/test/*.test.ts
 
   build-web:
     runs-on: ubuntu-latest

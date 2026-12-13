@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { ensureDir } from '../../../engines/ffmpeg.mjs';
+import { ensureDir } from '../../../media/ffmpeg.mjs';
 
 // Image providers (plan §6.1): generate({ prompt, size }) for AI images,
 // stock({ query, perPage }) for stock-only image modes. Every result

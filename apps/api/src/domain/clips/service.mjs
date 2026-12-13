@@ -1,13 +1,13 @@
 import { spawn } from 'node:child_process';
 import { lookup } from 'node:dns/promises';
-import net from 'node:net';
 import fs from 'node:fs';
 import path from 'node:path';
 import { one, query } from '../../db/pool.mjs';
 import { id as genId } from '../../db/ids.mjs';
 import { config } from '../../config.mjs';
 import { mediaUrl } from '../../media/storage.mjs';
-import { writeKineticAss } from '../../engines/captions.mjs';
+import { writeKineticAss } from '../../media/captions.mjs';
+import { isPrivateIp } from '../../security/net.mjs';
 import { audit } from '../audit/service.mjs';
 import { enqueue, abort as abortQueued } from './queue.mjs';
 
@@ -63,16 +63,10 @@ export function parseYouTubeUrl(url) {
   return m ? m[1] : null;
 }
 
-function isPrivateIp(ip) {
-  if (net.isIPv6(ip)) return true; // no reason for yt-dlp to hit v6 loopback/link-local
-  return net.isIPv4(ip) && (
-    /^10\./.test(ip) || /^127\./.test(ip) || /^169\.254\./.test(ip) ||
-    /^192\.168\./.test(ip) || /^172\.(1[6-9]|2\d|3[01])\./.test(ip) ||
-    ip === '0.0.0.0');
-}
-
 // Belt and braces for the day someone widens the allowlist: resolve the host
 // and refuse private/link-local/metadata ranges before invoking yt-dlp.
+// The address rules live in security/net.mjs — one list for every URL the
+// server fetches on a user's behalf (clips, webhooks).
 async function assertPublicHost(hostname) {
   let address;
   try { ({ address } = await lookup(hostname)); } catch {
@@ -81,18 +75,23 @@ async function assertPublicHost(hostname) {
   if (isPrivateIp(address)) throw httpError(400, 'that host is not reachable from this server');
 }
 
-// ── cookies.txt management (QA round 2) ────────────────────────────────────
-// The import already picks up data/yt-cookies.txt automatically (below); these
-// give the UI an upload control + status readout instead of asking people to
-// move files with a shell.
+// ── cookies.txt management (QA round 2, hardened 10 Dec 2026) ───────────────
+// The cookies.txt file is now per-channel (audit CS-04): a channel's YouTube
+// credentials are isolated so a viewer in channel A cannot overwrite the
+// owner's session for channel B. The global file is kept as a fallback for
+// legacy imports that don't specify a channel (upload fallback).
 
-function cookieFile() {
-  return path.join(config.dataDir, 'yt-cookies.txt');
+function cookieFile(channelId) {
+  if (!channelId) {
+    // Legacy fallback: global cookies.txt for uploads without channel context
+    return path.join(config.dataDir, 'yt-cookies.txt');
+  }
+  return path.join(config.dataDir, 'cookies', `${channelId}.txt`);
 }
 
-export function cookiesStatus() {
+export function cookiesStatus(channelId) {
   try {
-    const st = fs.statSync(cookieFile());
+    const st = fs.statSync(cookieFile(channelId));
     if (!st.isFile() || st.size === 0) return { present: false };
     return { present: true, sizeBytes: st.size, updatedAt: st.mtime.toISOString() };
   } catch {
@@ -100,25 +99,26 @@ export function cookiesStatus() {
   }
 }
 
-export function saveCookies(buffer) {
+export function saveCookies(buffer, channelId) {
   const text = String(buffer || '');
   if (!/#\s*Netscape|youtube/i.test(text.slice(0, 4096))) {
     throw httpError(422, 'that does not look like a cookies.txt export (Netscape format, exported from a logged-in browser)');
   }
-  fs.mkdirSync(path.dirname(cookieFile()), { recursive: true });
-  fs.writeFileSync(cookieFile(), buffer);
-  return cookiesStatus();
+  const file = cookieFile(channelId);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, buffer);
+  return cookiesStatus(channelId);
 }
 
-export function clearCookies() {
-  fs.rmSync(cookieFile(), { force: true });
+export function clearCookies(channelId) {
+  fs.rmSync(cookieFile(channelId), { force: true });
   return { present: false };
 }
 
-function ytCookiesArgs() {
+function ytCookiesArgs(channelId) {
   try {
-    fs.accessSync(cookieFile(), fs.constants.R_OK);
-    return ['--cookies', cookieFile()];
+    fs.accessSync(cookieFile(channelId), fs.constants.R_OK);
+    return ['--cookies', cookieFile(channelId)];
   } catch {
     return [];
   }
@@ -630,7 +630,7 @@ async function runImportJob(importId, channelId, opts, signal) {
     await query({ text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ source_imports SET status='processing' WHERE id=$1`, values: [importId] });
     const meta = await runJson(BIN.ytdlp, [
       '--no-playlist', '--skip-download', '--dump-json', '--no-warnings',
-      ...ytCookiesArgs(),
+      ...ytCookiesArgs(channelId),
       '-f', 'bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720][ext=mp4]/best[ext=mp4]/best',
       opts.url
     ], { signal }).catch(() => null);
@@ -646,7 +646,7 @@ async function runImportJob(importId, channelId, opts, signal) {
     fs.mkdirSync(subOut, { recursive: true });
     await run(BIN.ytdlp, [
       '--no-playlist', '--skip-download', '--no-warnings',
-      ...ytCookiesArgs(),
+      ...ytCookiesArgs(channelId),
       '--write-auto-subs', '--write-subs', '--sub-langs', 'en.*,en',
       '--sub-format', 'vtt/srt/best', '--convert-subs', 'vtt',
       '-o', path.join(subOut, 'subs.%(ext)s'),
@@ -662,7 +662,7 @@ async function runImportJob(importId, channelId, opts, signal) {
     await setStage(importId, 'download');
     await run(BIN.ytdlp, [
       '--no-playlist', '--no-warnings',
-      ...ytCookiesArgs(),
+      ...ytCookiesArgs(channelId),
       '-f', 'bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720][ext=mp4]/best[ext=mp4]/best',
       '--merge-output-format', 'mp4',
       '-o', `${base}.%(ext)s`,
@@ -846,7 +846,7 @@ export async function cancelImport(importId, { channelId } = {}) {
 // kill the feature — uploads still work — so the statuses are separate.
 
 let toolCache = null;
-export async function clipsToolStatus() {
+export async function clipsToolStatus(channelId) {
   if (toolCache && Date.now() - toolCache.at < 60_000) return toolCache.value;
   const probe = async (bin, args) => {
     try {
@@ -863,7 +863,8 @@ export async function clipsToolStatus() {
   const value = {
     ok: ytdlp.ok && ffmpeg.ok,
     ytdlp, ffmpeg,
-    egressNote: ytdlp.ok ? null : 'yt-dlp missing — URL imports disabled, direct file uploads still work'
+    egressNote: ytdlp.ok ? null : 'yt-dlp missing — URL imports disabled, direct file uploads still work',
+    cookies: cookiesStatus(channelId)
   };
   toolCache = { at: Date.now(), value };
   return value;

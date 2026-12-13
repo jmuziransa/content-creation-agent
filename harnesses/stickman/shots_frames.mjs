@@ -1,7 +1,7 @@
 import path from 'node:path';
 import fs from 'node:fs';
-import { ensureDir, resolutionFor, encodeFrames } from '../../apps/api/src/engines/ffmpeg.mjs';
-import { rasterizeSvg } from '../../apps/api/src/engines/svg.mjs';
+import { ensureDir, resolutionFor, encodeFrames } from '../../apps/api/src/media/ffmpeg.mjs';
+import { rasterizeSvg } from '../../apps/api/src/media/svg.mjs';
 import { buildTimeline, RENDER_FPS } from './clock.mjs';
 import { characterAt } from './rig.mjs';
 import { takeFor, cameraAt, applyCamera } from './takes.mjs';

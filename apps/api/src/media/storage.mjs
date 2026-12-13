@@ -65,8 +65,16 @@ export function registerMediaRoute(app) {
     if (relative.startsWith('..') || path.isAbsolute(relative)) {
       return res.status(403).json({ error: 'forbidden' });
     }
-    if (!fs.existsSync(abs)) return res.status(404).json({ error: 'media not found' });
-    res.sendFile(abs);
+    // realpath containment: exists() and sendFile() follow symlinks, so a
+    // symlink inside DATA_DIR pointing at /etc/passwd sailed through the
+    // lexical check. Judge the file the OS will actually open.
+    let real;
+    try { real = fs.realpathSync(abs); } catch { return res.status(404).json({ error: 'media not found' }); }
+    const realRel = path.relative(fs.realpathSync.native(config.dataDir), real);
+    if (realRel.startsWith('..') || path.isAbsolute(realRel)) {
+      return res.status(403).json({ error: 'forbidden' });
+    }
+    res.sendFile(real);
   });
 }
 

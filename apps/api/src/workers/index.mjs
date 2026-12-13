@@ -4,6 +4,7 @@ import { runGenerationJob } from '../pipeline/runner.mjs';
 import { executePublishTarget } from '../domain/publishing/planner.mjs';
 import { notify } from '../domain/notifications/service.mjs';
 import { nextSlot } from '../domain/publishing/planner.mjs';
+import { validPublishWindows } from '../domain/channels/service.mjs';
 import { webhookTick } from '../domain/webhooks/service.mjs';
 import { config } from '../config.mjs';
 
@@ -58,7 +59,9 @@ async function failJob(job, err) {
     await notify({
       channelId: job.channel_id, type: 'job_dead', level: 'error',
       title: 'Job dead-lettered',
-      message: `${job.type} job failed ${job.attempts} times: ${String(err.message || err).slice(0, 160)}`
+      message: `${job.type} job failed ${job.attempts} times: ${String(err.message || err).slice(0, 160)}`,
+      // audit IN-06: carry the identifiers the inbox needs to deep-link
+      data: { job_id: job.id, job_type: job.type, production_id: job.payload?.linked_production_id || null }
     });
   } else {
     const backoffMs = Math.min(2 ** job.attempts * 30_000, 3_600_000);
@@ -152,7 +155,7 @@ export async function publishTick() {
 export async function schedulerTick() {
   // 1) publish targets whose scheduled_for is due → publish jobs
   const due = await many({
-    text: `SELECT pt.id, pt.channel_id, c.dry_run
+    text: `SELECT /* unscoped: global scheduler scan — every channel's due targets */ pt.id, pt.channel_id, c.dry_run
            FROM publish_targets pt JOIN channels c ON c.id = pt.channel_id
            WHERE pt.status IN ('queued','scheduled') AND (pt.scheduled_for IS NULL OR pt.scheduled_for <= now())`,
   });
@@ -170,16 +173,29 @@ export async function schedulerTick() {
   }
 
   // 2) generation slots for active channels
-  const channels = await many({
-    text: `SELECT c.*, cf.format, cf.publish_windows, cf.videos_per_week
+  //
+  // The channel's own format configuration is the source of truth here:
+  // which formats are on, when they publish, and how many per week. The
+  // scheduler used to hardcode the publish times ("09:00"/"18:00"/"10:00")
+  // and ignore `publish_windows` and `videos_per_week` entirely, so every
+  // configured schedule was decorative — every video was queued for the
+  // same slot regardless of what the user set.
+  const formatRows = await many({
+    text: `SELECT c.id, c.timezone, c.cost_mode, cf.format, cf.publish_windows, cf.videos_per_week
            FROM channels c
            JOIN channel_formats cf ON cf.channel_id = c.id AND cf.enabled = TRUE
-           WHERE c.status = 'active'`
+           WHERE c.status = 'active'
+           ORDER BY c.id, cf.format`
   });
-  for (const ch of channels) {
+  for (const ch of formatRows) {
+    // An idea made for this format first, a format-agnostic idea second.
+    // An idea for a format this channel does not publish is left alone:
+    // rendering it in another format quietly produces the wrong video.
     const idea = await one({
-      text: `SELECT * FROM content_ideas WHERE channel_id=$1 AND status='new' ORDER BY created_at ASC LIMIT 1`,
-      values: [ch.id]
+      text: `SELECT * FROM content_ideas
+             WHERE channel_id=$1 AND status='new' AND (format=$2 OR format IS NULL OR format='')
+             ORDER BY (format=$2) DESC, created_at ASC LIMIT 1`,
+      values: [ch.id, ch.format]
     });
     if (!idea) continue;
     await enqueueGeneration({ channel: ch, idea });
@@ -192,7 +208,13 @@ export async function schedulerTick() {
 
 async function enqueueGeneration({ channel, idea }) {
   // idempotency: one active generation job per channel+format+idea (plan §13.1)
-  const idem = `${channel.id}|${idea.format || channel.format}|${idea.id}`;
+  //
+  // The format is the idea's own: the old code took it from the joined
+  // channel_formats row, so on a channel with both a short and a long
+  // format a "long" idea was generated as a short — the idea's format was
+  // stored, displayed and then ignored.
+  const format = idea.format || channel.format;
+  const idem = `${channel.id}|${format}|${idea.id}`;
   const existing = await one({
     text: `SELECT /* unscoped: idempotency key embeds the channel scope */ id FROM generation_jobs WHERE idempotency_key=$1 AND status IN ('queued','running')`,
     values: [idem]
@@ -203,17 +225,42 @@ async function enqueueGeneration({ channel, idea }) {
   await query({
     text: `INSERT INTO generation_jobs (id, channel_id, idea_id, format, topic, status, idempotency_key)
            VALUES ($1,$2,$3,$4,$5,'queued',$6)`,
-    values: [gjId, channel.id, idea.id, channel.format, idea.title, idem]
+    values: [gjId, channel.id, idea.id, format, idea.title, idem]
   });
   await query({ text: `UPDATE /* unscoped: id-addressed from a channel-scoped read */ content_ideas SET status='queued' WHERE id=$1`, values: [idea.id] });
 
-  const runAt = nextSlot({ windows: idea.format === 'short' ? ['09:00', '18:00'] : ['10:00'], timezone: channel.timezone });
+  // publish windows: the channel's own, not a hardcoded default. An
+  // unusable window is dropped rather than rolling the slot days away.
+  const windows = validPublishWindows(channel.publish_windows);
+  const usable = windows.length ? windows : (format === 'short' ? ['09:00', '18:00'] : ['10:00']);
+
+  // cadence: videos_per_week spreads the queue across the week. Without
+  // it every pending video landed in the same slot and the whole batch
+  // published together, whatever the user set.
+  const perWeek = Number(channel.videos_per_week) > 0 ? Number(channel.videos_per_week) : (format === 'short' ? 5 : 3);
+  const stepDays = Math.max(1, Math.round(7 / perWeek));
+
+  const pending = await one({
+    text: `SELECT COUNT(*)::int AS n FROM generation_jobs
+           WHERE channel_id=$1 AND format=$2 AND status IN ('queued','running')`,
+    values: [channel.id, format]
+  });
+  // this job is already in the count, so the first one is offset by 0
+  const offset = stepDays * Math.max(0, Number(pending?.n || 0) - 1);
+  const runAt = addDays(nextSlot({ windows: usable, timezone: channel.timezone }), offset);
+
   await enqueue('generate', {
     channel_id: channel.id,
     payload: { generationJobId: gjId },
     runAt
   });
   return gjId;
+}
+
+function addDays(date, days) {
+  const d = new Date(date);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d;
 }
 
 export async function enqueue(type, { channel_id = null, payload = {}, runAt = new Date() } = {}) {
@@ -269,16 +316,32 @@ export async function retentionTick({ logger = console } = {}) {
     values: [artifactDays]
   });
   let files = 0;
+  const removable = [];
   for (const a of stale) {
+    let abs = null;
+    try {
+      const path = await import('node:path');
+      abs = path.resolve(config.dataDir, a.path);
+      // Containment by path.relative, not a string prefix (the same guard
+      // media/storage.mjs uses): a stored path that escapes DATA_DIR must
+      // never be turned into a delete. A prefix check would accept
+      // "/srv/data-evil" for a dataDir of "/srv/data". The row is kept, so
+      // the bad path stays visible instead of being silently forgotten.
+      const rel = path.relative(config.dataDir, abs);
+      if (rel.startsWith('..') || path.isAbsolute(rel)) {
+        logger.warn?.(`[retention] skipped an artifact path outside DATA_DIR: ${a.id}`);
+        continue;
+      }
+    } catch { /* the path could not be resolved — treat the row as stale */ }
+    removable.push(a.id);
     try {
       const fs = await import('node:fs');
-      const path = await import('node:path');
-      const abs = path.join(config.dataDir, a.path);
-      if (fs.existsSync(abs)) { fs.rmSync(abs, { force: true }); files++; }
+      if (abs && fs.existsSync(abs)) { fs.rmSync(abs, { force: true }); files++; }
     } catch { /* file already gone */ }
   }
-  if (stale.length) await query({ text: `DELETE /* unscoped: id-addressed from a channel-scoped read */ FROM artifacts WHERE id = ANY($1::text[])`, values: [stale.map(a => a.id)] });
-  pruned.intermediate_artifacts = stale.length;
+  if (removable.length) await query({ text: `DELETE /* unscoped: id-addressed from a channel-scoped read */ FROM artifacts WHERE id = ANY($1::text[])`, values: [removable] });
+  pruned.intermediate_artifacts = removable.length;
+  pruned.skipped_artifacts = stale.length - removable.length;
 
   // Run dirs hold scene clips and mux temps; finals are copied out to media/
   try {
@@ -314,17 +377,19 @@ async function prune(text, d) {
 
 // ── Main worker loop ───────────────────────────────────────────────────
 export function startWorkers({ logger = console } = {}) {
-  const runLoop = (name, fn, interval, busyRef) => {
-    const busy = { v: false };
+  const runLoop = (name, fn, interval) => {
+    // one loop at a time: a tick that is still running skips the next slot
+    // instead of piling a second copy of the same work on top of it
+    let busy = false;
     const timer = setInterval(async () => {
-      if (busyRef ? busyRef.v : busy.v) return;
-      if (busyRef) busyRef.v = true; else busy.v = true;
+      if (busy) return;
+      busy = true;
       try {
         await fn();
       } catch (err) {
         logger.error?.(`[worker:${name}]`, err.message);
       } finally {
-        if (busyRef) busyRef.v = false; else busy.v = false;
+        busy = false;
       }
     }, interval);
     return timer;

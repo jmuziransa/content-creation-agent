@@ -4,7 +4,7 @@
 
 It logs you into one global dashboard, lets you add channels that each lock a **niche, platforms, formats, one visual mode, one harness, one engine**, and then run that mode's own pipeline — plan → script → narration → render → review → publish — on your own machine. Config and secrets live encrypted in Postgres, never in `.env`. Analytics roll up globally and per channel.
 
-A fork of [darkzOGx/youtube-automation-agent](https://github.com/darkzOGx/youtube-automation-agent) (MIT), rebuilt per the Multi-Channel Studio Plan v3: Turborepo monorepo, Next.js + Turbopack frontend, Express API, Postgres.
+A fork of [darkzOGx/youtube-automation-agent](https://github.com/darkzOGx/youtube-automation-agent) (MIT), rebuilt per the Multi-Channel Studio Plan v3: Turborepo monorepo, Next.js frontend, Express API, Postgres.
 
 ## Quick start (dev, zero keys)
 
@@ -21,6 +21,34 @@ owner@studio.local / studio-demo-2026    (demo sandbox only)
 
 Three demo channels come preloaded (stickman / kinetic / stock-slideshow), each mode-locked, with free providers already configured. Generate a video on any channel — it renders a **real MP4** with narration via Edge-TTS and FFmpeg on your machine, then waits for your review.
 
+### Sharing or previewing a dev session
+
+The API is only bound to loopback (`127.0.0.1:4000`); the web server is what
+the browser talks to, and it proxies `/api/*` server-side. So only one port
+needs exposing.
+
+```bash
+WEB_PORT=3100 npm run dev -w apps/web        # pick a free port (default 3000)
+```
+
+A dev server rejects requests whose `Host` is not trusted, so a tunnel host has
+to be allowed explicitly — otherwise the HTML loads and every `/_next/static`
+chunk 404s, which looks like a blank page:
+
+```bash
+cloudflared tunnel --url http://127.0.0.1:3100 --no-autoupdate
+# → https://<random>.trycloudflare.com
+WEB_PORT=3100 WEB_DEV_ORIGINS="localhost,127.0.0.1,<random>.trycloudflare.com" \
+  npm run dev -w apps/web
+```
+
+Behind TLS the session cookie is issued `Secure` (the API trusts
+`x-forwarded-proto`), and signing out clears it with the same `Domain`/flags it
+was set with. An SSH-based tunnel such as `localhost.run` forwards no
+`x-forwarded-proto` and answers plain HTTP, so prefer a tunnel that reports the
+scheme.
+
+
 ## Production
 
 ```bash
@@ -35,7 +63,7 @@ docker compose up -d api web                  # or run both on the host
 ## The monorepo
 
 ```
-apps/web        Next.js 15 (Turbopack) — landing page, login/setup, global
+apps/web        Next.js 15 — landing page, login/setup, global
                 overview, channel switcher, 8-step channel wizard, pipeline
                 review console, calendar, analytics, mode lock console,
                 guardrails, providers, users, audit, notifications

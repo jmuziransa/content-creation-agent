@@ -1,28 +1,14 @@
 import type { Metadata } from "next";
-import { EB_Garamond, Inter, Geist } from "next/font/google";
 import "./globals.css";
 
-const serif = EB_Garamond({
-  subsets: ["latin"],
-  weight: "400",
-  style: ["normal", "italic"],
-  variable: "--font-serif",
-  display: "swap"
-});
-
-const inter = Inter({
-  subsets: ["latin"],
-  weight: ["400", "500", "700"],
-  variable: "--font-inter",
-  display: "swap"
-});
-
-const geist = Geist({
-  subsets: ["latin"],
-  weight: ["400", "500"],
-  variable: "--font-geist",
-  display: "swap"
-});
+// System font stacks instead of next/font/google (11 Dec 2026): the build
+// fetched three Google Font CSS files at compile time, so every offline,
+// firewalled or rate-limited build environment failed with
+// "Cannot read properties of null (reading '1')" inside @next/font's
+// loader — a network flake that looked like a code bug twice. Self-hosted
+// deploys should not need fonts.googleapis.com to produce a build. The
+// stacks below keep the same visual roles (serif display, Inter-ish UI,
+// mono) with zero external requests.
 
 export const metadata: Metadata = {
   title: "Content Creation Agent",
@@ -32,7 +18,10 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${serif.variable} ${inter.variable} ${geist.variable}`}>
+    <html
+      lang="en"
+      className="[--font-serif:Georgia,'Times_New_Roman',serif] [--font-inter:ui-sans-serif,system-ui,-apple-system,'Segoe_UI',Roboto,'Helvetica_Neue',Arial,sans-serif] [--font-geist:ui-sans-serif,system-ui,-apple-system,'Segoe_UI',Roboto,sans-serif]"
+    >
       <body>{children}</body>
     </html>
   );

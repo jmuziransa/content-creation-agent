@@ -10,7 +10,7 @@ import { MODE_MANIFESTS, getMode, durationBounds } from '../../domain/modes/mani
 import { getHarnessClass } from '../../harness/registry.mjs';
 import { engineStatus } from '../../engines/availability.mjs';
 import { resolveProvider, checkModeRequirements } from '../../domain/providers/registry.mjs';
-import { approveProduction, rejectProduction } from '../../domain/publishing/planner.mjs';
+import { approveProduction, rejectProduction, nextSlot } from '../../domain/publishing/planner.mjs';
 import { channelAnalytics } from '../../domain/analytics/service.mjs';
 import { enqueue } from '../../workers/index.mjs';
 import { mediaUrl, decorateProduction } from '../../media/storage.mjs';
@@ -122,6 +122,8 @@ export function channelsRouter() {
 
   // ── Formats ──────────────────────────────────────────────────────────
   router.get('/:channelId/formats', h(async (req, res) => {
+    const channel = await getChannel(req.params.channelId);
+    if (!channel) return res.status(404).json({ error: 'channel not found' });
     const rows = await many({ text: `SELECT * FROM channel_formats WHERE channel_id=$1 ORDER BY format DESC`, values: [req.params.channelId] });
     // The publish platforms chosen for a format live in their own table.
     // The read used to return only channel_formats, so the settings screen
@@ -137,7 +139,31 @@ export function channelsRouter() {
       if (!byFormat.has(t.format)) byFormat.set(t.format, []);
       byFormat.get(t.format).push(t.platform);
     }
-    res.json({ formats: rows.map(r => ({ ...r, targets: byFormat.get(r.format) || [] })) });
+    // Mode truth for the settings screen: which formats/aspects/durations
+    // the channel's mode ACTUALLY allows, plus each platform's live status.
+    // The form used to offer short+long and all aspects to every mode, so
+    // kinetic (short-only) channels could "save" a long format the API
+    // silently dropped, and TikTok/X/Instagram targets looked publishable
+    // when their adapters are not live.
+    const mode = getMode(channel.mode_id);
+    res.json({
+      formats: rows.map(r => ({ ...r, targets: byFormat.get(r.format) || [] })),
+      mode: mode ? {
+        id: mode.id,
+        formats: mode.formats,
+        aspectRatios: mode.aspectRatios,
+        duration: mode.duration
+      } : null,
+      timezone: channel.timezone || 'UTC',
+      platforms: Object.entries(PLATFORM_RULES).map(([id, rule]) => ({
+        id,
+        label: rule.label,
+        live: Boolean(rule.live),
+        aspect: rule.aspect || null,
+        maxDuration: rule.maxDuration || null,
+        note: rule.note || null
+      }))
+    });
   }));
 
   router.put('/:channelId/formats', requireRole('admin'), h(async (req, res) => {
@@ -233,6 +259,12 @@ export function channelsRouter() {
   router.post('/:channelId/test-render', requireRole('editor'), h(async (req, res) => {
     const channel = await getChannel(req.params.channelId);
     if (!channel) return res.status(404).json({ error: 'channel not found' });
+    // A clips-mode channel has no generative pipeline to prove — its
+    // "test" is importing a source video. Say so instead of queueing a
+    // generation job its engine refuses to run.
+    if (channel.mode_id === 'clips') {
+      return res.status(422).json({ error: 'this channel is in Clip Studio mode — import a source video on the Clips page to see its output' });
+    }
     // The proof render used to hardcode "short", so on a channel that only
     // publishes long form the job died in the worker with "format short not
     // configured for channel" — the one screen meant to prove the setup
@@ -295,6 +327,13 @@ export function channelsRouter() {
     const channel = await getChannel(req.params.channelId);
     if (!channel) return res.status(404).json({ error: 'channel not found' });
     if (channel.status !== 'active') return res.status(409).json({ error: `channel is ${channel.status}; activate it first` });
+    // Clips mode: no generative pipeline exists on this channel — its
+    // output comes from source-video imports (each cut becomes a
+    // production). Queuing a generation job would land on an engine that
+    // refuses to run it; refuse here with the honest pointer instead.
+    if (channel.mode_id === 'clips') {
+      return res.status(422).json({ error: 'this channel is in Clip Studio mode — its videos come from importing source material on the Clips page, not from generation' });
+    }
 
     const { ideaId, topic, description = '', format = null } = req.body || {};
     let idea = null;
@@ -530,10 +569,15 @@ export function channelsRouter() {
         const perWeekCount = perWeek[format] || 3;
         const stepDays = Math.max(1, Math.round(7 / Math.max(1, perWeekCount)));
         list.forEach((idea, idx) => {
-          const d = new Date(base.getTime() + idx * stepDays * 86400_000);
-          const [h, m] = String(ws[idx % ws.length] || '10:00').split(':').map(Number);
-          d.setUTCHours(h || 10, m || 0, 0, 0);
-          planned.push({ id: `plan_${idea.id}`, title: idea.title, format, status: idea.status, scheduled_for: d.toISOString() });
+          // projected in the channel's timezone with the SAME nextSlot the
+          // scheduler uses, so the calendar shows the slot the idea will
+          // actually get (it used to flatly read the window as UTC).
+          const slot = nextSlot({
+            windows: [ws[idx % ws.length] || '10:00'],
+            timezone: channel?.timezone || 'UTC',
+            from: new Date(base.getTime() + idx * stepDays * 86400_000)
+          });
+          planned.push({ id: `plan_${idea.id}`, title: idea.title, format, status: idea.status, scheduled_for: slot.toISOString() });
         });
       }
     }

@@ -111,6 +111,25 @@ export const MODE_MANIFESTS = [
     qa: ['audio_sync', 'deterministic_scene', 'duration_match', 'caption_safe_area'],
     disclosure: { syntheticMedia: false },
     costProfile: 'free'
+  },
+  {
+    // The Clip Studio mode (user call, 11 Dec 2026): the opposite of the
+    // seven generative modes — an existing video goes in, cuts come out.
+    // Capabilities are deliberately 'optional' everywhere: text/tts are
+    // only ever used for optional title polish, and image/video/music are
+    // structurally absent (the source video IS the visual). A channel in
+    // this mode is a clipper, not a generator — the product cut.
+    id: 'clips',
+    label: 'Clip Studio',
+    description: 'Paste a source video (YouTube link or upload) — the channel transcribes, scores and cuts clip moments. Every cut becomes a reviewable production.',
+    formats: ['short'],
+    aspectRatios: ['9:16', '16:9', '1:1'],
+    duration: { short: [5, 180] },
+    capabilities: { text: 'optional', tts: 'optional', image: 'forbidden', video: 'optional', music: 'forbidden', render: 'required' },
+    harnesses: [{ id: 'clips', engine: 'ffmpeg', paid: false, default: true }],
+    qa: ['audio_sync', 'duration_match', 'caption_safe_area'],
+    disclosure: { syntheticMedia: false },
+    costProfile: 'free'
   }
 ];
 

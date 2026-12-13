@@ -15,6 +15,9 @@
     "moduleResolution": "bundler",
     "resolveJsonModule": true,
     "isolatedModules": true,
+    // the test files import stage modules with explicit .ts extensions
+    // (node:test style) — allow it under noEmit (app code stays extensionless)
+    "allowImportingTsExtensions": true,
     "jsx": "preserve",
     "incremental": true,
     "plugins": [

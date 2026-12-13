@@ -23,7 +23,7 @@ import { enqueue, abort as abortQueued } from './queue.mjs';
 // scorer (per-second density, own-distribution pace, intro/sign-off
 // exclusion, timeline diversity).
 
-const BIN = {
+export const BIN = {
   ytdlp: process.env.YTDLP_BIN || findBin('yt-dlp'),
   ffmpeg: process.env.FFMPEG_BIN || findBin('ffmpeg'),
   ffprobe: process.env.FFPROBE_BIN || findBin('ffprobe')
@@ -115,7 +115,7 @@ export function clearCookies(channelId) {
   return { present: false };
 }
 
-function ytCookiesArgs(channelId) {
+export function ytCookiesArgs(channelId) {
   try {
     fs.accessSync(cookieFile(channelId), fs.constants.R_OK);
     return ['--cookies', cookieFile(channelId)];
@@ -128,7 +128,7 @@ function botCheckError(stderr) {
   return /Sign in to confirm|not a bot|cookies-from-browser|HTTP Error 429|Too Many Requests/i.test(String(stderr || ''));
 }
 
-function findBin(name) {
+export function findBin(name) {
   const candidates = [`/home/z/.venv/bin/${name}`, `/usr/local/bin/${name}`, `/usr/bin/${name}`];
   for (const c of candidates) {
     try { fs.accessSync(c, fs.constants.X_OK); return c; } catch { /* keep looking */ }
@@ -451,7 +451,7 @@ export function pickClipWindows(args) {
 
 // deterministic clip titles (NF-21 lite): no provider needed, the top
 // sentence of the window becomes the title and the opening words the hook
-function clipTitleFor(w) {
+export function clipTitleFor(w) {
   const first = String(w.text || '').split(/(?<=[.!?])\s+/)[0] || String(w.text || '');
   const title = first.replace(/\s+/g, ' ').trim().slice(0, 60).replace(/[,;:\s]+$/, '');
   const hook = String(w.text || '').trim().split(/\s+/).slice(0, 8).join(' ');
@@ -460,7 +460,7 @@ function clipTitleFor(w) {
 
 // ── FFmpeg cutting ──────────────────────────────────────────────────────────
 
-function cutClip({ source, start, end, out, vertical, cwd }) {
+export function cutClip({ source, start, end, out, vertical, cwd }) {
   const args = ['-y', '-ss', String(Math.max(0, start - 0.15)), '-to', String(end + 0.2), '-i', source];
   if (vertical) {
     args.push(
@@ -476,7 +476,7 @@ function cutClip({ source, start, end, out, vertical, cwd }) {
   return run(BIN.ffmpeg, args, { timeoutMs: 10 * 60_000, cwd });
 }
 
-function extractThumbnail({ source, at, out, cwd }) {
+export function extractThumbnail({ source, at, out, cwd }) {
   return run(BIN.ffmpeg, [
     '-y', '-ss', String(at), '-i', source, '-frames:v', '1', '-vf', 'scale=360:-2', out
   ], { timeoutMs: 60_000, cwd });
@@ -485,7 +485,7 @@ function extractThumbnail({ source, at, out, cwd }) {
 // burned captions (NF-02): the ASS generators the long-form pipeline already
 // uses, applied to the clip span. Proper subs get kinetic karaoke; auto-
 // captions (no punctuation, coarse timing) get block captions instead.
-function burnCaptions({ clipPath, cues, start, end, cwd, base }) {
+export function burnCaptions({ clipPath, cues, start, end, cwd, base }) {
   const words = wordsFromCues(cues)
     .filter(w => w.start >= start - 0.05 && w.end <= end + 0.05)
     .map(w => ({ ...w, start: w.start - start, end: w.end - start, word: w.word.replace(/[.,;:]+$/, '') }))
@@ -708,14 +708,26 @@ async function runImportJob(importId, channelId, opts, signal) {
   const vertical = opts.variant === 'vertical';
   const relDir = path.relative(config.dataDir, dir);
   let cut = 0, failed = 0;
+  const clipsForProduction = []; // rows the clips-mode channel turns into reviewable productions
   for (const w of windows) {
     throwIfAborted();
     const clipId = genId('clip');
     try {
       await cutClip({ source: sourcePath, start: w.start, end: w.end, out: `${clipId}.mp4`, vertical, cwd: dir });
       const clipAbs = path.join(dir, `${clipId}.mp4`);
+      let captionError = null;
       if (cues.length && opts.burnCaptions !== false) {
-        await burnCaptions({ clipPath: clipAbs, cues, start: w.start, end: w.end, cwd: dir, base: clipId }).catch(() => {});
+        // Step 4 (11 Dec 2026 round): a failed caption burn used to be
+        // swallowed entirely (.catch(() => {})) — the clip shipped with no
+        // captions while still looking successful. The failure is recorded
+        // on the clip row now (and surfaces in QA for clips-mode
+        // productions); the clip itself survives, honestly labelled.
+        try {
+          const burned = await burnCaptions({ clipPath: clipAbs, cues, start: w.start, end: w.end, cwd: dir, base: clipId });
+          if (!burned) captionError = 'too few caption words in this span';
+        } catch (e) {
+          captionError = String(e?.message || e).slice(0, 200);
+        }
       }
       const thumbRel = `${relDir}${path.sep}${clipId}.jpg`;
       await extractThumbnail({ source: sourcePath, at: w.start + 1, out: `${clipId}.jpg`, cwd: dir })
@@ -730,6 +742,17 @@ async function runImportJob(importId, channelId, opts, signal) {
           vertical ? 'vertical' : 'source',
           `${relDir}${path.sep}${clipId}.mp4`, fs.existsSync(path.join(dir, `${clipId}.jpg`)) ? thumbRel : null,
           title, hook, w.breakdown ? JSON.stringify(w.breakdown) : null]
+      });
+      if (captionError) {
+        await query({
+          text: `UPDATE source_clips SET score_breakdown = jsonb_set(COALESCE(score_breakdown,'{}'::jsonb), '{captionError}', to_jsonb($2::text))
+                 WHERE id=$1`,
+          values: [clipId, captionError]
+        }).catch(() => {});
+      }
+      clipsForProduction.push({
+        id: clipId, title, hook, score: Number(Number(w.score || 0).toFixed(2)), reason: reasonFor(w),
+        captionError, duration: w.end - w.start, text: String(w.text || '').slice(0, 2000)
       });
       cut++;
     } catch (e) {
@@ -754,6 +777,19 @@ async function runImportJob(importId, channelId, opts, signal) {
       .catch(() => {});
   }
   await setStage(importId, 'done');
+
+  // ── Clips MODE: every cut becomes a reviewable production ────────────
+  // A channel locked in the 'clips' mode is a clipper, not a generator:
+  // its whole output is this import pipeline, so the cuts flow straight
+  // into the same review/approve/publish machinery the other modes use.
+  // The trap this avoids: copying the cutting code into a harness while
+  // still writing bare source_clips rows that nothing ever reviews.
+  const ch = await one({ text: `SELECT mode_id FROM channels WHERE id=$1`, values: [channelId] });
+  if (ch?.mode_id === 'clips') {
+    const { createClipProductions } = await import('./clips-mode.mjs');
+    await createClipProductions({ channelId, importId, clips: clipsForProduction,
+      sourceTitle: title, sourceUrl: opts.url, lang });
+  }
 }
 
 function reasonFor(w) {

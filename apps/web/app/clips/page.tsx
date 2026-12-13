@@ -76,12 +76,22 @@ function ClipStudio() {
 
   const [url, setUrl] = useState("");
   const [count, setCount] = useState(5);
-  const [minDur, setMinDur] = useState(15);
-  const [maxDur, setMaxDur] = useState(60);
-  const [variant, setVariant] = useState("vertical");
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+
+  // Format comes from the CHANNEL, not the form (user call, 11 Dec 2026):
+  // the old form was a second settings system — clip count, min/max length
+  // and vertical/source sat next to the URL and ignored the channel's
+  // own format duration/aspect. Now the channel's short format is the
+  // single source: cut length is clamped to its max duration and the
+  // variant follows its aspect ratio. The form keeps only "which video"
+  // and "how many".
+  const selectedChannel = channels.find(c => c.id === channelId);
+  const isClipsMode = selectedChannel?.mode_id === "clips";
+  const shortFormat = (selectedChannel?.formats || []).find((f: any) => f.format === "short" && f.enabled !== false);
+  const channelMax = Number(shortFormat?.max_duration_seconds) || 60;
+  const channelVertical = String(shortFormat?.aspect_ratio || "9:16") === "9:16";
 
   // poll the list while anything is running — one shared interval per data
   // key, paused when the tab is hidden (audit WE-02: an idle tab used to
@@ -90,15 +100,18 @@ function ClipStudio() {
   const anyRunning = runningCount > 0;
   usePollSubscription(listPath, anyRunning ? 4000 : 0, refresh);
 
-  // the URL stays in the form after submit (QA round 2) — a failed import is
-  // common with YouTube bot checks, and retyping the link was pure friction.
   async function submit() {
     setBusy(true);
     setErr(null);
     try {
       await api("/api/clips", {
         method: "POST",
-        body: JSON.stringify({ url, channelId, count, min_duration: minDur, max_duration: maxDur, variant })
+        body: JSON.stringify({
+          url, channelId, count,
+          min_duration: 15,
+          max_duration: Math.min(60, channelMax),
+          variant: channelVertical ? "vertical" : "source"
+        })
       });
       refresh();
     } catch (e: any) {
@@ -123,9 +136,9 @@ function ClipStudio() {
           "content-type": "application/octet-stream",
           "x-filename": file.name,
           "x-clip-count": String(count),
-          "x-clip-min-duration": String(minDur),
-          "x-clip-max-duration": String(maxDur),
-          "x-clip-variant": variant
+          "x-clip-min-duration": "15",
+          "x-clip-max-duration": String(Math.min(60, channelMax)),
+          "x-clip-variant": channelVertical ? "vertical" : "source"
         }
       });
       refresh();
@@ -195,30 +208,37 @@ function ClipStudio() {
           </button>
         </div>
 
-        <div className="grid sm:grid-cols-4 gap-4 mt-5">
-          <div>
-            <label className="t-caption block">Clips</label>
+        {/* Channel format drives the cuts (user call, 11 Dec 2026): clip
+            length follows the channel's short-format max, output follows its
+            aspect ratio. The form keeps only which video + how many. */}
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2 mt-4">
+          <label className="flex items-center gap-2">
+            <span className="t-caption">Clips</span>
             <input type="number" min={1} max={10} value={count}
-              onChange={e => setCount(Number(e.target.value))} className="input mt-1 w-full" />
-          </div>
-          <div>
-            <label className="t-caption block">Min length (s)</label>
-            <input type="number" min={5} max={120} value={minDur}
-              onChange={e => setMinDur(Number(e.target.value))} className="input mt-1 w-full" />
-          </div>
-          <div>
-            <label className="t-caption block">Max length (s)</label>
-            <input type="number" min={10} max={180} value={maxDur}
-              onChange={e => setMaxDur(Number(e.target.value))} className="input mt-1 w-full" />
-          </div>
-          <div>
-            <label className="t-caption block">Output</label>
-            <select value={variant} onChange={e => setVariant(e.target.value)} className="input mt-1 w-full">
-              <option value="vertical">9:16 vertical (blurred pad)</option>
-              <option value="source">Keep source aspect</option>
-            </select>
-          </div>
+              onChange={e => setCount(Number(e.target.value))} className="input w-20" />
+          </label>
+          <span className="t-caption text-ink-subdued">
+            cut length ≤ {Math.min(60, channelMax)}s and {channelVertical ? "9:16 vertical" : "source aspect"} —
+            from {selectedChannel ? `${selectedChannel.name}'s short format` : "the channel's short format"}
+          </span>
         </div>
+
+        {isClipsMode && (
+          <div className="tile p-4 mt-4 border-ok">
+            <p className="t-body-md text-white">This channel is in Clip Studio mode — every cut becomes a production.</p>
+            <p className="t-caption mt-1">
+              Each clip lands on the channel&apos;s Pipeline with real QA (duration, captions) as a reviewable
+              production: approve it there and it publishes through the channel&apos;s own platforms and windows.
+            </p>
+          </div>
+        )}
+        {!isClipsMode && (
+          <p className="t-caption text-ink-subdued mt-4">
+            This channel is a {String(selectedChannel?.mode_id || "").replace(/_/g, " ")} channel — cuts stay in this
+            studio as scored files. Lock the channel into Clip Studio mode (channel Settings → Mode &amp; Engine) to
+            make every cut a reviewable, publishable production.
+          </p>
+        )}
 
         {err && <p id="clip-import-error" role="alert" className="t-body-md text-error mt-4">{err}</p>}
 

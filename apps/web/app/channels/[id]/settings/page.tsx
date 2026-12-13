@@ -8,8 +8,13 @@ import { api, useApi, fmt } from "@/lib/api";
 
 // Channel settings — everything configurable for one channel, split into
 // categories (was: Basics page + Mode page + Guardrails page).
+//
+// Feature flags were removed from this page (11 Dec 2026 round): nothing in
+// the runner, the clip pipeline or this web app reads channel_feature_flags,
+// so the panel could turn nothing on or off — a control that lies. The API
+// routes stay for scripts and future features.
 
-const SECTIONS = ["basics", "mode", "formats", "guardrails", "platforms", "flags", "clone"] as const;
+const SECTIONS = ["basics", "mode", "formats", "guardrails", "platforms", "clone"] as const;
 type Section = typeof SECTIONS[number];
 const SECTION_LABELS: Record<Section, string> = {
   basics: "Basics",
@@ -17,7 +22,6 @@ const SECTION_LABELS: Record<Section, string> = {
   formats: "Formats",
   guardrails: "Guardrails",
   platforms: "Platforms",
-  flags: "Feature flags",
   clone: "Clone"
 };
 
@@ -48,7 +52,6 @@ export default function ChannelSettingsPage({ params }: { params: Promise<{ id: 
               {section === "formats" && <Formats channelId={id} />}
               {section === "guardrails" && <Guardrails channelId={id} />}
               {section === "platforms" && <Platforms channelId={id} />}
-              {section === "flags" && <Flags channelId={id} />}
               {section === "clone" && <Clone channelId={id} channel={channel} />}
             </div>
           </div>
@@ -61,8 +64,19 @@ export default function ChannelSettingsPage({ params }: { params: Promise<{ id: 
 /* ── Basics ─────────────────────────────────────────────────────────── */
 
 function Basics({ channelId, channel }: { channelId: string; channel: any }) {
-  const [patch, setPatch] = useState({ name: channel.name, description: channel.description || "" });
+  // Language, timezone, CTA and banned topics are all read by the pipeline
+  // (script prompt vars, publish-window resolution) but were never on this
+  // form — the settings existed only through the API. brand carries
+  // voice/cta/bannedTopics/vibe; gates live in Guardrails.
+  const [patch, setPatch] = useState({
+    name: channel.name,
+    description: channel.description || "",
+    language: channel.language || "en",
+    timezone: channel.timezone || "UTC"
+  });
   const [status, setStatus] = useState(channel.status);
+  const [cta, setCta] = useState(channel.brand?.cta || "");
+  const [banned, setBanned] = useState(String(channel.brand?.bannedTopics || ""));
   const [saved, setSaved] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -70,33 +84,81 @@ function Basics({ channelId, channel }: { channelId: string; channel: any }) {
     setSaved(null);
     setError(null);
     try {
-      await api(`/api/channels/${channelId}`, { method: "PATCH", body: JSON.stringify({ ...patch, status }) });
+      await api(`/api/channels/${channelId}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          ...patch, status,
+          brand: {
+            ...(channel.brand || {}),
+            cta: cta.trim() || null,
+            bannedTopics: banned.split(",").map(s => s.trim()).filter(Boolean).join(",") || null
+          }
+        })
+      });
       setSaved("Saved.");
     } catch (e: any) { setError(e.message); }
   }
 
   return (
-    <div className="card p-6">
-      <h2 className="t-heading-md">Basics</h2>
-      <div className="flex flex-col gap-4 mt-5">
-        <label className="flex flex-col gap-1.5">
-          <span className="t-caption">Name</span>
-          <input className="field" value={patch.name} onChange={e => setPatch({ ...patch, name: e.target.value })} />
-        </label>
-        <label className="flex flex-col gap-1.5">
-          <span className="t-caption">Description</span>
-          <textarea className="field" rows={2} value={patch.description} onChange={e => setPatch({ ...patch, description: e.target.value })} />
-        </label>
-        <label className="flex flex-col gap-1.5 max-w-56">
-          <span className="t-caption">Status</span>
-          <select className="field" value={status} onChange={e => setStatus(e.target.value)}>
-            {["active", "paused", "draft", "archived"].map(s => <option key={s}>{s}</option>)}
-          </select>
-        </label>
-        <div className="flex items-center gap-4">
-          <button className="btn-primary" onClick={save}>Save changes</button>
-          {saved && <span className="t-caption text-ok">{saved}</span>}
-          {error && <span role="alert" className="t-caption text-error">{error}</span>}
+    <div className="flex flex-col gap-6">
+      <div className="card p-6">
+        <h2 className="t-heading-md">Basics</h2>
+        <div className="flex flex-col gap-4 mt-5">
+          <label className="flex flex-col gap-1.5">
+            <span className="t-caption">Name</span>
+            <input className="field" value={patch.name} onChange={e => setPatch({ ...patch, name: e.target.value })} />
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className="t-caption">Description</span>
+            <textarea className="field" rows={2} value={patch.description} onChange={e => setPatch({ ...patch, description: e.target.value })} />
+          </label>
+          <div className="grid sm:grid-cols-2 gap-4">
+            <label className="flex flex-col gap-1.5">
+              <span className="t-caption">Language (drives the script writer)</span>
+              <select className="field" value={patch.language} onChange={e => setPatch({ ...patch, language: e.target.value })}>
+                {[["en", "English"], ["de", "German"], ["es", "Spanish"], ["fr", "French"], ["pt-BR", "Portuguese (BR)"], ["hi", "Hindi"], ["ja", "Japanese"]].map(([v, l]) => (
+                  <option key={v} value={v}>{l}</option>
+                ))}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1.5">
+              <span className="t-caption">Timezone (publish windows run on it)</span>
+              <select className="field" value={patch.timezone} onChange={e => setPatch({ ...patch, timezone: e.target.value })}>
+                {["UTC", "Europe/Berlin", "Europe/London", "America/New_York", "America/Chicago", "America/Los_Angeles", "Asia/Tokyo", "Asia/Kolkata", "Australia/Sydney"].map(tz => (
+                  <option key={tz}>{tz}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <label className="flex flex-col gap-1.5 max-w-56">
+            <span className="t-caption">Status</span>
+            <select className="field" value={status} onChange={e => setStatus(e.target.value)}>
+              {["active", "paused", "draft", "archived"].map(s => <option key={s}>{s}</option>)}
+            </select>
+          </label>
+          <div className="flex items-center gap-4">
+            <button className="btn-primary" onClick={save}>Save changes</button>
+            {saved && <span className="t-caption text-ok">{saved}</span>}
+            {error && <span role="alert" className="t-caption text-error">{error}</span>}
+          </div>
+        </div>
+      </div>
+
+      <div className="card p-6">
+        <h2 className="t-heading-md">Brand &amp; rules</h2>
+        <p className="t-caption mt-1">
+          Both fields feed the script writer directly: the CTA lands at the end of every script,
+          and a banned topic is refused before any paid call and re-checked at QA.
+        </p>
+        <div className="flex flex-col gap-4 mt-5">
+          <label className="flex flex-col gap-1.5">
+            <span className="t-caption">Call to action (appended to every script)</span>
+            <input className="field" placeholder="e.g. Subscribe for a new deep dive every Tuesday" value={cta} onChange={e => setCta(e.target.value)} />
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className="t-caption">Banned topics (comma-separated — refused before generation)</span>
+            <input className="field" placeholder="e.g. politics, crypto, tragedy" value={banned} onChange={e => setBanned(e.target.value)} />
+          </label>
         </div>
       </div>
     </div>
@@ -232,26 +294,99 @@ function ModeEngine({ channelId }: { channelId: string }) {
 /* ── Guardrails (cost + quality gates) ───────────────────────────────── */
 
 function Guardrails({ channelId }: { channelId: string }) {
-  const { data } = useApi<any>(`/api/channels/${channelId}/guardrails`);
+  const { data, refresh } = useApi<any>(`/api/channels/${channelId}/guardrails`);
   const spend = data?.spend || [];
   const journal = data?.journal || [];
   const totalSpend = spend.reduce((a: number, s: any) => a + Number(s.spent || 0), 0);
   const cap = data?.monthlyBudgetCap;
+
+  // The panel used to be a read-only mirror: every value it showed was
+  // enforced by the pipeline (caps before every paid call, $0 mode in the
+  // provider registry, dry-run in the publish adapter, gates at QA and
+  // approval) but NONE of them could be changed here — the honest controls
+  // lived only in the API. Editing goes through PATCH /api/channels/:id,
+  // which validates each field, and the stats stay read-only truth.
+  const [draft, setDraft] = useState<any | null>(null);
+  useEffect(() => { setDraft(null); }, [data]);
+  const working = draft ?? {
+    monthlyBudgetCap: data?.monthlyBudgetCap ?? "",
+    perVideoCap: data?.perVideoCap ?? "",
+    costMode: data?.costMode || "standard",
+    dryRun: Boolean(data?.dryRun),
+    gates: {
+      approvalRequired: data?.gates?.approvalRequired !== false,
+      factReview: Boolean(data?.gates?.factReview),
+      mediaRights: Boolean(data?.gates?.mediaRights),
+      aiDisclosure: data?.gates?.aiDisclosure || "auto"
+    }
+  };
+  const [saved, setSaved] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  async function save() {
+    setSaving(true);
+    setSaved(null);
+    setError(null);
+    try {
+      await api(`/api/channels/${channelId}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          monthly_budget_cap: working.monthlyBudgetCap === "" ? null : Number(working.monthlyBudgetCap),
+          per_video_cap: working.perVideoCap === "" ? null : Number(working.perVideoCap),
+          cost_mode: working.costMode,
+          dry_run: Boolean(working.dryRun),
+          gates: {
+            approvalRequired: Boolean(working.gates.approvalRequired),
+            factReview: Boolean(working.gates.factReview),
+            mediaRights: Boolean(working.gates.mediaRights),
+            aiDisclosure: working.gates.aiDisclosure
+          }
+        })
+      });
+      setDraft(null);
+      setSaved("Saved.");
+      refresh();
+    } catch (e: any) { setError(e.message); }
+    finally { setSaving(false); }
+  }
+
+  const set = (patch: any) => setDraft({ ...working, ...patch });
+  const setGate = (k: string, v: any) => set({ gates: { ...working.gates, [k]: v } });
 
   return (
     <div className="flex flex-col gap-6">
       <div className="card p-6">
         <div className="flex items-center justify-between flex-wrap gap-3">
           <h2 className="t-heading-md">Cost guardrails</h2>
-          <span className={`chip ${data?.costMode === "$0" ? "chip-lime" : "chip-ok"}`}>
-            {data?.costMode === "$0" ? "$0 mode — paid calls refused" : "standard"}
-          </span>
+          <select
+            className="field w-44"
+            aria-label="Cost mode"
+            value={working.costMode}
+            onChange={e => set({ costMode: e.target.value })}
+          >
+            <option value="standard">standard — paid providers allowed</option>
+            <option value="$0">$0 mode — paid calls refused</option>
+          </select>
         </div>
         <div className="grid sm:grid-cols-3 gap-4 mt-5">
-          <Stat label="Spend · 30d" value={`$${totalSpend.toFixed(2)}`} />
-          <Stat label="Monthly cap" value={cap ? `$${cap}` : "none"} />
-          <Stat label="Per-video cap" value={data?.perVideoCap ? `$${data.perVideoCap}` : "none"} />
+          <Stat label="Spend · 30d (read-only)" value={`$${totalSpend.toFixed(2)}`} />
+          <label className="flex flex-col gap-1.5">
+            <span className="t-caption">Monthly cap (USD, blank = none)</span>
+            <input className="field" type="number" min="0" step="0.01" placeholder="none"
+              value={working.monthlyBudgetCap}
+              onChange={e => set({ monthlyBudgetCap: e.target.value })} />
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className="t-caption">Per-video cap (USD, blank = none)</span>
+            <input className="field" type="number" min="0" step="0.01" placeholder="none"
+              value={working.perVideoCap}
+              onChange={e => set({ perVideoCap: e.target.value })} />
+          </label>
         </div>
+        <p className="t-caption mt-3">
+          Caps are checked BEFORE every paid provider call — a cap that only shows in the journal is a receipt, not a limit.
+        </p>
         {cap && (
           <div className="mt-5">
             <div className="flex justify-between t-caption">
@@ -278,27 +413,58 @@ function Guardrails({ channelId }: { channelId: string }) {
       </div>
 
       <div className="card p-6">
-        <h2 className="t-heading-md">Quality & review gates</h2>
-        <p className="t-caption mt-1">Autonomy never skips these — even in full-auto.</p>
+        <h2 className="t-heading-md">Quality &amp; review gates</h2>
+        <p className="t-caption mt-1">
+          These are enforced — never skipped, even in full-auto. Turning a gate off removes that check for this channel only.
+        </p>
         <div className="grid sm:grid-cols-2 gap-3 mt-4">
-          {[
-            ["approvalRequired", "Human approval before publish"],
-            ["factReview", "Fact review (claims → sources)"],
-            ["mediaRights", "Media rights confirmation"],
-            ["aiDisclosure", `AI disclosure: ${data?.gates?.aiDisclosure || "auto"}`]
-          ].map(([key, label]) => (
-            <div key={key} className="tile p-4 flex items-center gap-3">
-              {/* audit WE-06: the dot is not the only signal — the gate's
-                  state is written out as well. */}
-              <span role="img" aria-label={data?.gates?.[key] ? "enabled" : "disabled"} className={`w-2 h-2 rounded-full ${data?.gates?.[key] ? "bg-ok" : "bg-hairline-warm"}`} />
-              <span className="t-body-md text-on-canvas-subdued">{label}</span>
-              <span className="sr-only">{data?.gates?.[key] ? "— enabled" : "— disabled"}</span>
-            </div>
+          {([
+            ["approvalRequired", "Human approval before publish", "ON: every production waits for your review. OFF: QA-passed videos are auto-approved and queued to the channel's publish windows."],
+            ["factReview", "Fact review (claims → sources)", "Marks the production's claims as human-verified when you approve it."],
+            ["mediaRights", "Media rights confirmation", "QA fails when a scene's visual has no license/source record."]
+          ] as const).map(([key, label, hint]) => (
+            <label key={key} className="tile p-4 flex items-start gap-3 cursor-pointer">
+              <input
+                type="checkbox"
+                className="mt-1"
+                checked={Boolean(working.gates[key])}
+                onChange={e => setGate(key, e.target.checked)}
+              />
+              <span>
+                <span className="t-body-md text-on-canvas-subdued block">{label}</span>
+                <span className="t-caption mt-1 block">{hint}</span>
+              </span>
+            </label>
           ))}
+          <label className="tile p-4 flex flex-col gap-2">
+            <span className="t-body-md text-on-canvas-subdued">AI disclosure</span>
+            <select className="field" value={working.gates.aiDisclosure} onChange={e => setGate("aiDisclosure", e.target.value)}>
+              <option value="auto">auto — labelled by the mode manifest</option>
+              <option value="always">always — disclose on every video</option>
+              <option value="never">never</option>
+            </select>
+          </label>
         </div>
-        <div className="tile p-4 mt-4 flex items-center gap-3">
-          <span role="img" aria-label={data?.dryRun ? "dry-run on" : "dry-run off"} className={`w-2 h-2 rounded-full ${data?.dryRun ? "bg-warn" : "bg-hairline-warm"}`} />
-          <span className="t-body-md text-on-canvas-subdued">Dry-run publishing {data?.dryRun ? "ON — no real uploads" : "off"}</span>
+        <label className="tile p-4 mt-4 flex items-start gap-3 cursor-pointer">
+          <input
+            type="checkbox"
+            className="mt-1"
+            checked={Boolean(working.dryRun)}
+            onChange={e => set({ dryRun: e.target.checked })}
+          />
+          <span>
+            <span className="t-body-md text-on-canvas-subdued block">Dry-run publishing</span>
+            <span className="t-caption mt-1 block">
+              ON: publish targets are planned and rehearsed but nothing is uploaded to the platforms.
+            </span>
+          </span>
+        </label>
+        <div className="flex items-center gap-4 mt-5">
+          <button className="btn-primary" disabled={saving} onClick={save}>
+            {saving ? "Saving…" : "Save guardrails"}
+          </button>
+          {saved && <span className="t-caption text-ok">{saved}</span>}
+          {error && <span role="alert" className="t-caption text-error">{error}</span>}
         </div>
       </div>
 
@@ -385,7 +551,7 @@ function Platforms({ channelId }: { channelId: string }) {
           </tbody>
         </table>
       ) : (
-        <p className="t-caption mt-3">No accounts connected. Publishing targets stay queued-retryable until one connects.</p>
+        <p className="t-caption mt-3">No accounts connected. Approvals on YouTube-targeting formats are skipped with the honest reason "no connected account" — connect one below to publish.</p>
       )}
 
       <details className="tile p-4 mt-5">
@@ -405,67 +571,6 @@ function Platforms({ channelId }: { channelId: string }) {
           <button className="btn-ghost w-fit" onClick={() => refresh()}>↻ Refresh connected accounts</button>
         </div>
       </details>
-    </div>
-  );
-}
-
-/* ── Feature flags ──────────────────────────────────────────────────── */
-
-function Flags({ channelId }: { channelId: string }) {
-  const { data: flagsData, refresh: refreshFlags } = useApi<any>(`/api/channels/${channelId}/flags`);
-  const [newFlag, setNewFlag] = useState({ flag: "", enabled: true });
-  const [error, setError] = useState<string | null>(null);
-
-  async function putFlag() {
-    setError(null);
-    try {
-      await api(`/api/channels/${channelId}/flags`, { method: "PUT", body: JSON.stringify(newFlag) });
-      setNewFlag({ flag: "", enabled: true });
-      refreshFlags();
-    } catch (e: any) { setError(e.message); }
-  }
-
-  // failed flag mutations used to reject with no handler: an unhandled
-  // promise in the console while the toggle looked like it had worked
-  async function toggleFlag(f: any) {
-    setError(null);
-    try {
-      await api(`/api/channels/${channelId}/flags`, { method: "PUT", body: JSON.stringify({ flag: f.flag, enabled: !f.enabled }) });
-      refreshFlags();
-    } catch (e: any) { setError(e.message); }
-  }
-
-  async function deleteFlag(f: any) {
-    setError(null);
-    try {
-      await api(`/api/channels/${channelId}/flags/${encodeURIComponent(f.flag)}`, { method: "DELETE" });
-      refreshFlags();
-    } catch (e: any) { setError(e.message); }
-  }
-
-  return (
-    <div className="card p-6">
-      <h2 className="t-heading-md">Feature flags</h2>
-      <p className="t-caption mt-1">Roll new engines and experiments out to this channel only, before anyone else sees them.</p>
-      <div className="flex flex-col gap-2 mt-4">
-        {(flagsData?.flags || []).length === 0 && <p className="t-caption">No flags set on this channel.</p>}
-        {(flagsData?.flags || []).map((f: any) => (
-          <div key={f.flag} className="tile p-3 flex items-center justify-between gap-4">
-            <span className="mono t-caption">{f.flag}</span>
-            <div className="flex items-center gap-2">
-              <span className={`chip ${f.enabled ? "chip-ok" : ""}`}>{f.enabled ? "on" : "off"}</span>
-              <button className="btn-secondary" onClick={() => toggleFlag(f)}>{f.enabled ? "Disable" : "Enable"}</button>
-              <button className="btn-secondary" onClick={() => deleteFlag(f)}>Remove</button>
-            </div>
-          </div>
-        ))}
-      </div>
-      <div className="flex items-center gap-3 mt-4 max-w-xl">
-        <input className="field" placeholder="flag name (e.g. new_thumbnails_v2)" value={newFlag.flag} onChange={e => setNewFlag({ ...newFlag, flag: e.target.value })} />
-        <button className="btn-secondary whitespace-nowrap" onClick={() => setNewFlag({ ...newFlag, enabled: !newFlag.enabled })}>{newFlag.enabled ? "starts ON" : "starts OFF"}</button>
-        <button className="btn-primary whitespace-nowrap" onClick={putFlag}>Add flag</button>
-      </div>
-      {error && <p role="alert" className="t-caption text-error mt-3">{error}</p>}
     </div>
   );
 }
@@ -500,7 +605,7 @@ function Clone({ channelId, channel }: { channelId: string; channel: any }) {
     <div className="card p-6">
       <h2 className="t-heading-md">Clone this channel</h2>
       <p className="t-caption mt-1">
-        Export the whole setup (mode lock, formats, targets, settings, flags, provider bindings) as a JSON bundle — secrets are
+        Export the whole setup (mode lock, formats, targets, settings, provider bindings) as a JSON bundle — secrets are
         never included. Import creates a new channel from a bundle.
       </p>
       <div className="flex flex-wrap items-center gap-3 mt-4">
@@ -519,18 +624,24 @@ function Clone({ channelId, channel }: { channelId: string; channel: any }) {
 /* ── Formats: enable short/long, params, shorts strategy ─────────────── */
 
 function Formats({ channelId }: { channelId: string }) {
-  const PLATFORMS: Array<[string, string]> = [
-    ["youtube", "YouTube"],
-    ["tiktok", "TikTok"],
-    ["x", "X (Twitter)"],
-    ["instagram", "Instagram Reels"]
-  ];
+  // Mode honesty (11 Dec 2026 round): the channel's mode manifest decides
+  // which formats, aspects and duration bounds exist at all. The old form
+  // hardcoded short+long, 9:16/16:9/1:1 and free-form durations, so a
+  // kinetic (short-only) channel could "save" a long format that the API
+  // silently dropped, and every mode was offered aspects it cannot render.
   const { data, refresh } = useApi<any>(`/api/channels/${channelId}/formats`);
   const rows = (data?.formats || []);
+  const mode = data?.mode || null;
+  const platforms: Array<any> = data?.platforms || [];
+  const timezone = data?.timezone || "UTC";
+  const modeFormats: string[] = mode?.formats || ["short", "long"];
+  const boundsFor = (f: string) => (mode?.duration?.[f] || null);
+
   const [draft, setDraft] = useState<any[] | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [windowDraft, setWindowDraft] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => { setDraft(null); }, [data]);
 
@@ -541,9 +652,6 @@ function Formats({ channelId }: { channelId: string }) {
     videos_per_week: r.videos_per_week,
     publish_windows: r.publish_windows || [],
     shorts_hook: Boolean(r.shorts_hook),
-    // The publish platforms for a format are stored in their own table.
-    // The screen used to send an empty list, so the platforms chosen in the
-    // creation wizard were invisible here and could not be changed.
     targets: r.targets || [],
     enabled: r.enabled !== false
   }));
@@ -563,13 +671,9 @@ function Formats({ channelId }: { channelId: string }) {
     });
   }
 
-  // Publish windows are the times a format goes out. The scheduler and the
-  // calendar both read them, but no screen ever let an operator set one:
-  // the wizard hardcoded a default and the settings screen did not show
-  // them at all, so the setting was only reachable through the API.
   function addWindow(format: string) {
     const value = (windowDraft[format] || "").trim();
-    if (!/^\d{2}:\d{2}$/.test(value)) return;
+    if (!/^([01]?\d|2[0-3]):[0-5]\d$/.test(value)) return;
     const row = working.find((f: any) => f.format === format);
     const windows: string[] = row?.publish_windows || [];
     if (windows.includes(value)) return;
@@ -588,12 +692,14 @@ function Formats({ channelId }: { channelId: string }) {
     if (row) {
       update(format, { enabled: !row.enabled });
     } else {
-      // enable a new format with mode defaults: long = 16:9 @ 900s, short = 9:16 @ 60s
+      // enable with the mode's own defaults, clamped to the mode bounds
       const isLong = format === "long";
+      const b = boundsFor(format);
+      const dur = isLong ? 900 : 60;
       setDraft([...working, {
         format,
-        max_duration_seconds: isLong ? 900 : 60,
-        aspect_ratio: isLong ? "16:9" : "9:16",
+        max_duration_seconds: b ? Math.min(dur, b[1]) : dur,
+        aspect_ratio: (mode?.aspectRatios || [isLong ? "16:9" : "9:16"])[0],
         videos_per_week: isLong ? 3 : 5,
         publish_windows: isLong ? ["10:00"] : ["09:00", "18:00"],
         shorts_hook: isLong,
@@ -604,6 +710,7 @@ function Formats({ channelId }: { channelId: string }) {
   }
 
   async function save() {
+    setSaving(true);
     setSaved(null); setError(null);
     try {
       await api(`/api/channels/${channelId}/formats`, { method: "PUT", body: JSON.stringify({ formats: working }) });
@@ -611,45 +718,48 @@ function Formats({ channelId }: { channelId: string }) {
       setDraft(null);
       refresh();
     } catch (e: any) { setError(e.message); }
+    finally { setSaving(false); }
   }
-
-  const modeFormats = ["short", "long"];
 
   return (
     <div className="card p-6">
       <h2 className="t-heading-md">Formats</h2>
       <p className="t-caption mt-1">
-        A channel only renders the formats enabled here. Long form defaults to 16:9 at 900s; shorts to 9:16 at 60s.
-        Hook shorts: every long video also generates a companion short that leaves the viewer in suspense to click over.
+        A channel only renders the formats its mode supports{mode ? ` (${mode.id.replace(/_/g, " ")}: ${modeFormats.join(", ")})` : ""}.
+        Long form defaults to 16:9; shorts to 9:16. Publish windows run on the channel&apos;s timezone ({timezone}).
       </p>
       <div className="flex flex-col gap-4 mt-5">
         {modeFormats.map(f => {
           const row = working.find((r: any) => r.format === f);
           const isLong = f === "long";
           const active = Boolean(row && row.enabled !== false);
+          const b = boundsFor(f);
           return (
             <div key={f} className={`tile p-5 transition ${active ? "border-ok" : "opacity-70"}`}>
               <label className="flex items-center gap-3 cursor-pointer">
                 <input type="checkbox" checked={active} onChange={() => toggle(f)} />
                 <span className="t-body-lg text-white capitalize">{isLong ? "long form" : "short form"}</span>
                 {!active && <span className="chip">off — enable to render</span>}
+                {b && <span className="chip">{b[0]}–{b[1]}s allowed by the mode</span>}
               </label>
               {active && row && (
                 <div className="grid sm:grid-cols-3 gap-4 mt-4">
                   <label className="flex flex-col gap-1.5">
-                    <span className="t-caption">Max duration (s)</span>
-                    <input className="field" type="number" value={row.max_duration_seconds}
+                    <span className="t-caption">Max duration (s){b ? ` — ${b[0]} to ${b[1]}` : ""}</span>
+                    <input className="field" type="number"
+                      min={b ? b[0] : undefined} max={b ? b[1] : undefined}
+                      value={row.max_duration_seconds}
                       onChange={e => update(f, { max_duration_seconds: Number(e.target.value) })} />
                   </label>
                   <label className="flex flex-col gap-1.5">
-                    <span className="t-caption">Aspect</span>
+                    <span className="t-caption">Aspect (mode allows {(mode?.aspectRatios || []).join(", ")})</span>
                     <select className="field" value={row.aspect_ratio} onChange={e => update(f, { aspect_ratio: e.target.value })}>
-                      {["9:16", "16:9", "1:1"].map(a => <option key={a}>{a}</option>)}
+                      {(mode?.aspectRatios || ["9:16", "16:9", "1:1"]).map((a: string) => <option key={a}>{a}</option>)}
                     </select>
                   </label>
                   <label className="flex flex-col gap-1.5">
                     <span className="t-caption">Videos / week</span>
-                    <input className="field" type="number" value={row.videos_per_week}
+                    <input className="field" type="number" min="1" max="21" value={row.videos_per_week}
                       onChange={e => update(f, { videos_per_week: Number(e.target.value) })} />
                   </label>
                 </div>
@@ -673,19 +783,29 @@ function Formats({ channelId }: { channelId: string }) {
                 <div className="tile p-4 mt-4">
                   <span className="t-caption block mb-2">Publish platforms</span>
                   <p className="t-caption mb-3">
-                    Every production in this format is queued to the platforms ticked here.
+                    Targets are created for the platforms ticked here when a video is approved.
+                    Platforms marked <span className="text-warn">not live</span> have no working upload
+                    adapter yet — ticking them is stored for later, but approvals skip them with an honest reason
+                    (a dry-run channel may still rehearse them).
                   </p>
                   <div className="grid sm:grid-cols-2 gap-3">
-                    {PLATFORMS.map(([id, label]) => (
-                      <label key={id} className="flex items-center gap-3 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={(row.targets || []).includes(id)}
-                          onChange={() => toggleTarget(f, id)}
-                        />
-                        <span className="t-body-md text-white">{label}</span>
-                      </label>
-                    ))}
+                    {platforms.map((pf: any) => {
+                      const on = (row.targets || []).includes(pf.id);
+                      return (
+                        <label key={pf.id} className={`flex items-start gap-3 cursor-pointer ${pf.live ? "" : "opacity-80"}`}>
+                          <input
+                            type="checkbox"
+                            className="mt-1"
+                            checked={on}
+                            onChange={() => toggleTarget(f, pf.id)}
+                          />
+                          <span>
+                            <span className="t-body-md text-white">{pf.label} {!pf.live && <span className="chip chip-warn">not live</span>}</span>
+                            {!pf.live && pf.note && <span className="t-caption block mt-0.5">{pf.note}</span>}
+                          </span>
+                        </label>
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -693,8 +813,8 @@ function Formats({ channelId }: { channelId: string }) {
                 <div className="tile p-4 mt-4">
                   <span className="t-caption block mb-2">Publish windows</span>
                   <p className="t-caption mb-3">
-                    The times this format goes out (24-hour clock). The scheduler queues against
-                    these, and the calendar shows them.
+                    The times this format goes out, in the channel&apos;s timezone ({timezone}). The scheduler queues
+                    against these, and the calendar shows them.
                   </p>
                   <div className="flex flex-wrap items-center gap-2 mb-3">
                     {(row.publish_windows || []).length === 0 && (
@@ -733,10 +853,11 @@ function Formats({ channelId }: { channelId: string }) {
         })}
       </div>
       <div className="flex items-center gap-4 mt-5">
-        <button className="btn-primary" onClick={save}>Save formats</button>
+        <button className="btn-primary" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save formats"}</button>
         {saved && <span className="t-caption text-ok">{saved}</span>}
         {error && <span role="alert" className="t-caption text-error">{error}</span>}
       </div>
     </div>
   );
 }
+

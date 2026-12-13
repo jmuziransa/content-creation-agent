@@ -325,6 +325,64 @@ export async function switchChannelMode(channelId, { mode_id, harness_id, engine
 
 export async function updateChannel(channelId, patch, { userId, ip } = {}) {
   const allowed = ['name', 'description', 'language', 'timezone', 'status', 'cost_mode', 'brand', 'gates', 'monthly_budget_cap', 'per_video_cap', 'dry_run'];
+
+  // ── validation: settings honesty (11 Dec 2026 round) ──────────────────
+  // These fields were always writable through the API, but nothing checked
+  // them and no screen exposed them — a typo'd timezone ("Europe/Berln")
+  // would have been stored, silently ignored by the scheduler's old
+  // `_timezone` parameter, and undiscoverable from the UI.
+  if (patch.timezone !== undefined) {
+    const tz = String(patch.timezone);
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone: tz });
+    } catch {
+      const e = new Error(`timezone "${tz}" is not a valid IANA zone (e.g. Europe/Berlin, America/New_York)`);
+      e.status = 400;
+      throw e;
+    }
+  }
+  if (patch.language !== undefined && !/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/i.test(String(patch.language))) {
+    const e = new Error('language must be a BCP-47 style code like "en" or "pt-BR"');
+    e.status = 400;
+    throw e;
+  }
+  if (patch.status !== undefined && !['active', 'paused', 'draft', 'archived'].includes(patch.status)) {
+    const e = new Error('status must be active, paused, draft or archived');
+    e.status = 400;
+    throw e;
+  }
+  if (patch.cost_mode !== undefined && !['standard', '$0'].includes(patch.cost_mode)) {
+    const e = new Error('cost_mode must be "standard" or "$0"');
+    e.status = 400;
+    throw e;
+  }
+  for (const cap of ['monthly_budget_cap', 'per_video_cap']) {
+    if (patch[cap] === undefined || patch[cap] === null || patch[cap] === '') continue;
+    const n = Number(patch[cap]);
+    if (!Number.isFinite(n) || n < 0) {
+      const e = new Error(`${cap} must be zero or a positive number (USD)`);
+      e.status = 400;
+      throw e;
+    }
+  }
+  if (patch.gates !== undefined) {
+    const known = ['approvalRequired', 'factReview', 'mediaRights', 'aiDisclosure'];
+    for (const [k, v] of Object.entries(patch.gates || {})) {
+      if (!known.includes(k)) { const e = new Error(`unknown gate "${k}"`); e.status = 400; throw e; }
+      if (k !== 'aiDisclosure' && typeof v !== 'boolean') { const e = new Error(`gate "${k}" must be true or false`); e.status = 400; throw e; }
+    }
+  }
+  if (patch.brand !== undefined && patch.brand !== null) {
+    if (typeof patch.brand !== 'object' || Array.isArray(patch.brand)) {
+      const e = new Error('brand must be an object'); e.status = 400; throw e;
+    }
+    for (const k of Object.keys(patch.brand)) {
+      if (!['voice', 'cta', 'bannedTopics', 'vibe'].includes(k)) {
+        const e = new Error(`unknown brand key "${k}" (allowed: voice, cta, bannedTopics, vibe)`); e.status = 400; throw e;
+      }
+    }
+  }
+
   const sets = [];
   const values = [];
   let n = 0;

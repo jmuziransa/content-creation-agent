@@ -184,7 +184,7 @@ export async function schedulerTick() {
     text: `SELECT c.id, c.timezone, c.cost_mode, cf.format, cf.publish_windows, cf.videos_per_week
            FROM channels c
            JOIN channel_formats cf ON cf.channel_id = c.id AND cf.enabled = TRUE
-           WHERE c.status = 'active'
+           WHERE c.status = 'active' AND c.mode_id != 'clips'
            ORDER BY c.id, cf.format`
   });
   for (const ch of formatRows) {

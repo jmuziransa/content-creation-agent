@@ -15,12 +15,14 @@ export async function createPublishTargets(production, { userId, ip, visibility 
     text: `SELECT * FROM channel_format_targets WHERE channel_id=$1 AND format=$2 AND enabled=TRUE`,
     values: [production.channel_id, production.format]
   });
-  const channel = await one({ text: `SELECT dry_run FROM channels WHERE id=$1`, values: [production.channel_id] });
+  const channel = await one({ text: `SELECT dry_run, timezone FROM channels WHERE id=$1`, values: [production.channel_id] });
   const dryRunChannel = Boolean(channel?.dry_run);
 
   // Default slot: the next window from the channel's publish windows (the
   // calendar then shows every approved production). A reviewer-chosen
-  // datetime overrides it.
+  // datetime overrides it. The window is resolved in the channel's
+  // timezone — it was previously treated as UTC no matter what the
+  // channel said.
   let defaultSlot = null;
   if (!scheduledFor) {
     const fmt = await one({
@@ -28,7 +30,7 @@ export async function createPublishTargets(production, { userId, ip, visibility 
       values: [production.channel_id, production.format]
     });
     if (fmt?.publish_windows?.length) {
-      defaultSlot = nextSlot({ windows: fmt.publish_windows });
+      defaultSlot = nextSlot({ windows: fmt.publish_windows, timezone: channel?.timezone || 'UTC' });
     }
   }
   const slot = scheduledFor || defaultSlot;
@@ -71,23 +73,67 @@ export async function createPublishTargets(production, { userId, ip, visibility 
   return { created, skipped };
 }
 
-// Compute the next publish slot (channel timezone, windows, videos_per_week)
-export function nextSlot({ windows, _timezone = 'UTC', from = new Date() }) {
+// Timezone offset (minutes east of UTC) for an IANA zone at the given
+// instant, via Intl — no external tz database or dependency. Returns 0 for
+// unknown zones (the old `_timezone` parameter was never read at all, so
+// "18:00" was always 18:00 UTC regardless of the channel's setting).
+function tzOffsetMinutes(timeZone, at) {
+  try {
+    const dtf = new Intl.DateTimeFormat('en-US', {
+      timeZone, hour12: false,
+      year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit'
+    });
+    const parts = dtf.formatToParts(at).reduce((acc, p) => {
+      if (p.type !== 'literal') acc[p.type] = p.value;
+      return acc;
+    }, {});
+    const asUTC = Date.UTC(
+      Number(parts.year), Number(parts.month) - 1, Number(parts.day),
+      Number(parts.hour) % 24, Number(parts.minute), Number(parts.second)
+    );
+    return Math.round((asUTC - at.getTime()) / 60_000);
+  } catch {
+    return 0; // unknown zone — fall back to UTC like the old behaviour
+  }
+}
+
+// The local calendar date (y, m, d) an instant falls on in a zone.
+function localYmd(timeZone, at) {
+  try {
+    const dtf = new Intl.DateTimeFormat('en-CA', {
+      timeZone, year: 'numeric', month: '2-digit', day: '2-digit'
+    });
+    const [y, mo, da] = dtf.format(at).split('-').map(Number);
+    return { y, m: mo, d: da };
+  } catch {
+    const d = new Date(at);
+    return { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate() };
+  }
+}
+
+// Compute the next publish slot in the CHANNEL's timezone: a window of
+// "18:00" for a Europe/Berlin channel fires at 18:00 Berlin wall-clock
+// (17:00 UTC in winter), not 18:00 UTC. Windows land on the next 8 local
+// days; the offset is evaluated per day so DST transitions are handled.
+export function nextSlot({ windows, timezone = 'UTC', from = new Date() }) {
   if (!windows?.length) return new Date(from.getTime() + 3600_000);
-  // naive local-time window resolution (no external tz lib): interpret
-  // windows as UTC offsets of the wall-clock; good enough for scheduling.
+  const zone = String(timezone || 'UTC');
   const now = new Date(from);
   const candidates = [];
   // only usable windows: "99:00" used to roll setUTCHours forward four
   // days, so one bad value moved the publish slot out of the week
   const usable = validPublishWindows(windows);
   for (let day = 0; day < 8; day++) {
+    const dayStart = new Date(now.getTime() + day * 86400_000);
+    const offset = tzOffsetMinutes(zone, dayStart);
+    const { y, m, d: dayOfMonth } = localYmd(zone, dayStart);
     for (const w of usable) {
-      const [h, m] = String(w).split(':').map(Number);
-      const d = new Date(now);
-      d.setUTCDate(d.getUTCDate() + day);
-      d.setUTCHours(h || 0, m || 0, 0, 0);
-      if (d > now) candidates.push(d);
+      const [h, mi] = String(w).split(':').map(Number);
+      // wall-clock "h:mi" on that local date, converted to a UTC instant:
+      // local = UTC + offset, so UTC = wall − offset
+      const slot = new Date(Date.UTC(y, m - 1, dayOfMonth, h || 0, mi || 0, 0, 0) - offset * 60_000);
+      if (slot > now) candidates.push(slot);
     }
   }
   candidates.sort((a, b) => a - b);

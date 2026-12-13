@@ -159,25 +159,58 @@ export async function runGenerationJob({ job }) {
   const production = await one({ text: `SELECT /* unscoped: id-addressed from a channel-scoped read */ id, status, simulated, quality FROM productions WHERE job_id=$1`, values: [job.id] });
   if (!production) throw new Error('pipeline finished without a production row');
 
-  await notify({
-    channelId: channel.id,
-    type: production.simulated ? 'job_dead' : 'review_required',
-    level: production.simulated ? 'warn' : 'info',
-    title: production.simulated ? 'Production failed QA' : 'Video ready for review',
-    message: production.simulated
-      ? `"${ctx.packaging?.title || job.topic}" finished but failed quality checks — it can never be approved.`
-      : `"${ctx.packaging?.title || job.topic}" is waiting for your review and approval.`,
-    // audit IN-06: the inbox links straight to this production's review row
-    data: { production_id: production.id, job_id: job.id }
-  });
+  // ── Approval gate (finally real) ─────────────────────────────────────
+  // The wizard promised: approvalRequired OFF → "the agent picks a suitable
+  // publish time itself and publishes automatically". The gate used to be
+  // stored and never read — every production waited for a human click
+  // whatever the channel said. Auto-approve only when QA actually passed;
+  // any failure in the auto path falls back to the human review queue
+  // instead of silently dropping the video.
+  let autoApproved = false;
+  if (!production.simulated && channel.gates?.approvalRequired === false) {
+    try {
+      const { approveProduction } = await import('../domain/publishing/planner.mjs');
+      await approveProduction(production.id, {
+        userId: null,
+        notes: 'auto-approved: channel has the approval gate turned off and QA passed',
+        visibility: 'public',
+        scheduledFor: null // the planner picks the channel's next publish window
+      });
+      autoApproved = true;
+      await notify({
+        channelId: channel.id,
+        type: 'publish_queued', level: 'info',
+        title: 'Video auto-approved',
+        message: `"${ctx.packaging?.title || job.topic}" passed QA and was approved automatically — publish targets were created for the channel's windows.`,
+        data: { production_id: production.id, job_id: job.id }
+      });
+    } catch (e) {
+      // never lose the video: needs_review stands, the human decides
+      console.warn('[runner] auto-approve failed, falling back to human review:', String(e?.message || e).slice(0, 200));
+    }
+  }
 
-  // Webhook events (plan §20.10): external tools react to the review gate
-  const { emitEvent } = await import('../domain/webhooks/service.mjs');
-  await emitEvent({
-    channelId: channel.id,
-    event: production.simulated ? 'job.dead' : 'review.required',
-    payload: { production_id: production.id, title: ctx.packaging?.title || job.topic, format: job.format, simulated: production.simulated }
-  });
+  if (!autoApproved) {
+    await notify({
+      channelId: channel.id,
+      type: production.simulated ? 'job_dead' : 'review_required',
+      level: production.simulated ? 'warn' : 'info',
+      title: production.simulated ? 'Production failed QA' : 'Video ready for review',
+      message: production.simulated
+        ? `"${ctx.packaging?.title || job.topic}" finished but failed quality checks — it can never be approved.`
+        : `"${ctx.packaging?.title || job.topic}" is waiting for your review and approval.`,
+      // audit IN-06: the inbox links straight to this production's review row
+      data: { production_id: production.id, job_id: job.id }
+    });
+
+    // Webhook events (plan §20.10): external tools react to the review gate
+    const { emitEvent } = await import('../domain/webhooks/service.mjs');
+    await emitEvent({
+      channelId: channel.id,
+      event: production.simulated ? 'job.dead' : 'review.required',
+      payload: { production_id: production.id, title: ctx.packaging?.title || job.topic, format: job.format, simulated: production.simulated }
+    });
+  }
 
   // ── Hook shorts (user spec) ─────────────────────────────────────────
   // A long-form production on a channel whose long format has

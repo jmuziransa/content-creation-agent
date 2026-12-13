@@ -25,11 +25,12 @@ import { ScreenDemoEngine } from '../../../../harnesses/screen_demo/engine.mjs';
 import { KineticEngine } from '../../../../harnesses/kinetic/engine.mjs';
 import { AiVideoEngine } from '../../../../harnesses/b_roll/engine.mjs';
 import { ProgrammaticEngine } from '../../../../harnesses/programmatic/engine.mjs';
+import { ClipsEngine } from '../../../../harnesses/clips/engine.mjs';
 
 const ENGINES = [
   StockSlideshowEngine, AiImageSlideshowEngine, StickmanEngine,
   AnimationsEngine, ScreenDemoEngine, KineticEngine, AiVideoEngine,
-  ProgrammaticEngine
+  ProgrammaticEngine, ClipsEngine
 ];
 
 // pre-restructure harness ids AND old mode ids → the engine that replaced

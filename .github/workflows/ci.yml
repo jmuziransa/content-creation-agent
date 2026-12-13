@@ -36,7 +36,7 @@ jobs:
         # a bad pattern (an unscoped query, a swallowed error) shows up.
         run: npx eslint apps/api/src apps/api/test apps/api/scripts apps/web scripts apps/cli/bin --max-warnings=0
       - name: Tests (all files, fail-fast)
-        run: node --test apps/api/test/contract.test.mjs apps/api/test/features.test.mjs apps/api/test/integration.test.mjs apps/api/test/clips.test.mjs apps/api/test/hardening.test.mjs
+        run: node --test apps/api/test/contract.test.mjs apps/api/test/features.test.mjs apps/api/test/integration.test.mjs apps/api/test/clips.test.mjs apps/api/test/hardening.test.mjs apps/api/test/settings-honesty.test.mjs
         env:
           NODE_ENV: test
       - name: Guard: every test file is run by CI

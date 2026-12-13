@@ -764,6 +764,135 @@ test('review: the fact-review gate records the reviewer as the claim verifier', 
   await q(`DELETE FROM channels WHERE id=$1`, [chId]);
 });
 
+// ── settings honesty round (11 Dec 2026 user call) ──────────────────────
+
+test('settings: updateChannel validates timezone, gates, caps and brand keys', { timeout: 30_000 }, async () => {
+  if (!pool) return test.skip('db not available');
+  const { updateChannel, createChannel } = await import('../src/domain/channels/service.mjs');
+  const { id: genId } = await import('../src/db/ids.mjs');
+  const ch = await createChannel({
+    name: 'Honesty', mode_id: 'clips',
+    formats: [{ format: 'short', aspect_ratio: '9:16', max_duration_seconds: 60, targets: [] }]
+  }, { userId: null, ip: '127.0.0.1' });
+  const chId = ch.id;
+
+  // a typo'd IANA zone is refused — it used to be stored and silently
+  // ignored by the scheduler's unread _timezone parameter
+  await assert.rejects(() => updateChannel(chId, { timezone: 'Europe/Berln' }, {}), /valid IANA zone/);
+  await assert.rejects(() => updateChannel(chId, { language: 'not a code!' }, {}), /BCP-47/);
+  await assert.rejects(() => updateChannel(chId, { cost_mode: 'cheap' }, {}), /cost_mode/);
+  await assert.rejects(() => updateChannel(chId, { monthly_budget_cap: -5 }, {}), /positive number/);
+  await assert.rejects(() => updateChannel(chId, { gates: { nonsense: true } }, {}), /unknown gate/);
+  await assert.rejects(() => updateChannel(chId, { gates: { factReview: 'maybe' } }, {}), /true or false/);
+  await assert.rejects(() => updateChannel(chId, { brand: { inject: 'x' } }, {}), /unknown brand key/);
+
+  // the good path persists
+  const updated = await updateChannel(chId, {
+    timezone: 'Europe/Berlin', language: 'de',
+    monthly_budget_cap: 20, dry_run: true,
+    gates: { approvalRequired: false, factReview: true },
+    brand: { cta: 'Follow for more', bannedTopics: 'politics, crypto' }
+  }, {});
+  assert.equal(updated.timezone, 'Europe/Berlin');
+  assert.equal(updated.language, 'de');
+  assert.equal(Number(updated.monthly_budget_cap), 20);
+  assert.equal(updated.dry_run, true);
+  assert.equal(updated.gates.approvalRequired, false);
+  assert.equal(updated.brand.bannedTopics, 'politics, crypto');
+  await q(`DELETE FROM channels WHERE id=$1`, [chId]);
+});
+
+test('clips mode: every cut becomes a reviewable production with real QA', { timeout: 30_000 }, async () => {
+  if (!pool) return test.skip('db not available');
+  const { createChannel } = await import('../src/domain/channels/service.mjs');
+  const { createClipProductions } = await import('../src/domain/clips/clips-mode.mjs');
+  const { id: genId } = await import('../src/db/ids.mjs');
+  const ch = await createChannel({
+    name: 'Clipper', mode_id: 'clips',
+    formats: [{ format: 'short', aspect_ratio: '9:16', max_duration_seconds: 60, targets: [] }]
+  }, { userId: null, ip: '127.0.0.1' });
+
+  const importId = genId('imp');
+  await q(
+    `INSERT INTO source_imports (id, channel_id, source_url, video_id, status, stage)
+     VALUES ($1,$2,'https://youtu.be/test','test','ready','done')`,
+    [importId, ch.id]
+  );
+  const clipId = genId('clip');
+  await q(
+    `INSERT INTO source_clips (id, import_id, start_seconds, end_seconds, duration_seconds, score, video_path)
+     VALUES ($1,$2,10,40,30,7.5,'media/sources/x/${clipId}.mp4')`,
+    [clipId, importId]
+  );
+
+  const created = await createClipProductions({
+    channelId: ch.id, importId,
+    clips: [{ id: clipId, title: 'the hook moment', hook: 'you will not believe', score: 7.5, reason: 'question hook', captionError: null, duration: 30, text: 'the transcript' }],
+    sourceTitle: 'source video', sourceUrl: 'https://youtu.be/test'
+  });
+  assert.equal(created.length, 1);
+
+  const prod = (await q(`SELECT * FROM productions WHERE id=$1`, [created[0].id]))[0];
+  assert.ok(prod, 'the production row exists');
+  assert.equal(prod.mode_id, 'clips');
+  assert.equal(prod.status, 'needs_review');
+  assert.equal(prod.review_status, 'pending');
+  assert.equal(prod.title, 'the hook moment');
+  assert.equal(Number(prod.duration_seconds), 30);
+  assert.equal(prod.video_path, `media/sources/x/${clipId}.mp4`);
+  assert.equal(prod.provenance.visuals[0].source, 'https://youtu.be/test');
+  // QA is real: file_rendered + duration_within_bounds + captions_burned
+  assert.equal(prod.quality.checks.length, 3);
+  assert.equal(prod.quality.passed, true);
+  // the back-link column from migration 012
+  const clip = (await q(`SELECT production_id FROM source_clips WHERE id=$1`, [clipId]))[0];
+  assert.equal(clip.production_id, prod.id);
+  // and the review inbox knows about it
+  const notif = (await q(`SELECT type FROM notifications WHERE channel_id=$1 AND data->>'import_id'=$2`, [ch.id, importId]))[0];
+  assert.equal(notif?.type, 'review_required');
+  await q(`DELETE FROM channels WHERE id=$1`, [ch.id]);
+});
+
+test('clips mode: a caption failure flags the production instead of passing silently', { timeout: 30_000 }, async () => {
+  if (!pool) return test.skip('db not available');
+  const { createChannel } = await import('../src/domain/channels/service.mjs');
+  const { createClipProductions } = await import('../src/domain/clips/clips-mode.mjs');
+  const { id: genId } = await import('../src/db/ids.mjs');
+  const ch = await createChannel({
+    name: 'ClipperFlags', mode_id: 'clips',
+    formats: [{ format: 'short', aspect_ratio: '9:16', max_duration_seconds: 60, targets: [] }]
+  }, { userId: null, ip: '127.0.0.1' });
+  const importId = genId('imp');
+  await q(
+    `INSERT INTO source_imports (id, channel_id, source_url, video_id, status, stage)
+     VALUES ($1,$2,'https://youtu.be/test2','test2','ready','done')`,
+    [importId, ch.id]
+  );
+  const clipId = genId('clip');
+  await q(
+    `INSERT INTO source_clips (id, import_id, start_seconds, end_seconds, duration_seconds, score, video_path, score_breakdown)
+     VALUES ($1,$2,0,90,90,5.1,'media/sources/y/${clipId}.mp4', jsonb_build_object('captionError','ffmpeg died'))`,
+    [clipId, importId]
+  );
+  const created = await createClipProductions({
+    channelId: ch.id, importId,
+    clips: [{ id: clipId, title: 'too long', hook: '', score: 5.1, reason: '', captionError: 'ffmpeg died', duration: 90, text: '' }],
+    sourceTitle: 'source', sourceUrl: 'https://youtu.be/test2'
+  });
+  const prod = (await q(`SELECT * FROM productions WHERE id=$1`, [created[0].id]))[0];
+  // failed QA → needs_attention, never approvable — the caption failure and
+  // the 90s-over-60s-bound both surface as failed checks
+  assert.equal(prod.status, 'needs_attention');
+  assert.equal(prod.simulated, true);
+  const failed = prod.quality.checks.filter(c => !c.ok).map(c => c.name);
+  assert.ok(failed.includes('captions_burned'), `captions_burned in failed checks: ${failed.join(',')}`);
+  assert.ok(failed.includes('duration_within_bounds'), `duration_within_bounds in failed checks: ${failed.join(',')}`);
+  // and the clip row itself records the caption error (score_breakdown)
+  const clip = (await q(`SELECT score_breakdown FROM source_clips WHERE id=$1`, [clipId]))[0];
+  assert.equal(clip.score_breakdown.captionError, 'ffmpeg died');
+  await q(`DELETE FROM channels WHERE id=$1`, [ch.id]);
+});
+
 test('teardown', async () => {
   const { pool } = await import('../src/db/pool.mjs');
   const { stopNotificationListener } = await import('../src/domain/notifications/service.mjs');

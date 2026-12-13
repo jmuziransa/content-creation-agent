@@ -43,8 +43,8 @@ test('password: scrypt hash/verify', () => {
   assert.equal(verifyPassword('wrong password', hash), false);
 });
 
-test('mode manifest: 8 modes with valid harnesses', () => {
-  assert.equal(MODE_MANIFESTS.length, 8);
+test('mode manifest: 9 modes with valid harnesses (8 generative + Clip Studio)', () => {
+  assert.equal(MODE_MANIFESTS.length, 9);
   for (const m of MODE_MANIFESTS) {
     assert.ok(m.harnesses.length >= 1, `${m.id} has harnesses`);
     for (const h of m.harnesses) {
@@ -81,8 +81,16 @@ test('harness contract: every registered harness satisfies the interface', () =>
       assert.equal(H.engineId, harness.engine);
       const plan = H.stagePlan({ channel: { mode_id: mode.id }, format: 'short' });
       assert.ok(Array.isArray(plan) && plan.length > 3, `${harness.id} has a stage plan`);
-      assert.equal(plan[0], 'plan');
-      assert.equal(plan[plan.length - 1], 'qa');
+      if (mode.id === 'clips') {
+        // Clip Studio is ingest-first, not generative: its plan is the
+        // import flow itself (see harnesses/clips/engine.mjs). It must not
+        // start with 'plan'/'script' — that is exactly the trap the mode
+        // exists to avoid (pushing clips through stageScript/stageVoice).
+        assert.deepEqual(plan, ['ingest', 'transcribe', 'score', 'cut', 'package']);
+      } else {
+        assert.equal(plan[0], 'plan');
+        assert.equal(plan[plan.length - 1], 'qa');
+      }
       assert.ok(typeof H.requirements === 'function');
       const { ok, missing, warnings } = H.validateSetup({ providers: { text: {}, tts: {}, render: {} }, engineId: harness.engine });
       assert.ok(ok === true || missing.length > 0 || warnings.length > 0, 'validateSetup returns a shape');

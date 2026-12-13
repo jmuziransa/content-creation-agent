@@ -13,6 +13,9 @@ const CARDS: Array<[string, string, string]> = [
   ["/settings/readiness", "Readiness", "Verified check of every provider, engine, format and platform before a channel runs on its own."],
   ["/settings/users", "Users & access", "Roles, personal API tokens and invite links."],
   ["/settings/audit", "Audit log", "Every login, approval, publish and settings change."],
+  ["/settings/webhooks", "Webhooks", "Signed, retried event deliveries to your own endpoints — reviews, publishes, job deaths."],
+  ["/settings/retention", "Retention", "How many days notifications, audit rows, deliveries, jobs and run artifacts are kept."],
+  ["/settings/backup", "Backup & restore", "One-file JSON dumps of every table; transactional restore with a pre-restore snapshot."],
 ];
 
 export default function SettingsPage() {

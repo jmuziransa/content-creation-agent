@@ -83,16 +83,16 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="min-h-screen grid place-items-center bg-[#110e08] text-white px-4">
+    <main className="min-h-screen grid place-items-center bg-canvas text-white px-4">
       <div className="w-full max-w-sm">
         <div className="flex items-center gap-3 justify-center mb-10">
-          <span className="grid place-items-center w-10 h-10 rounded-[12px] bg-[#ccff00] text-[#110e08] font-bold">C</span>
+          <span className="grid place-items-center w-10 h-10 rounded-[12px] bg-primary text-canvas font-bold">C</span>
           <span className="t-heading-md">Content Creation Agent</span>
         </div>
 
         {setupRequired && (
           <div className="card p-5 mb-6">
-            <p className="t-body-md text-[#d9d9d9]">No owner account yet. Create the studio owner first.</p>
+            <p className="t-body-md text-on-canvas-subdued">No owner account yet. Create the studio owner first.</p>
             <Link href="/setup" className="btn-primary mt-4 w-full">Create owner account</Link>
           </div>
         )}
@@ -100,15 +100,17 @@ export default function LoginPage() {
         {invite && (
           <form onSubmit={redeem} noValidate className="card p-7 flex flex-col gap-4">
             <h1 className="t-heading-md">You're invited</h1>
-            <p className="t-body-md text-[#d9d9d9]">
+            <p className="t-body-md text-on-canvas-subdued">
               Set a password for <span className="text-white">{invite.email}</span> — you'll be signed straight into the studio.
             </p>
             <label className="flex flex-col gap-1.5">
               <span className="t-caption">Choose a password (12+ characters)</span>
               <input className="field" type="password" value={newPassword}
-                onChange={e => setNewPassword(e.target.value)} placeholder="12+ characters" autoComplete="new-password" />
+                onChange={e => setNewPassword(e.target.value)} placeholder="12+ characters" autoComplete="new-password"
+                aria-invalid={inviteError ? true : undefined}
+                aria-describedby={inviteError ? "invite-error" : undefined} />
             </label>
-            {inviteError && <p className="text-[13px] text-[#ff6b5e]">{inviteError}</p>}
+            {inviteError && <p id="invite-error" role="alert" className="text-[13px] text-error">{inviteError}</p>}
             <button className="btn-primary w-full mt-2" disabled={redeeming}>
               {redeeming ? "Setting up…" : "Set password & enter"}
             </button>
@@ -117,7 +119,7 @@ export default function LoginPage() {
 
         {inviteError && !invite && (
           <div className="card p-5 mb-6">
-            <p className="t-body-md text-[#ff6b5e]">{inviteError}</p>
+            <p className="t-body-md text-error">{inviteError}</p>
             <p className="t-caption mt-2">This link may have been used already. Log in below if you already have a password.</p>
           </div>
         )}
@@ -127,13 +129,15 @@ export default function LoginPage() {
           <h1 className="t-heading-md">Log in</h1>
           <label className="flex flex-col gap-1.5">
             <span className="t-caption">Email</span>
-            <input className="field" type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="your email" autoComplete="email" inputMode="email" />
+            <input className="field" type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="your email" autoComplete="email" inputMode="email"
+              aria-invalid={error ? true : undefined} aria-describedby={error ? "login-error" : undefined} />
           </label>
           <label className="flex flex-col gap-1.5">
             <span className="t-caption">Password</span>
-            <input className="field" type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="your password" autoComplete="current-password" />
+            <input className="field" type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="your password" autoComplete="current-password"
+              aria-invalid={error ? true : undefined} aria-describedby={error ? "login-error" : undefined} />
           </label>
-          {error && <p className="text-[13px] text-[#ff6b5e]">{error}</p>}
+          {error && <p id="login-error" role="alert" className="text-[13px] text-error">{error}</p>}
           <button className="btn-primary w-full mt-2" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
           <button
             type="button"

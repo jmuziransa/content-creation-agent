@@ -37,10 +37,10 @@ export default function SetupPage() {
   }
 
   return (
-    <main className="min-h-screen grid place-items-center bg-[#110e08] text-white px-4">
+    <main className="min-h-screen grid place-items-center bg-canvas text-white px-4">
       <div className="w-full max-w-sm">
         <div className="flex items-center gap-3 justify-center mb-10">
-          <span className="grid place-items-center w-10 h-10 rounded-[12px] bg-[#ccff00] text-[#110e08] font-bold">C</span>
+          <span className="grid place-items-center w-10 h-10 rounded-[12px] bg-primary text-canvas font-bold">C</span>
           <span className="t-heading-md">Content Creation Agent</span>
         </div>
         <form onSubmit={submit} className="card p-7 flex flex-col gap-4">
@@ -52,13 +52,15 @@ export default function SetupPage() {
           </label>
           <label className="flex flex-col gap-1.5">
             <span className="t-caption">Email</span>
-            <input className="field" type="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@studio.local" autoComplete="email" />
+            <input className="field" type="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@studio.local" autoComplete="email"
+              aria-invalid={error ? true : undefined} aria-describedby={error ? "setup-error" : undefined} />
           </label>
           <label className="flex flex-col gap-1.5">
             <span className="t-caption">Password (12+ characters)</span>
-            <input className="field" type="password" required minLength={12} value={password} onChange={e => setPassword(e.target.value)} placeholder="••••••••••••" autoComplete="new-password" />
+            <input className="field" type="password" required minLength={12} value={password} onChange={e => setPassword(e.target.value)} placeholder="••••••••••••" autoComplete="new-password"
+              aria-invalid={error ? true : undefined} aria-describedby={error ? "setup-error" : undefined} />
           </label>
-          {error && <p className="text-[13px] text-[#ff6b5e]">{error}</p>}
+          {error && <p id="setup-error" role="alert" className="text-[13px] text-error">{error}</p>}
           <button className="btn-primary w-full mt-2" disabled={busy}>{busy ? "Creating…" : "Create owner"}</button>
         </form>
       </div>

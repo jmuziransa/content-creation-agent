@@ -56,7 +56,7 @@ function EngagementBody({ channelId }: { channelId: string }) {
 
         {comments.length === 0 ? (
           <div className="card p-10 text-center">
-            <p className="t-body-lg text-[#d9d9d9]">No comments yet</p>
+            <p className="t-body-lg text-on-canvas-subdued">No comments yet</p>
             <p className="t-caption mt-1">{data?.note || "Connect a platform account and publish — comments sync per platform."}</p>
           </div>
         ) : (
@@ -118,7 +118,7 @@ function CommentRow({ channelId, c, onChanged }: { channelId: string; c: any; on
         <span className="t-caption">{timeAgo(c.created_at)}</span>
         <span className={`chip ${c.status === "spam" ? "chip-error" : c.status === "new" ? "chip-ok" : c.status === "replied" ? "chip-lime" : ""}`}>{c.status}</span>
       </div>
-      <p className="t-body-md text-[#d9d9d9] mt-2">{c.text}</p>
+      <p className="t-body-md text-on-canvas-subdued mt-2">{c.text}</p>
 
       {c.reply_draft && (
         <div className="tile p-3 mt-3">
@@ -150,7 +150,7 @@ function CommentRow({ channelId, c, onChanged }: { channelId: string; c: any; on
         )
       )}
 
-      {error && <p className="t-caption text-[#ff6b5e] mt-2">{error}</p>}
+      {error && <p role="alert" className="t-caption text-error mt-2">{error}</p>}
     </div>
   );
 }

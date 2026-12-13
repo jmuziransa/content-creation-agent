@@ -21,7 +21,7 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
   const pathname = usePathname();
   return (
     <AuthGate>
-      <div className="border-b border-[#35322d] bg-[#16120c]/40">
+      <div className="border-b border-hairline bg-canvas-raised/40">
         <div className="max-w-5xl mx-auto px-6 pt-5">
           <h1 className="t-heading-md text-white">Settings</h1>
           <nav className="flex gap-1 mt-4 -mb-px overflow-x-auto">
@@ -32,7 +32,7 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
                   key={href}
                   href={href}
                   title={hint}
-                  className={`px-4 py-2.5 rounded-t-lg t-body-md whitespace-nowrap border border-b-0 ${active ? "bg-[#110e08] border-[#35322d] text-white" : "border-transparent text-[#8a8781] hover:text-[#d9d9d9] hover:bg-[#1c180d]/60"}`}
+                  className={`px-4 py-2.5 rounded-t-lg t-body-md whitespace-nowrap border border-b-0 ${active ? "bg-canvas border-hairline text-white" : "border-transparent text-ink-subdued hover:text-on-canvas-subdued hover:bg-canvas-deep/60"}`}
                 >
                   {label}
                 </Link>

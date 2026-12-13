@@ -6,6 +6,7 @@ import { AuthGate } from "@/components/auth-gate";
 import { ChannelShell } from "@/components/channel-shell";
 import { ReviewDialog } from "@/components/channel-pipeline";
 import { useApi, fmtDuration, timeAgo } from "@/lib/api";
+import { Skeleton } from "@/components/states";
 
 // Channel Content library (QA v4): everything this channel has produced —
 // thumbnails, status, publish dates, platforms and quick actions — so each
@@ -73,10 +74,10 @@ function ContentLibrary({ channelId }: { channelId: string }) {
       </div>
 
       {loading && items.length === 0 ? (
-        <p className="t-caption mt-6">loading…</p>
+        <Skeleton rows={3} />
       ) : items.length === 0 ? (
         <div className="card p-10 text-center mt-6">
-          <p className="t-body-md text-[#d9d9d9]">Nothing produced yet.</p>
+          <p className="t-body-md text-on-canvas-subdued">Nothing produced yet.</p>
           <p className="t-caption mt-1">Generate videos in the pipeline — they land here automatically.</p>
           <Link href={`/channels/${channelId}/pipeline`} className="btn-secondary mt-4">Go to pipeline</Link>
         </div>
@@ -105,7 +106,7 @@ function ContentCard({ p, channelId, onView }: { p: any; channelId: string; onVi
   return (
     <div className="card overflow-hidden flex flex-col">
       <button onClick={onView} className="block w-full text-left" title="open details">
-        <div className={`${vertical ? "aspect-[9/16] max-h-[420px]" : "aspect-video"} bg-[#1c180d] relative`}>
+        <div className={`${vertical ? "aspect-[9/16] max-h-[420px]" : "aspect-video"} bg-canvas-deep relative`}>
           {p.thumbnail_url ? (
             <img src={p.thumbnail_url} alt={p.title} className="w-full h-full object-cover" />
           ) : (

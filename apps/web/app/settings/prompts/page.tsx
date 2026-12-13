@@ -74,7 +74,7 @@ function Prompts() {
 
   return (
     <div>
-      <p className="t-body-md text-[#8a8781]">
+      <p className="t-body-md text-ink-subdued">
         Versioned prompts per mode and stage — reproducibility when models change. The active version drives script generation;
         golden samples regression-check a template before you trust it.
       </p>
@@ -93,7 +93,7 @@ function Prompts() {
           {usedBy.map((c: any, i: number) => (
             <span key={c.id}>
               {i > 0 && ", "}
-              <span className="text-[#ccff00]">{c.name}</span>
+              <span className="text-primary">{c.name}</span>
             </span>
           ))}
         </p>
@@ -162,8 +162,8 @@ function Prompts() {
             <button className="btn-primary" onClick={save}>Save + activate</button>
             <button className="btn-secondary" onClick={() => setTestTarget({ stage: edit.stage, template: edit.template })}>Test render</button>
             <button className="btn-ghost" onClick={() => setEdit(null)}>Cancel</button>
-            {saved && <span className="t-caption text-[#9bd94e]">{saved}</span>}
-            {error && <span className="t-caption text-[#ff6b5e]">{error}</span>}
+            {saved && <span className="t-caption text-ok">{saved}</span>}
+            {error && <span role="alert" className="t-caption text-error">{error}</span>}
           </div>
         </div>
       )}
@@ -194,14 +194,14 @@ function Prompts() {
         {runResult && (
           <div className="mt-4">
             <p className="t-body-md">
-              <span className={runResult.failed > 0 ? "text-[#ff6b5e]" : "text-[#9bd94e]"}>
+              <span className={runResult.failed > 0 ? "text-error" : "text-ok"}>
                 {runResult.passed}/{runResult.total} passed
               </span>
               <span className="t-caption"> · active template: {runResult.prompt.source} v{runResult.prompt.version}</span>
             </p>
             {runResult.results?.filter((r: any) => !r.pass).map((r: any) => (
               <div key={r.id} className="tile p-3 mt-2">
-                <p className="t-caption text-[#ff6b5e]">✕ {r.name}</p>
+                <p className="t-caption text-error">✕ {r.name}</p>
                 <p className="t-caption mono mt-1 whitespace-pre-wrap break-all">{r.rendered.slice(0, 300)}</p>
               </div>
             ))}
@@ -231,11 +231,11 @@ function CompareView({ versions }: { versions: any[] }) {
         <select className="field max-w-56" value={aId} onChange={e => setAId(e.target.value)} aria-label="Version A">
           {sorted.map(v => <option key={v.id} value={v.id}>v{v.version}{v.is_active ? " (active)" : ""}</option>)}
         </select>
-        <span className="t-caption text-[#8a8781]">↔</span>
+        <span className="t-caption text-ink-subdued">↔</span>
         <select className="field max-w-56" value={bId} onChange={e => setBId(e.target.value)} aria-label="Version B">
           {sorted.map(v => <option key={v.id} value={v.id}>v{v.version}{v.is_active ? " (active)" : ""}</option>)}
         </select>
-        <span className="t-caption text-[#8a8781]">
+        <span className="t-caption text-ink-subdued">
           left {diff.removed} removed · right {diff.added} added
         </span>
       </div>
@@ -245,12 +245,12 @@ function CompareView({ versions }: { versions: any[] }) {
           { v: b, lines: diff.b, tone: "" }
         ].map(({ v, lines }) => (
           <div key={v.id} className="tile p-0 overflow-hidden">
-            <div className="px-4 py-2 border-b border-[#35322d] t-caption">
+            <div className="px-4 py-2 border-b border-hairline t-caption">
               v{v.version}{v.is_active ? " · active" : ""} — {v.name}
             </div>
             <pre className="mono text-[11px] leading-5 p-4 overflow-x-auto">
               {lines.map((l: any, i: number) => (
-                <div key={i} className={l.t === "-" ? "text-[#ff6b6b] bg-[#ff6b5e]/10" : l.t === "+" ? "text-[#9bd94e] bg-[#9bd94e]/10" : "text-[#d9d9d9]"}>
+                <div key={i} className={l.t === "-" ? "text-error bg-error/10" : l.t === "+" ? "text-ok bg-ok/10" : "text-on-canvas-subdued"}>
                   {l.t === " " ? "  " : l.t + " "}{l.s}
                 </div>
               ))}
@@ -332,12 +332,12 @@ function TestPrompt({ modeId, stage, template, onClose, onUseDraft }: {
       <div className="flex items-center gap-3 mt-3 flex-wrap">
         <button className="btn-primary" disabled={busy} onClick={run}>{busy ? "Rendering…" : "Render"}</button>
         <button className="btn-ghost" onClick={() => onUseDraft(draft)}>Use as edit draft</button>
-        {error && <span className="t-caption text-[#ff6b5e]">{error}</span>}
+        {error && <span role="alert" className="t-caption text-error">{error}</span>}
       </div>
       {result != null && (
         <div className="tile p-4 mt-4">
-          <p className="t-caption text-[#8a8781] mb-2">rendered ({result.length} chars):</p>
-          <pre className="mono text-[11px] text-[#d9d9d9] whitespace-pre-wrap break-all">{result}</pre>
+          <p className="t-caption text-ink-subdued mb-2">rendered ({result.length} chars):</p>
+          <pre className="mono text-[11px] text-on-canvas-subdued whitespace-pre-wrap break-all">{result}</pre>
         </div>
       )}
     </div>

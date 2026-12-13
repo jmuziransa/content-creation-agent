@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useApi } from "@/lib/api";
 import { AuthGate } from "@/components/auth-gate";
 import { MODE_META } from "@/components/mode-views";
+import { Skeleton } from "@/components/states";
 
 // Shared channel-scoped shell: loads the channel, renders the header band
 // (name · status · mode · content type) followed by the channel page TABS
@@ -22,11 +23,11 @@ export const CHANNEL_TABS = [
 
 export function ChannelShell({ channelId, children }: { channelId: string; children: (channel: any) => React.ReactNode }) {
   const { data, error, loading } = useApi<any>(`/api/channels/${channelId}`);
-  if (loading) return <main className="max-w-7xl mx-auto px-6 py-10 t-body-md text-[#8a8781]">Loading channel…</main>;
+  if (loading) return <main className="max-w-7xl mx-auto px-6 py-10"><Skeleton rows={4} /></main>;
   if (error || !data?.channel) return (
     <main className="max-w-7xl mx-auto px-6 py-10">
       <div className="card p-10 text-center">
-        <p className="t-body-lg text-[#d9d9d9]">Channel not found</p>
+        <p className="t-body-lg text-on-canvas-subdued">Channel not found</p>
       </div>
     </main>
   );
@@ -51,9 +52,9 @@ function ChannelHeader({ channel, channelId }: { channel: any; channelId: string
   const pathname = usePathname();
   const modeLabel = String(channel.mode_id || "").replace(/_/g, " ");
   // mode accent: every mode owns a color, carried through the header chip
-  const accent = MODE_META[channel.mode_id]?.accent || "#9bd94e";
+  const accent = MODE_META[channel.mode_id]?.accent || "var(--ok)";
   return (
-    <div className="border-b border-[#35322d] bg-[#16120c]/40">
+    <div className="border-b border-hairline bg-canvas-raised/40">
       <div className="max-w-7xl mx-auto px-6 pt-5">
         {/* identity row */}
         <div className="flex items-center justify-between gap-4 flex-wrap">
@@ -76,7 +77,7 @@ function ChannelHeader({ channel, channelId }: { channel: any; channelId: string
               <Link
                 key={slug}
                 href={href}
-                className={`px-4 py-2.5 rounded-t-lg t-body-md whitespace-nowrap border border-b-0 ${active ? "bg-[#110e08] border-[#35322d] text-white" : "border-transparent text-[#8a8781] hover:text-[#d9d9d9] hover:bg-[#1c180d]/60"}`}
+                className={`px-4 py-2.5 rounded-t-lg t-body-md whitespace-nowrap border border-b-0 ${active ? "bg-canvas border-hairline text-white" : "border-transparent text-ink-subdued hover:text-on-canvas-subdued hover:bg-canvas-deep/60"}`}
               >
                 {label}
               </Link>

@@ -77,12 +77,12 @@ function UsersAccess() {
   return (
     <div>
       <h2 className="t-heading-md">Users & access</h2>
-      <p className="t-body-md text-[#8a8781] mt-1">owner · admin · editor · viewer — roles from day one.</p>
+      <p className="t-body-md text-ink-subdued mt-1">owner · admin · editor · viewer — roles from day one.</p>
 
       {toast && (
-        <div className="card p-4 mt-4 border-[#9bd94e] flex items-center gap-3">
+        <div className="card p-4 mt-4 border-ok flex items-center gap-3">
           <span className="chip chip-ok">✓</span>
-          <span className="t-body-md text-[#d9d9d9]">{toast}</span>
+          <span className="t-body-md text-on-canvas-subdued">{toast}</span>
         </div>
       )}
 
@@ -113,7 +113,7 @@ function UsersAccess() {
                 {["admin", "editor", "viewer"].map(r => <option key={r}>{r}</option>)}
               </select>
             </div>
-            {error && <p className="text-[13px] text-[#ff6b5e] mt-3">{error}</p>}
+            {error && <p role="alert" className="text-[13px] text-error mt-3">{error}</p>}
             <div className="flex gap-3 mt-4">
               <button className="btn-secondary" disabled={inviteBusy} onClick={invite}>
                 {inviteBusy ? "Creating…" : `Create ${inviteMode === "invite" ? "invite" : "user"}`}
@@ -124,16 +124,16 @@ function UsersAccess() {
         )}
 
         {inviteLink && (
-          <div className="card p-5 mt-4 border-[#9bd94e]">
+          <div className="card p-5 mt-4 border-ok">
             <p className="t-caption">one-time invite link — the new teammate opens it and sets their own password:</p>
             <div className="flex flex-wrap items-center gap-3 mt-2">
-              <code className="mono text-[12px] text-[#ccff00] break-all flex-1 min-w-[240px]">{inviteLink}</code>
+              <code className="mono text-[12px] text-primary break-all flex-1 min-w-[240px]">{inviteLink}</code>
               {/* useCopy: navigator.clipboard is undefined on plain-http
                   LAN origins — the old optional chain made this a silent
                   no-op that looked like a copied link */}
               <button className="btn-ghost" onClick={() => copy(inviteLink)}>{copied || "Copy link"}</button>
             </div>
-            <p className="t-caption text-[#8a8781] mt-2">It expires after 7 days and stops working once used (or when the password is reset by an admin).</p>
+            <p className="t-caption text-ink-subdued mt-2">It expires after 7 days and stops working once used (or when the password is reset by an admin).</p>
           </div>
         )}
 
@@ -171,7 +171,7 @@ function UsersAccess() {
                 <tr key={String(label)}>
                   <td className="text-white">{label}</td>
                   {[o, a, e, v].map((cell, i) => (
-                    <td key={i} className={cell ? "text-[#9bd94e]" : "text-[#4d4a46]"}>{cell ? "✓" : "—"}</td>
+                    <td key={i} className={cell ? "text-ok" : "text-hairline-warm"}>{cell ? "✓" : "—"}</td>
                   ))}
                 </tr>
               ))}
@@ -187,7 +187,7 @@ function UsersAccess() {
           <div className="flex gap-3 flex-wrap">
             <input className="field max-w-64" value={tokenForm.name} onChange={e => setTokenForm({ ...tokenForm, name: e.target.value })} />
             {["read", "write", "publish"].map(s => (
-              <label key={s} className="flex items-center gap-2 t-body-md text-[#d9d9d9]">
+              <label key={s} className="flex items-center gap-2 t-body-md text-on-canvas-subdued">
                 <input type="checkbox" checked={tokenForm.scopes.includes(s)}
                   onChange={e => setTokenForm({
                     ...tokenForm,
@@ -203,7 +203,7 @@ function UsersAccess() {
           {createdToken && (
             <div className="tile p-4">
               <p className="t-caption">store this now — it is never shown again:</p>
-              <p className="mono text-[#ccff00] break-all mt-1">{createdToken}</p>
+              <p className="mono text-primary break-all mt-1">{createdToken}</p>
             </div>
           )}
         </div>

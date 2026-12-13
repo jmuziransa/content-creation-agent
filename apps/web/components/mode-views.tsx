@@ -9,6 +9,12 @@ import { useApi } from "@/lib/api";
 // REAL harness data from /api/modes/:id/manifest (sounds, effects, style
 // constants, kits), so what you see is what the engine actually uses.
 
+// Per-mode identity palette. These eight colours are DATA, not theme: they
+// are concatenated with a two-digit alpha suffix (`${accent}55`) when they
+// reach an inline style, which a CSS custom property cannot do. They are
+// declared once, here, which is what the audit's "colour has no single
+// source" complaint was about — everything structural lives in the token
+// block in globals.css instead.
 export const MODE_META: Record<string, { accent: string; icon: string; tagline: string }> = {
   stock_slideshow: { accent: "#e8b34b", icon: "▤", tagline: "narrated stock-photo stories with living camera moves" },
   ai_image_slideshow: { accent: "#b389e8", icon: "◑", tagline: "every frame generated — every frame is yours" },
@@ -32,7 +38,7 @@ export function ModeStudio({ channel }: { channel: any }) {
       style={{ borderColor: `${meta.accent}55` }}
     >
       {/* mode hero band */}
-      <div className="p-6 pb-5 border-b border-[#26221a] flex items-start gap-4">
+      <div className="p-6 pb-5 border-b border-hairline-deep flex items-start gap-4">
         <div
           className="w-12 h-12 rounded-xl grid place-items-center text-2xl shrink-0"
           style={{ background: `${meta.accent}22`, color: meta.accent, border: `1px solid ${meta.accent}55` }}
@@ -45,7 +51,7 @@ export function ModeStudio({ channel }: { channel: any }) {
             <span className="chip" style={{ color: meta.accent, borderColor: `${meta.accent}66` }}>{modeId}</span>
             {manifest?.costProfile && <span className="chip">{manifest.costProfile}</span>}
           </div>
-          <p className="t-body-md text-[#8a8781] mt-1">{meta.tagline} — this channel&apos;s engine, its rules and its tools.</p>
+          <p className="t-body-md text-ink-subdued mt-1">{meta.tagline} — this channel&apos;s engine, its rules and its tools.</p>
         </div>
       </div>
 
@@ -95,10 +101,10 @@ function ModeKpis({ modeId, manifest }: { modeId: string; manifest: any }) {
     : [["engine", "ffmpeg"], ["cost", "free"]];
 
   return (
-    <div className="px-6 py-4 border-b border-[#26221a] flex flex-wrap gap-2">
+    <div className="px-6 py-4 border-b border-hairline-deep flex flex-wrap gap-2">
       {kpis.map(([label, value]) => (
-        <span key={label} className="chip" style={{ borderColor: `${MODE_META[modeId]?.accent || "#9bd94e"}44` }}>
-          <span className="text-[#8a8781] mr-1">{label}:</span> {value}
+        <span key={label} className="chip" style={{ borderColor: `${MODE_META[modeId]?.accent || "var(--ok)"}44` }}>
+          <span className="text-ink-subdued mr-1">{label}:</span> {value}
         </span>
       ))}
     </div>
@@ -125,7 +131,7 @@ function Panel({ title, note, children }: { title: string; note?: string; childr
     <div className="tile p-4">
       <div className="flex items-baseline justify-between gap-2 flex-wrap">
         <h3 className="t-body-lg text-white">{title}</h3>
-        {note && <span className="t-caption text-[#8a8781]">{note}</span>}
+        {note && <span className="t-caption text-ink-subdued">{note}</span>}
       </div>
       <div className="mt-3">{children}</div>
     </div>
@@ -149,19 +155,19 @@ function StickmanPanels({ manifest }: { manifest: any }) {
     <>
       <Panel title="The cast" note="locked character set">
         <Chips items={style.poses || ["idle", "talk", "explain", "point", "up", "run", "shrug", "sit"]} />
-        <div className="t-caption text-[#8a8781] mt-2">moods: {(style.moods || []).join(" · ")}</div>
-        <div className="t-caption text-[#8a8781]">face stays pure white in every scene — characters are unlit</div>
+        <div className="t-caption text-ink-subdued mt-2">moods: {(style.moods || []).join(" · ")}</div>
+        <div className="t-caption text-ink-subdued">face stays pure white in every scene — characters are unlit</div>
       </Panel>
       <Panel title="Story skeleton" note="every script walks this arc">
         <div className="flex flex-wrap gap-1.5 items-center">
           {(style.skeleton || ["hook", "context", "escalation", "wait", "twist", "analogy", "callback"]).map((beat: string, i: number, arr: string[]) => (
             <span key={beat} className="flex items-center gap-1.5">
               <span className="chip">{beat}</span>
-              {i < arr.length - 1 && <span className="text-[#8a8781]">→</span>}
+              {i < arr.length - 1 && <span className="text-ink-subdued">→</span>}
             </span>
           ))}
         </div>
-        <div className="t-caption text-[#8a8781] mt-2">
+        <div className="t-caption text-ink-subdued mt-2">
           escalation with concrete numbers · held-silence reveal before the twist · callback ending, no CTA
         </div>
       </Panel>
@@ -172,7 +178,7 @@ function StickmanPanels({ manifest }: { manifest: any }) {
       </Panel>
       <Panel title="Kits in this harness" note="sub-folders on disk">
         <Chips items={Object.entries(kits).map(([k, v]) => `${k} (${(v as string[]).length})`)} />
-        <div className="t-caption text-[#8a8781] mt-2">
+        <div className="t-caption text-ink-subdued mt-2">
           2D scenes are SVG-drawn; 3D sets are perspective-composed; maps power geography beats.
         </div>
       </Panel>
@@ -186,14 +192,14 @@ function KineticPanels({ manifest: _manifest }: { manifest: any }) {
     <>
       <Panel title="Caption themes" note="one SVG builder per theme">
         <Chips items={["simple-one-word ●", "beast ●", "karaoke", "podcast pairs", "hustle stroke", "grape box", "aarit cascade", "soft-ai blur", "neon", "kinetic layout"]} />
-        <div className="t-caption text-[#8a8781] mt-2">
+        <div className="t-caption text-ink-subdued mt-2">
           themes adopt the remotion-captions-themes word-timing model: lines → words with
           start/end, active word = the one being spoken.
         </div>
       </Panel>
       <Panel title="Timing model" note="word-level, from the voice track">
         <Chips items={["lines[words[{text,start,end}]]", "active = t ∈ [start,end)", "≤ 2 words on screen", "filler words de-emphasized"]} />
-        <div className="t-caption text-[#8a8781] mt-2">
+        <div className="t-caption text-ink-subdued mt-2">
           The engine highlights the active word in sync with narration — the karaoke effect,
           without karaoke cheese.
         </div>
@@ -208,14 +214,14 @@ function ScreenDemoPanels({ manifest: _manifest }: { manifest: any }) {
     <>
       <Panel title="Zoom planner" note="capture-director recipe">
         <Chips items={["lead 0.25s", "ramp in 0.9s", "ramp out 1.0s", "hold 1.4s", "pan 0.7s", "gap 0.6s", "level 1.6× (max 2×)"]} />
-        <div className="t-caption text-[#8a8781] mt-2">
+        <div className="t-caption text-ink-subdued mt-2">
           the zoom completes just BEFORE the click, so attention lands with the action —
           events closer than 0.6s merge into one group.
         </div>
       </Panel>
       <Panel title="Capture grammar" note="every shot is a step">
         <Chips items={["setup (unrecorded)", "click → zoom", "hover", "scroll eased 1.2s", "type", "camera push", "cursor overlay"]} />
-        <div className="t-caption text-[#8a8781] mt-2">
+        <div className="t-caption text-ink-subdued mt-2">
           synthetic cursor: SVG arrow, eased moves, auto duration min(900, 380 + 0.45·dist) ms.
         </div>
       </Panel>
@@ -230,13 +236,13 @@ function AnimationsPanels({ manifest }: { manifest: any }) {
     <>
       <Panel title="Geo kit" note={`${geo.length} assets on disk`}>
         <Chips items={geo.slice(0, 12)} />
-        <div className="t-caption text-[#8a8781] mt-2">
+        <div className="t-caption text-ink-subdued mt-2">
           validated beat grammar + tuple word data → real 1080×1920 map renders.
         </div>
       </Panel>
       <Panel title="Upgrade path" note="when motion needs more">
         <Chips items={["Motion Canvas (TS generators, VO-synced)", "Manim (math explainers)", "Remotion"]} />
-        <div className="t-caption text-[#8a8781] mt-2">
+        <div className="t-caption text-ink-subdued mt-2">
           all three are probed by the engine registry — install per-channel when a channel
           outgrows SVG motion.
         </div>
@@ -253,13 +259,13 @@ function SourcePanels({ manifest, kind }: { manifest: any; kind: string }) {
     <>
       <Panel title={`${kind === "b-roll" ? "Footage" : "Stock"} sources`} note="free, licensed, attributed">
         <Chips items={names.length ? names : ["pexels", "openverse", "wikimedia", "loc", "smithsonian"]} />
-        <div className="t-caption text-[#8a8781] mt-2">
+        <div className="t-caption text-ink-subdued mt-2">
           every asset carries its license and attribution into the video&apos;s provenance record.
         </div>
       </Panel>
       <Panel title="Pacing law" note="auto-editor constants">
         <Chips items={["never a clip < 0.1s", "never silence < 0.2s", "ken-burns alternates in/out", "audio ducking under narration"]} />
-        <div className="t-caption text-[#8a8781] mt-2">
+        <div className="t-caption text-ink-subdued mt-2">
           {kind === "b-roll"
             ? "motion-scored selection: clips are ranked by frame-diff energy so only dynamic footage makes the cut."
             : "transitions match the audio crossfade duration (tri curves) — the edit feels intentional."}
@@ -275,14 +281,14 @@ function AiImagePanels({ manifest: _manifest }: { manifest: any }) {
     <>
       <Panel title="Provenance" note="synthetic media — disclosed">
         <Chips items={["C2PA-ready disclosure", "prompt archived per scene", "model + seed recorded", "QA: provenance gate"]} />
-        <div className="t-caption text-[#8a8781] mt-2">
+        <div className="t-caption text-ink-subdued mt-2">
           every generated frame is stamped, so platform synthetic-media rules are satisfied
           automatically at publish time.
         </div>
       </Panel>
       <Panel title="Image ↔ script pairing" note="Pixelle strategy">
         <Chips items={["one image per sentence", "style pinned per channel", "regenerate per scene"]} />
-        <div className="t-caption text-[#8a8781] mt-2">
+        <div className="t-caption text-ink-subdued mt-2">
           each sentence of the script gets its own visual — the slideshow stays tight with
           the narration instead of drifting.
         </div>
@@ -297,13 +303,13 @@ function ProgrammaticPanels({ manifest: _manifest }: { manifest: any }) {
     <>
       <Panel title="Determinism contract" note="same scene plan → same bytes">
         <Chips items={["scene graph is pure data", "render pipeline is deterministic", "QA hashes the output"]} />
-        <div className="t-caption text-[#8a8781] mt-2">
+        <div className="t-caption text-ink-subdued mt-2">
           a video can be reproduced exactly from its plan — no drift between renders, ever.
         </div>
       </Panel>
       <Panel title="Upgrade paths" note="quality ceiling">
         <Chips items={["Remotion (React, per-channel)", "Motion Canvas (TS)", "editly spec (JSON edit list)"]} />
-        <div className="t-caption text-[#8a8781] mt-2">
+        <div className="t-caption text-ink-subdued mt-2">
           the mode starts free (SVG + sharp + ffmpeg) and grows into a real motion-graphics
           engine when the channel demands it.
         </div>

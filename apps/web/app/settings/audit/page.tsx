@@ -70,7 +70,7 @@ function Audit() {
       <div className="flex items-end justify-between flex-wrap gap-4">
         <div>
           <h2 className="t-heading-md">Audit log</h2>
-          <p className="t-body-md text-[#8a8781] mt-1">Who changed what — channels, modes, providers, approvals, publishes, users.</p>
+          <p className="t-body-md text-ink-subdued mt-1">Who changed what — channels, modes, providers, approvals, publishes, users.</p>
         </div>
         {entries.length > 0 && (
           <div className="flex gap-2">
@@ -108,7 +108,7 @@ function Audit() {
       )}
 
       {hasFilters && (
-        <p className="t-caption text-[#8a8781] mt-4">
+        <p className="t-caption text-ink-subdued mt-4">
           {filtered.length} of {entries.length} entries
           <button className="a-lime ml-3" onClick={() => { setAction(""); setUser(""); setFrom(""); setTo(""); }}>clear filters</button>
         </p>
@@ -142,7 +142,7 @@ function AuditRow({ e, expanded, onToggle }: { e: any; expanded: boolean; onTogg
     <>
       {/* keyboard-accessible expander: the row was click-only, so a keyboard
           user could never open a detail — the whole point of the view */}
-      <tr className="cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ccff00]"
+      <tr className="cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         onClick={onToggle}
         onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onToggle(); } }}
         tabIndex={0}
@@ -155,13 +155,13 @@ function AuditRow({ e, expanded, onToggle }: { e: any; expanded: boolean; onTogg
         <td className="mono t-caption">{e.target_type}:{(e.target_id || "").slice(0, 14)}</td>
         <td className="t-caption max-w-64 truncate">
           {summary}
-          {keys.length > 0 && <span className="text-[#8a8781] ml-1">{expanded ? "▾" : "▸"}</span>}
+          {keys.length > 0 && <span className="text-ink-subdued ml-1">{expanded ? "▾" : "▸"}</span>}
         </td>
       </tr>
       {expanded && keys.length > 0 && (
         <tr>
-          <td colSpan={5} className="bg-[#16120c]">
-            <pre className="mono text-[11px] text-[#d9d9d9] p-4 overflow-x-auto whitespace-pre-wrap break-all">
+          <td colSpan={5} className="bg-canvas-raised">
+            <pre className="mono text-[11px] text-on-canvas-subdued p-4 overflow-x-auto whitespace-pre-wrap break-all">
               {JSON.stringify(detail, null, 2)}
             </pre>
           </td>

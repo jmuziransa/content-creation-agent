@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, useApi } from "@/lib/api";
+import { useFocusTrap } from "@/lib/focus";
 import { AuthGate } from "@/components/auth-gate";
 
 interface ModeInfo {
@@ -121,24 +122,30 @@ function Wizard() {
   return (
     <main className="max-w-4xl mx-auto px-6 py-10">
       <h1 className="t-heading-lg">Add a channel</h1>
-      <p className="t-body-md text-[#8a8781] mt-1">
+      <p className="t-body-md text-ink-subdued mt-1">
         Eight steps. The mode you pick is the engine the channel runs — one engine per mode.
       </p>
 
-      {/* step rail */}
-      <div className="flex gap-1 mt-8 overflow-x-auto pb-1">
-        {STEPS.map((s, i) => (
-          <button
-            key={s}
-            onClick={() => setStep(i)}
-            className={`whitespace-nowrap t-caption px-3 py-2 rounded-full border transition ${i === step ? "border-[#ccff00] text-[#ccff00]" : i < step ? "border-[#4d4a46] text-[#d9d9d9]" : "border-[#35322d] text-[#8a8781]"}`}
-          >
-            {i + 1}. {s}
-          </button>
-        ))}
-      </div>
+      {/* step rail — audit WE-06: the rail is a list, the current step is
+          marked with aria-current, and the panel announces the step name so a
+          screen-reader user knows what changed when the wizard advances. */}
+      <nav aria-label="Channel setup steps">
+        <ol role="list" className="flex gap-1 mt-8 overflow-x-auto pb-1 list-none">
+          {STEPS.map((s, i) => (
+            <li key={s} className="list-none">
+              <button
+                onClick={() => setStep(i)}
+                aria-current={i === step ? "step" : undefined}
+                className={`whitespace-nowrap t-caption px-3 py-2 rounded-full border transition ${i === step ? "border-primary text-primary" : i < step ? "border-hairline-warm text-on-canvas-subdued" : "border-hairline text-ink-subdued"}`}
+              >
+                {i + 1}. {s}
+              </button>
+            </li>
+          ))}
+        </ol>
+      </nav>
 
-      <div className="card p-8 mt-6 min-h-[380px]">
+      <section aria-label={`Step ${step + 1} of ${STEPS.length}: ${STEPS[step]}`} className="card p-8 mt-6 min-h-[380px]">
         {step === 0 && <StepIdentity draft={draft} set={set} niches={niches || []} />}
         {step === 1 && modes && (
           <StepMode modes={modes} draft={draft} pickMode={pickMode} set={set} />
@@ -153,9 +160,9 @@ function Wizard() {
         {step === 5 && <StepBrand draft={draft} set={set} />}
         {step === 6 && <StepGates draft={draft} set={set} />}
         {step === 7 && <StepBudget draft={draft} set={set} />}
-      </div>
+      </section>
 
-      {error && <p className="text-[13px] text-[#ff6b5e] mt-4">{error}</p>}
+      {error && <p role="alert" className="text-[13px] text-error mt-4">{error}</p>}
 
       <div className="flex items-center justify-between mt-6">
         <button className="btn-ghost" disabled={step === 0} onClick={() => setStep(s => s - 1)}>← Back</button>
@@ -203,7 +210,7 @@ function StepIdentity({ draft, set, niches }: any) {
                 type="button"
                 title={n.description}
                 onClick={() => set({ niche_id: active ? "" : n.id, niche_custom: "" })}
-                className={`chip cursor-pointer transition ${active ? "chip-lime" : ""} hover:border-[#ccff00]`}
+                className={`chip cursor-pointer transition ${active ? "chip-lime" : ""} hover:border-primary`}
               >
                 {n.label}
               </button>
@@ -258,12 +265,12 @@ function StepMode({ modes, draft, pickMode, set }: any) {
               key={m.id}
               onClick={() => pickMode(m.id)}
               className={`text-left tile p-5 lift relative ${active
-                ? "border-[#9bd94e] ring-2 ring-[#9bd94e] ring-offset-2 ring-offset-[#110e08] shadow-[0_0_24px_rgba(155,217,78,0.25)]"
-                : engineReady ? "hover:border-[#4d4a46]" : "opacity-40"}`}
+                ? "border-ok ring-2 ring-ok ring-offset-2 ring-offset-canvas shadow-[0_0_24px_rgba(155,217,78,0.25)]"
+                : engineReady ? "hover:border-hairline-warm" : "opacity-40"}`}
               aria-pressed={active}
             >
               {active && (
-                <span className="absolute top-3 right-3 w-6 h-6 grid place-items-center rounded-full bg-[#9bd94e] text-[#110e08] text-xs font-bold" aria-label="selected">✓</span>
+                <span className="absolute top-3 right-3 w-6 h-6 grid place-items-center rounded-full bg-ok text-canvas text-xs font-bold" aria-label="selected">✓</span>
               )}
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[15px] text-white">{m.label}</span>
@@ -277,7 +284,7 @@ function StepMode({ modes, draft, pickMode, set }: any) {
                   </span>
                 ))}
               </div>
-              {!engineReady && <p className="text-[11px] text-[#e8b35a] mt-2">engine not installed on this machine</p>}
+              {!engineReady && <p className="text-[11px] text-warn mt-2">engine not installed on this machine</p>}
             </button>
           );
         })}
@@ -339,7 +346,7 @@ function StepFormats({ mode, draft, set, defaultRow }: any) {
         const bound = mode.duration?.[f] || [];
         const isLong = f === "long";
         return (
-          <div key={f} className={`tile p-5 mb-4 transition ${row ? "border-[#9bd94e]" : ""}`}>
+          <div key={f} className={`tile p-5 mb-4 transition ${row ? "border-ok" : ""}`}>
             <label className="flex items-center gap-3 cursor-pointer">
               <input type="checkbox" checked={Boolean(row)} onChange={() => toggleFormat(f)} />
               <span className="t-body-lg text-white capitalize">{isLong ? "long form" : "short form"}</span>
@@ -370,14 +377,14 @@ function StepFormats({ mode, draft, set, defaultRow }: any) {
               <div className="tile p-4 mt-4 max-w-xl">
                 <span className="t-caption block mb-2">Shorts strategy — where the short form lives with this long form</span>
                 <div className="flex flex-col gap-2">
-                  <label className={`flex items-start gap-3 p-3 rounded-lg cursor-pointer transition ${row.shorts_hook ? "bg-[#1c180d] border border-[#9bd94e]" : "hover:bg-[#1c180d]/60"}`}>
+                  <label className={`flex items-start gap-3 p-3 rounded-lg cursor-pointer transition ${row.shorts_hook ? "bg-canvas-deep border border-ok" : "hover:bg-canvas-deep/60"}`}>
                     <input type="radio" name="shorts_strategy" className="mt-1" checked={Boolean(row.shorts_hook)} onChange={() => update(f, { shorts_hook: true })} />
                     <span>
                       <span className="t-body-md text-white block">Hook shorts from the long form</span>
                       <span className="t-caption">Every long video also generates a short that summarizes it and leaves the viewer in suspense to click over — the hook path. (The short form row below stays for standalone shorts.)</span>
                     </span>
                   </label>
-                  <label className={`flex items-start gap-3 p-3 rounded-lg cursor-pointer transition ${!row.shorts_hook ? "bg-[#1c180d] border border-[#4d4a46]" : "hover:bg-[#1c180d]/60"}`}>
+                  <label className={`flex items-start gap-3 p-3 rounded-lg cursor-pointer transition ${!row.shorts_hook ? "bg-canvas-deep border border-hairline-warm" : "hover:bg-canvas-deep/60"}`}>
                     <input type="radio" name="shorts_strategy" className="mt-1" checked={!row.shorts_hook} onChange={() => update(f, { shorts_hook: false })} />
                     <span>
                       <span className="t-body-md text-white block">Long form stands alone</span>
@@ -390,7 +397,7 @@ function StepFormats({ mode, draft, set, defaultRow }: any) {
           </div>
         );
       })}
-      {!draft.formats.length && <p className="text-[13px] text-[#e8b35a]">Enable at least one format.</p>}
+      {!draft.formats.length && <p className="text-[13px] text-warn">Enable at least one format.</p>}
     </div>
   );
 }
@@ -459,7 +466,10 @@ function StepProviders({ mode, draft, set }: any) {
   const [addBusy, setAddBusy] = useState(false);
 
   // Escape closes the provider modal — it was click-only (backdrop/Cancel),
-  // leaving keyboard users stuck in it
+  // leaving keyboard users stuck in it — and the shared focus trap keeps Tab
+  // inside the dialog while it is open (audit WE-06).
+  const providerDialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(providerDialogRef, Boolean(adding));
   useEffect(() => {
     if (!adding) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setAdding(null); };
@@ -513,7 +523,7 @@ function StepProviders({ mode, draft, set }: any) {
                   {options.map((p: any) => (
                     <button
                       key={p.id}
-                      className={`chip cursor-pointer transition ${selected === p.id ? "chip-lime" : ""} hover:border-[#ccff00]`}
+                      className={`chip cursor-pointer transition ${selected === p.id ? "chip-lime" : ""} hover:border-primary`}
                       title={p.secret_hint || p.provider_id}
                       onClick={() => set({
                         provider_bindings: {
@@ -528,7 +538,7 @@ function StepProviders({ mode, draft, set }: any) {
                 </div>
               )}
               {selected && (
-                <p className="t-caption mt-2 text-[#9bd94e]">bound: {options.find((o: any) => o.id === selected)?.label}</p>
+                <p className="t-caption mt-2 text-ok">bound: {options.find((o: any) => o.id === selected)?.label}</p>
               )}
             </div>
           );
@@ -537,8 +547,8 @@ function StepProviders({ mode, draft, set }: any) {
 
       {adding && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/70" onClick={() => setAdding(null)}>
-          <div role="dialog" aria-modal="true" aria-label={`Add ${adding} provider`}
-            className="card p-8 max-w-md w-[92vw] bg-[#16120c]" onClick={e => e.stopPropagation()}>
+          <div ref={providerDialogRef} role="dialog" aria-modal="true" aria-label={`Add ${adding} provider`} tabIndex={-1}
+            className="card p-8 max-w-md w-[92vw] bg-canvas-raised focus:outline-none" onClick={e => e.stopPropagation()}>
             <h3 className="t-heading-md capitalize">Add {adding} provider</h3>
             <p className="t-caption mt-1 mb-4">Saved to Settings → Providers so every channel can use it.</p>
             <div className="flex flex-col gap-4">
@@ -564,7 +574,7 @@ function StepProviders({ mode, draft, set }: any) {
                 <span className="t-caption">API key / secret</span>
                 <input className="field" type="password" value={form.secret} onChange={e => setForm({ ...form, secret: e.target.value })} placeholder="sk-…" />
               </label>
-              {addError && <p className="text-[13px] text-[#ff6b5e]">{addError}</p>}
+              {addError && <p role="alert" className="text-[13px] text-error">{addError}</p>}
               <div className="flex gap-3 justify-end mt-2">
                 <button className="btn-ghost" onClick={() => setAdding(null)}>Cancel</button>
                 <button className="btn-primary" disabled={addBusy} onClick={addProvider}>
@@ -620,12 +630,12 @@ function StepBrand({ draft, set }: any) {
           {voices.map((v: any) => (
             <div
               key={v.id}
-              className={`flex items-center gap-3 px-2 py-2 rounded-lg cursor-pointer transition ${draft.brand.voice === v.id ? "bg-[#1c180d] text-white border border-[#9bd94e]" : "hover:bg-[#1c180d]/60 text-[#d9d9d9]"}`}
+              className={`flex items-center gap-3 px-2 py-2 rounded-lg cursor-pointer transition ${draft.brand.voice === v.id ? "bg-canvas-deep text-white border border-ok" : "hover:bg-canvas-deep/60 text-on-canvas-subdued"}`}
               onClick={() => set({ brand: { ...draft.brand, voice: v.id } })}
             >
               <button
                 aria-label={`Play ${v.label}`}
-                className={`w-8 h-8 grid place-items-center rounded-full shrink-0 ${loading === v.id ? "bg-[#9bd94e] text-[#110e08] animate-pulse" : playing === v.id ? "bg-[#ccff00] text-[#110e08]" : "bg-[#35322d] text-white hover:bg-[#4d4a46]"}`}
+                className={`w-8 h-8 grid place-items-center rounded-full shrink-0 ${loading === v.id ? "bg-ok text-canvas animate-pulse" : playing === v.id ? "bg-primary text-canvas" : "bg-hairline text-white hover:bg-hairline-warm"}`}
                 onClick={e => { e.stopPropagation(); preview(v.id); }}
               >
                 {loading === v.id ? "…" : playing === v.id ? "■" : "▶"}
@@ -652,7 +662,7 @@ function StepBrand({ draft, set }: any) {
           }}
         />
         {draft.brand.custom_voice_name && (
-          <p className="t-caption text-[#9bd94e]">sample "{draft.brand.custom_voice_name}" saved with the channel — {draft.brand.custom_voice_note}</p>
+          <p className="t-caption text-ok">sample "{draft.brand.custom_voice_name}" saved with the channel — {draft.brand.custom_voice_note}</p>
         )}
       </label>
 

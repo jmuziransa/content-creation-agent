@@ -35,7 +35,7 @@ export default function ChannelSettingsPage({ params }: { params: Promise<{ id: 
                 <button
                   key={s}
                   onClick={() => setSection(s)}
-                  className={`whitespace-nowrap text-left px-4 py-2.5 rounded-lg t-body-md ${section === s ? "bg-[#1c180d] text-white" : "text-[#8a8781] hover:text-[#d9d9d9] hover:bg-[#1c180d]"}`}
+                  className={`whitespace-nowrap text-left px-4 py-2.5 rounded-lg t-body-md ${section === s ? "bg-canvas-deep text-white" : "text-ink-subdued hover:text-on-canvas-subdued hover:bg-canvas-deep"}`}
                 >
                   {SECTION_LABELS[s]}
                 </button>
@@ -95,8 +95,8 @@ function Basics({ channelId, channel }: { channelId: string; channel: any }) {
         </label>
         <div className="flex items-center gap-4">
           <button className="btn-primary" onClick={save}>Save changes</button>
-          {saved && <span className="t-caption text-[#9bd94e]">{saved}</span>}
-          {error && <span className="t-caption text-[#ff6b5e]">{error}</span>}
+          {saved && <span className="t-caption text-ok">{saved}</span>}
+          {error && <span role="alert" className="t-caption text-error">{error}</span>}
         </div>
       </div>
     </div>
@@ -169,7 +169,7 @@ function ModeEngine({ channelId }: { channelId: string }) {
         </div>
 
         {req && !req.ok && (
-          <p className="t-caption text-[#e8b35a] mt-4">Missing required providers: {(req.missing || []).join(", ")} — the channel still runs its free path if it has one.</p>
+          <p className="t-caption text-warn mt-4">Missing required providers: {(req.missing || []).join(", ")} — the channel still runs its free path if it has one.</p>
         )}
       </div>
 
@@ -179,7 +179,7 @@ function ModeEngine({ channelId }: { channelId: string }) {
         {!target && (
           <div className="grid sm:grid-cols-2 gap-3">
             {(catalog?.modes || []).map((m: any) => (
-              <button key={m.id} onClick={() => setTarget(m.id)} className="tile p-4 text-left hover:border-[#4d4a46]">
+              <button key={m.id} onClick={() => setTarget(m.id)} className="tile p-4 text-left hover:border-hairline-warm">
                 <div className="flex justify-between items-center">
                   <span className="t-body-md text-white">{m.label}</span>
                   <span className="chip">{m.costProfile}</span>
@@ -191,7 +191,7 @@ function ModeEngine({ channelId }: { channelId: string }) {
         )}
         {target && (
           <div className="tile p-5">
-            <p className="t-body-md text-white">Switch to <span className="text-[#ccff00]">{target.replace(/_/g, " ")}</span></p>
+            <p className="t-body-md text-white">Switch to <span className="text-primary">{target.replace(/_/g, " ")}</span></p>
             <label className="flex items-center gap-3 mt-4 cursor-pointer">
               <input type="checkbox" checked={confirm} onChange={e => setConfirm(e.target.checked)} />
               <span className="t-caption">I understand: the channel pauses, the current engine is archived, and queued jobs are cancelled.</span>
@@ -202,10 +202,10 @@ function ModeEngine({ channelId }: { channelId: string }) {
                 {switching ? "Switching…" : "Validate & switch"}
               </button>
             </div>
-            {error && <p className="text-[13px] text-[#ff6b5e] mt-3">{error}</p>}
+            {error && <p role="alert" className="text-[13px] text-error mt-3">{error}</p>}
           </div>
         )}
-        {message && <p className="t-body-md text-[#9bd94e] mt-4">{message}</p>}
+        {message && <p className="t-body-md text-ok mt-4">{message}</p>}
       </div>
 
       {data?.revisions?.length > 0 && (
@@ -217,7 +217,7 @@ function ModeEngine({ channelId }: { channelId: string }) {
               {data.revisions.map((r: any) => (
                 <tr key={r.id}>
                   <td className="mono text-white">{r.mode_id}</td>
-                  <td className="text-[#8a8781]">{r.reason}</td>
+                  <td className="text-ink-subdued">{r.reason}</td>
                   <td className="t-caption">{new Date(r.created_at).toLocaleString()}</td>
                 </tr>
               ))}
@@ -258,8 +258,8 @@ function Guardrails({ channelId }: { channelId: string }) {
               <span>budget use</span>
               <span className="mono">${totalSpend.toFixed(2)} / ${cap}</span>
             </div>
-            <div className="h-2 mt-2 rounded-full bg-[#35322d] overflow-hidden">
-              <div className={`h-full rounded-full ${totalSpend / cap > 0.8 ? "bg-[#ff6b5e]" : totalSpend / cap > 0.5 ? "bg-[#e8b35a]" : "bg-[#ccff00]"}`}
+            <div className="h-2 mt-2 rounded-full bg-hairline overflow-hidden">
+              <div className={`h-full rounded-full ${totalSpend / cap > 0.8 ? "bg-error" : totalSpend / cap > 0.5 ? "bg-warn" : "bg-primary"}`}
                 style={{ width: `${Math.min(100, (totalSpend / cap) * 100)}%` }} />
             </div>
           </div>
@@ -288,14 +288,17 @@ function Guardrails({ channelId }: { channelId: string }) {
             ["aiDisclosure", `AI disclosure: ${data?.gates?.aiDisclosure || "auto"}`]
           ].map(([key, label]) => (
             <div key={key} className="tile p-4 flex items-center gap-3">
-              <span className={`w-2 h-2 rounded-full ${data?.gates?.[key] ? "bg-[#9bd94e]" : "bg-[#4d4a46]"}`} />
-              <span className="t-body-md text-[#d9d9d9]">{label}</span>
+              {/* audit WE-06: the dot is not the only signal — the gate's
+                  state is written out as well. */}
+              <span role="img" aria-label={data?.gates?.[key] ? "enabled" : "disabled"} className={`w-2 h-2 rounded-full ${data?.gates?.[key] ? "bg-ok" : "bg-hairline-warm"}`} />
+              <span className="t-body-md text-on-canvas-subdued">{label}</span>
+              <span className="sr-only">{data?.gates?.[key] ? "— enabled" : "— disabled"}</span>
             </div>
           ))}
         </div>
         <div className="tile p-4 mt-4 flex items-center gap-3">
-          <span className={`w-2 h-2 rounded-full ${data?.dryRun ? "bg-[#e8b35a]" : "bg-[#4d4a46]"}`} />
-          <span className="t-body-md text-[#d9d9d9]">Dry-run publishing {data?.dryRun ? "ON — no real uploads" : "off"}</span>
+          <span role="img" aria-label={data?.dryRun ? "dry-run on" : "dry-run off"} className={`w-2 h-2 rounded-full ${data?.dryRun ? "bg-warn" : "bg-hairline-warm"}`} />
+          <span className="t-body-md text-on-canvas-subdued">Dry-run publishing {data?.dryRun ? "ON — no real uploads" : "off"}</span>
         </div>
       </div>
 
@@ -313,7 +316,7 @@ function Guardrails({ channelId }: { channelId: string }) {
                     <td className="capitalize">{j.capability}</td>
                     <td className="text-white">{j.label || "—"}</td>
                     <td className="mono">{fmt(Number(j.units))}</td>
-                    <td className="mono text-[#ccff00]">${Number(j.amount).toFixed(4)}</td>
+                    <td className="mono text-primary">${Number(j.amount).toFixed(4)}</td>
                     <td className="t-caption">{j.note}</td>
                   </tr>
                 ))}
@@ -394,7 +397,7 @@ function Platforms({ channelId }: { channelId: string }) {
           {oauthUrl && (
             <a className="a-lime break-all text-[12px]" href={oauthUrl} target="_blank" rel="noreferrer">Open Google consent →</a>
           )}
-          {error && <span className="t-caption text-[#ff6b5e]">{error}</span>}
+          {error && <span role="alert" className="t-caption text-error">{error}</span>}
           <p className="t-caption">
             Create a Desktop-app OAuth client in Google Cloud Console with the YouTube Data API enabled,
             add your Google account as a test user, then complete the consent flow.
@@ -462,7 +465,7 @@ function Flags({ channelId }: { channelId: string }) {
         <button className="btn-secondary whitespace-nowrap" onClick={() => setNewFlag({ ...newFlag, enabled: !newFlag.enabled })}>{newFlag.enabled ? "starts ON" : "starts OFF"}</button>
         <button className="btn-primary whitespace-nowrap" onClick={putFlag}>Add flag</button>
       </div>
-      {error && <p className="t-caption text-[#ff6b5e] mt-3">{error}</p>}
+      {error && <p role="alert" className="t-caption text-error mt-3">{error}</p>}
     </div>
   );
 }
@@ -506,8 +509,8 @@ function Clone({ channelId, channel }: { channelId: string; channel: any }) {
           {importState.busy ? "Importing…" : "Import bundle"}
           <input type="file" accept="application/json" className="hidden" onChange={importConfig} />
         </label>
-        {importState.result && <span className="t-caption text-[#9bd94e]">{importState.result}</span>}
-        {importState.error && <span className="t-caption text-[#ff6b5e]">{importState.error}</span>}
+        {importState.result && <span className="t-caption text-ok">{importState.result}</span>}
+        {importState.error && <span role="alert" className="t-caption text-error">{importState.error}</span>}
       </div>
     </div>
   );
@@ -516,11 +519,18 @@ function Clone({ channelId, channel }: { channelId: string; channel: any }) {
 /* ── Formats: enable short/long, params, shorts strategy ─────────────── */
 
 function Formats({ channelId }: { channelId: string }) {
+  const PLATFORMS: Array<[string, string]> = [
+    ["youtube", "YouTube"],
+    ["tiktok", "TikTok"],
+    ["x", "X (Twitter)"],
+    ["instagram", "Instagram Reels"]
+  ];
   const { data, refresh } = useApi<any>(`/api/channels/${channelId}/formats`);
   const rows = (data?.formats || []);
   const [draft, setDraft] = useState<any[] | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [windowDraft, setWindowDraft] = useState<Record<string, string>>({});
 
   useEffect(() => { setDraft(null); }, [data]);
 
@@ -531,12 +541,46 @@ function Formats({ channelId }: { channelId: string }) {
     videos_per_week: r.videos_per_week,
     publish_windows: r.publish_windows || [],
     shorts_hook: Boolean(r.shorts_hook),
-    targets: [],
+    // The publish platforms for a format are stored in their own table.
+    // The screen used to send an empty list, so the platforms chosen in the
+    // creation wizard were invisible here and could not be changed.
+    targets: r.targets || [],
     enabled: r.enabled !== false
   }));
 
   function update(format: string, patch: any) {
     setDraft(working.map((f: any) => f.format === format ? { ...f, ...patch } : f));
+  }
+
+  function toggleTarget(format: string, platform: string) {
+    const row = working.find((f: any) => f.format === format);
+    if (!row) return;
+    const targets: string[] = row.targets || [];
+    update(format, {
+      targets: targets.includes(platform)
+        ? targets.filter((t: string) => t !== platform)
+        : [...targets, platform]
+    });
+  }
+
+  // Publish windows are the times a format goes out. The scheduler and the
+  // calendar both read them, but no screen ever let an operator set one:
+  // the wizard hardcoded a default and the settings screen did not show
+  // them at all, so the setting was only reachable through the API.
+  function addWindow(format: string) {
+    const value = (windowDraft[format] || "").trim();
+    if (!/^\d{2}:\d{2}$/.test(value)) return;
+    const row = working.find((f: any) => f.format === format);
+    const windows: string[] = row?.publish_windows || [];
+    if (windows.includes(value)) return;
+    update(format, { publish_windows: [...windows, value].sort() });
+    setWindowDraft(d => ({ ...d, [format]: "" }));
+  }
+
+  function removeWindow(format: string, value: string) {
+    const row = working.find((f: any) => f.format === format);
+    const windows: string[] = row?.publish_windows || [];
+    update(format, { publish_windows: windows.filter((w: string) => w !== value) });
   }
 
   function toggle(format: string) {
@@ -584,7 +628,7 @@ function Formats({ channelId }: { channelId: string }) {
           const isLong = f === "long";
           const active = Boolean(row && row.enabled !== false);
           return (
-            <div key={f} className={`tile p-5 transition ${active ? "border-[#9bd94e]" : "opacity-70"}`}>
+            <div key={f} className={`tile p-5 transition ${active ? "border-ok" : "opacity-70"}`}>
               <label className="flex items-center gap-3 cursor-pointer">
                 <input type="checkbox" checked={active} onChange={() => toggle(f)} />
                 <span className="t-body-lg text-white capitalize">{isLong ? "long form" : "short form"}</span>
@@ -625,14 +669,73 @@ function Formats({ channelId }: { channelId: string }) {
                   </div>
                 </div>
               )}
+              {active && row && (
+                <div className="tile p-4 mt-4">
+                  <span className="t-caption block mb-2">Publish platforms</span>
+                  <p className="t-caption mb-3">
+                    Every production in this format is queued to the platforms ticked here.
+                  </p>
+                  <div className="grid sm:grid-cols-2 gap-3">
+                    {PLATFORMS.map(([id, label]) => (
+                      <label key={id} className="flex items-center gap-3 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={(row.targets || []).includes(id)}
+                          onChange={() => toggleTarget(f, id)}
+                        />
+                        <span className="t-body-md text-white">{label}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {active && row && (
+                <div className="tile p-4 mt-4">
+                  <span className="t-caption block mb-2">Publish windows</span>
+                  <p className="t-caption mb-3">
+                    The times this format goes out (24-hour clock). The scheduler queues against
+                    these, and the calendar shows them.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2 mb-3">
+                    {(row.publish_windows || []).length === 0 && (
+                      <span className="t-caption">none — the default window is used</span>
+                    )}
+                    {(row.publish_windows || []).map((w: string) => (
+                      <span key={w} className="chip">
+                        {w}
+                        <button
+                          type="button"
+                          aria-label={`Remove publish window ${w}`}
+                          onClick={() => removeWindow(f, w)}
+                          className="ml-2 text-ink-subdued hover:text-white"
+                        >
+                          ×
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      className="field"
+                      type="time"
+                      value={windowDraft[f] || ""}
+                      aria-label={`Publish window for ${f}`}
+                      onChange={e => setWindowDraft(d => ({ ...d, [f]: e.target.value }))}
+                    />
+                    <button type="button" className="btn-secondary" onClick={() => addWindow(f)}>
+                      Add window
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           );
         })}
       </div>
       <div className="flex items-center gap-4 mt-5">
         <button className="btn-primary" onClick={save}>Save formats</button>
-        {saved && <span className="t-caption text-[#9bd94e]">{saved}</span>}
-        {error && <span className="t-caption text-[#ff6b5e]">{error}</span>}
+        {saved && <span className="t-caption text-ok">{saved}</span>}
+        {error && <span role="alert" className="t-caption text-error">{error}</span>}
       </div>
     </div>
   );

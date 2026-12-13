@@ -13,9 +13,9 @@ import { useApi, fmtDateTime } from "@/lib/api";
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 const EVENT_STYLE: Record<string, { chip: string; dot: string; label: string }> = {
-  publish: { chip: "chip-ok", dot: "bg-[#9bd94e]", label: "upload" },
-  creation: { chip: "chip-warn", dot: "bg-[#e8b35a]", label: "creation" },
-  planned: { chip: "", dot: "bg-[#4d4a46]", label: "planned" }
+  publish: { chip: "chip-ok", dot: "bg-ok", label: "upload" },
+  creation: { chip: "chip-warn", dot: "bg-warn", label: "creation" },
+  planned: { chip: "", dot: "bg-hairline-warm", label: "planned" }
 };
 
 function isoDate(d: Date) { return d.toISOString().slice(0, 10); }
@@ -97,7 +97,7 @@ export function CalendarBody({ channelId }: { channelId: string }) {
         </div>
 
         <div className="grid grid-cols-7 gap-1 mt-5">
-          {WEEKDAYS.map(w => <div key={w} className="t-caption text-[#8a8781] text-center pb-1">{w}</div>)}
+          {WEEKDAYS.map(w => <div key={w} className="t-caption text-ink-subdued text-center pb-1">{w}</div>)}
           {cells.map(d => {
             const key = isoDate(d);
             const dayEvents = events.byDay.get(key) || [];
@@ -106,11 +106,11 @@ export function CalendarBody({ channelId }: { channelId: string }) {
             return (
               <div
                 key={key}
-                className={`tile p-1.5 min-h-[86px] flex flex-col ${isToday ? "border-[#ccff00]" : ""} ${dim ? "opacity-35" : ""}`}
+                className={`tile p-1.5 min-h-[86px] flex flex-col ${isToday ? "border-primary" : ""} ${dim ? "opacity-35" : ""}`}
               >
                 <div className="flex items-center justify-between">
-                  <span className={`t-caption ${isToday ? "text-[#ccff00]" : ""}`}>{d.getUTCDate()}</span>
-                  {dayEvents.length > 0 && <span className="t-caption text-[#57534a]">{dayEvents.length}</span>}
+                  <span className={`t-caption ${isToday ? "text-primary" : ""}`}>{d.getUTCDate()}</span>
+                  {dayEvents.length > 0 && <span className="t-caption text-ink-muted">{dayEvents.length}</span>}
                 </div>
                 <div className="mt-1 flex flex-col gap-1 overflow-hidden">
                   {dayEvents.slice(0, 3).map((e: any) => (
@@ -118,7 +118,7 @@ export function CalendarBody({ channelId }: { channelId: string }) {
                       {(e.platform ? `${e.platform} ` : "") + ((e.title || e.topic || "video").slice(0, 18))}
                     </span>
                   ))}
-                  {dayEvents.length > 3 && <span className="t-caption text-[#57534a]">+{dayEvents.length - 3} more</span>}
+                  {dayEvents.length > 3 && <span className="t-caption text-ink-muted">+{dayEvents.length - 3} more</span>}
                 </div>
               </div>
             );
@@ -140,7 +140,7 @@ export function CalendarBody({ channelId }: { channelId: string }) {
             <tbody>
               {events.flat.map((e: any) => (
                 <tr key={e.key}>
-                  <td className="mono text-[#8a8781]">{fmtDateTime(e.scheduled_for)}</td>
+                  <td className="mono text-ink-subdued">{fmtDateTime(e.scheduled_for)}</td>
                   <td><span className={`chip ${EVENT_STYLE[e.type]?.chip}`}>{EVENT_STYLE[e.type]?.label}</span></td>
                   <td className="text-white">{e.title || e.topic || "untitled"}</td>
                   <td>{e.platform ? <span className="chip">{e.platform}</span> : "—"}</td>
@@ -161,7 +161,7 @@ export function CalendarBody({ channelId }: { channelId: string }) {
             <div key={format} className="tile p-4">
               <span className="chip">{format}</span>
               <div className="flex gap-2 mt-2 flex-wrap">
-                {(ws || []).map((w: string) => <span key={w} className="mono text-[13px] text-[#ccff00]">{w}</span>)}
+                {(ws || []).map((w: string) => <span key={w} className="mono text-[13px] text-primary">{w}</span>)}
               </div>
             </div>
           ))}

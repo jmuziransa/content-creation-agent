@@ -79,7 +79,7 @@ function Providers() {
       <div className="flex items-center justify-between flex-wrap gap-4">
         <div>
           <h2 className="t-heading-md">Providers</h2>
-          <p className="t-body-md text-[#8a8781] mt-1">Global configs, encrypted at rest. Secrets are never returned by the API.</p>
+          <p className="t-body-md text-ink-subdued mt-1">Global configs, encrypted at rest. Secrets are never returned by the API.</p>
         </div>
         <div className="flex items-center gap-3">
           <button className="btn-secondary" disabled={Boolean(sweep && sweep.done < sweep.total)} onClick={testAllFree}>
@@ -92,7 +92,7 @@ function Providers() {
       </div>
 
       {sweep && sweep.done >= sweep.total && (
-        <div className={`card p-4 mt-6 ${sweep.ok === sweep.total ? "border-[#9bd94e]" : "border-[#e8b35a]"}`}>
+        <div className={`card p-4 mt-6 ${sweep.ok === sweep.total ? "border-ok" : "border-warn"}`}>
           <span className={`chip ${sweep.ok === sweep.total ? "chip-ok" : "chip-warn"}`}>
             {sweep.ok}/{sweep.total} free providers healthy
           </span>
@@ -105,7 +105,7 @@ function Providers() {
       )}
 
       {testResult && (
-        <div className={`card p-4 mt-6 ${testResult.ok ? "border-[#9bd94e]" : "border-[#ff6b5e]"}`}>
+        <div className={`card p-4 mt-6 ${testResult.ok ? "border-ok" : "border-error"}`}>
           <span className={`chip ${testResult.ok ? "chip-ok" : "chip-error"}`}>{testResult.ok ? "connection ok" : "failed"}</span>
           <span className="t-caption ml-3">
             {testResult.latencyMs}ms {testResult.error ? `· ${testResult.error}` : testResult.detail ? `· ${testResult.detail}` : ""}
@@ -142,7 +142,7 @@ function Providers() {
               <input className="field" type="password" value={form.secret} onChange={e => setForm({ ...form, secret: e.target.value })} />
             </label>
           </div>
-          {error && <p className="text-[13px] text-[#ff6b5e] mt-3">{error}</p>}
+          {error && <p role="alert" className="text-[13px] text-error mt-3">{error}</p>}
           <div className="flex gap-3 mt-4">
             <button className="btn-primary" disabled={creating} onClick={create}>
               {creating ? "Creating…" : "Create"}
@@ -189,10 +189,10 @@ function ProviderRow({ p, isFree, busy, onTest, onRemove }: {
   //   unconfigured → free provider: green "ready · no key needed" (nothing to
   //                  configure), keyed provider: amber "needs configuration"
   const state =
-    p.health === "ok" ? { dot: "bg-[#9bd94e]", label: "ready", cls: "text-[#9bd94e]" } :
-    p.health === "failing" ? { dot: "bg-[#ff6b5e]", label: "failing", cls: "text-[#ff6b5e]" } :
-    isFree ? { dot: "bg-[#9bd94e]", label: "ready · no key needed", cls: "text-[#9bd94e]" } :
-    { dot: "bg-[#e8b35a]", label: "needs configuration", cls: "text-[#e8b35a]" };
+    p.health === "ok" ? { dot: "bg-ok", label: "ready", cls: "text-ok" } :
+    p.health === "failing" ? { dot: "bg-error", label: "failing", cls: "text-error" } :
+    isFree ? { dot: "bg-ok", label: "ready · no key needed", cls: "text-ok" } :
+    { dot: "bg-warn", label: "needs configuration", cls: "text-warn" };
 
   return (
     <div className="card p-5 flex items-center justify-between gap-4 flex-wrap">
@@ -206,8 +206,8 @@ function ProviderRow({ p, isFree, busy, onTest, onRemove }: {
           <span className={state.cls}>{state.label}</span>
           {p.secret_hint && <span>· secret {p.secret_hint}</span>}
           {p.latency_ms ? <span> · {p.latency_ms}ms</span> : ""}
-          {p.last_error ? <span className="text-[#ff6b6b]" title={String(p.last_error)}> · {String(p.last_error).slice(0, 60)}</span> : ""}
-          <span className="text-[#8a8781]"> · tested {p.last_checked_at ? timeAgo(p.last_checked_at) : "never"}</span>
+          {p.last_error ? <span className="text-error" title={String(p.last_error)}> · {String(p.last_error).slice(0, 60)}</span> : ""}
+          <span className="text-ink-subdued"> · tested {p.last_checked_at ? timeAgo(p.last_checked_at) : "never"}</span>
         </div>
       </div>
       <div className="flex gap-2">

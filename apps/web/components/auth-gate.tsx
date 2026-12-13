@@ -26,7 +26,7 @@ export function clearAuthCache() {
 
 export function AuthGate({ children }: { children: React.ReactNode }) {
   const router = useRouter();
-  const { data: me, error } = useApi<any>("/api/auth/me");
+  const { data: me, errorStatus } = useApi<any>("/api/auth/me");
   const fresh = meCache && Date.now() - meCache.at < ME_TTL_MS ? meCache.data : null;
   const view = me || fresh;
 
@@ -38,18 +38,21 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     else if (me.csrfToken) setCsrf(me.csrfToken);
   }, [me, router]);
 
-  // 401 from /api/auth/me → login (in an effect, never during render)
+  // 401 from /api/auth/me → login (in an effect, never during render).
+  // The branch is on the HTTP status, not on the message text: the messages
+  // are translated for humans now (audit WE-04), so matching on the word
+  // "authentication" would silently stop working.
   useEffect(() => {
-    if (error && String(error).includes("authentication")) {
+    if (errorStatus === 401) {
       meCache = null;
       router.replace("/login");
     }
-  }, [error, router]);
+  }, [errorStatus, router]);
   if (!view) {
     return (
-      <main className="min-h-screen bg-[#110e08] grid place-items-center">
-        <div className="flex items-center gap-3 text-[#8a8781]">
-          <span className="w-2 h-2 rounded-full bg-[#ccff00] animate-pulse" />
+      <main className="min-h-screen bg-canvas grid place-items-center">
+        <div className="flex items-center gap-3 text-ink-subdued">
+          <span className="w-2 h-2 rounded-full bg-primary animate-pulse" />
           <span className="t-body-md">Loading studio…</span>
         </div>
       </main>

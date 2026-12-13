@@ -2,30 +2,89 @@
 
 /* ════════════════════════════════════════════════════════════════════
    Content Creation Agent — Robinhood-inspired design system
-   Warm-black canvas #110e08 · one lime voltage #ccff00 · serif display
+   Warm-black canvas · one lime voltage · serif display
    (EB Garamond ~ Martina Plantijn) · Phonic→Inter body · Capsule→Geist UI
-   Pill radius 36px · single CTA per band · hairline borders #35322d
-   ════════════════════════════════════════════════════════════════════ */
+   Pill radius 36px · single CTA per band · hairline borders
+   ════════════════════════════════════════════════════════════════════
+
+   Audit WE-05: the palette used to exist only as ~450 hex literals spread
+   across 30 components, so "the brand colour" was whatever each file
+   happened to type, and `:root` set nothing but `color-scheme`. The values
+   below are now the single source of truth: every surface, ink and status
+   colour is declared once here, `@theme inline` exposes them as Tailwind
+   utilities (`bg-canvas-deep`, `text-ink-subdued`, `border-hairline`, …)
+   and inline styles read the same custom properties through `var()`. */
+
+:root {
+  color-scheme: dark;
+
+  /* surfaces, darkest → lightest */
+  --canvas-sunken: #0d0a06;
+  --canvas: #110e08;
+  --canvas-raised: #16120c;
+  --canvas-hover: #171309;
+  --canvas-deep: #1c180d;
+
+  /* borders / hairlines */
+  --hairline-faint: #231f16;
+  --hairline-deep: #26221a;
+  --hairline-mid: #2b2721;
+  --hairline: #35322d;
+  --hairline-light: #3a352e;
+  --hairline-warm: #4d4a46;
+
+  /* ink */
+  --on-canvas: #ffffff;
+  --on-canvas-bright: #f4f1ea;
+  --on-canvas-subdued: #d9d9d9;
+  --ink-subdued: #8a8781;
+  --ink-muted: #57534a;
+
+  /* the voltage + status */
+  --primary: #ccff00;
+  --primary-deep: #b2e000;
+  --on-primary: #110e08;
+  --ok: #9bd94e;
+  --warn: #e8b35a;
+  --error: #ff6b5e;
+  --error-soft: #ff9f6e;
+  --amber: #ffb224;
+  --amber-bg: #3a2f14;
+}
 
 @theme inline {
-  --color-canvas: #110e08;
-  --color-canvas-deep: #1c180d;
-  --color-canvas-mid: #35322d;
-  --color-canvas-warm: #4d4a46;
+  --color-canvas-sunken: var(--canvas-sunken);
+  --color-canvas: var(--canvas);
+  --color-canvas-raised: var(--canvas-raised);
+  --color-canvas-hover: var(--canvas-hover);
+  --color-canvas-deep: var(--canvas-deep);
 
-  --color-primary: #ccff00;
-  --color-on-primary: #110e08;
+  --color-hairline-faint: var(--hairline-faint);
+  --color-hairline-deep: var(--hairline-deep);
+  --color-hairline-mid: var(--hairline-mid);
+  --color-hairline: var(--hairline);
+  --color-hairline-light: var(--hairline-light);
+  --color-hairline-warm: var(--hairline-warm);
 
-  --color-on-canvas: #ffffff;
-  --color-on-canvas-subdued: #d9d9d9;
-  --color-ink-subdued: #8a8781;
+  --color-on-canvas: var(--on-canvas);
+  --color-on-canvas-bright: var(--on-canvas-bright);
+  --color-on-canvas-subdued: var(--on-canvas-subdued);
+  --color-ink-subdued: var(--ink-subdued);
+  --color-ink-muted: var(--ink-muted);
 
-  --color-hairline: #35322d;
-  --color-hairline-warm: #4d4a46;
+  --color-primary: var(--primary);
+  --color-primary-deep: var(--primary-deep);
+  --color-on-primary: var(--on-primary);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-error: var(--error);
+  --color-error-soft: var(--error-soft);
+  --color-amber: var(--amber);
+  --color-amber-bg: var(--amber-bg);
 
-  --color-ok: #9bd94e;
-  --color-warn: #e8b35a;
-  --color-error: #ff6b5e;
+  /* legacy aliases the app still reads by these names */
+  --color-canvas-mid: var(--hairline);
+  --color-canvas-warm: var(--hairline-warm);
 
   --radius-pill: 36px;
   --radius-tile: 12px;
@@ -35,22 +94,18 @@
   --font-ui: var(--font-geist), Geist, Inter, system-ui, sans-serif;
 }
 
-:root {
-  color-scheme: dark;
-}
-
 html, body {
-  background: #110e08;
-  color: #ffffff;
+  background: var(--canvas);
+  color: var(--on-canvas);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
 }
 
-::selection { background: #ccff00; color: #110e08; }
+::selection { background: var(--primary); color: var(--canvas); }
 
 /* focus visibility without lime overflow */
 :focus-visible {
-  outline: 2px solid #ccff00;
+  outline: 2px solid var(--primary);
   outline-offset: 2px;
   border-radius: 6px;
 }
@@ -119,7 +174,7 @@ html, body {
   font-size: 12px;
   line-height: 1.58;
   letter-spacing: -0.1px;
-  color: #8a8781;
+  color: var(--ink-subdued);
 }
 .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
 
@@ -132,8 +187,8 @@ html, body {
   height: 44px;
   padding: 0 32px;
   border-radius: 36px;
-  background: #ccff00;
-  color: #110e08;
+  background: var(--primary);
+  color: var(--canvas);
   font-family: var(--font-ui);
   font-size: 16px;
   font-weight: 500;
@@ -154,15 +209,15 @@ html, body {
   height: 44px;
   padding: 0 24px;
   border-radius: 36px;
-  background: #35322d;
-  color: #ffffff;
+  background: var(--hairline);
+  color: var(--on-canvas);
   font-family: var(--font-ui);
   font-size: 15px;
   border: none;
   cursor: pointer;
   transition: background 120ms ease;
 }
-.btn-secondary:hover { background: #4d4a46; }
+.btn-secondary:hover { background: var(--hairline-warm); }
 
 .btn-ghost {
   display: inline-flex;
@@ -173,32 +228,32 @@ html, body {
   padding: 0 16px;
   border-radius: 36px;
   background: transparent;
-  color: #d9d9d9;
+  color: var(--on-canvas-subdued);
   font-family: var(--font-ui);
   font-size: 13px;
-  border: 1px solid #4d4a46;
+  border: 1px solid var(--hairline-warm);
   cursor: pointer;
   transition: border-color 120ms ease, color 120ms ease;
 }
-.btn-ghost:hover { border-color: #d9d9d9; color: #ffffff; }
+.btn-ghost:hover { border-color: var(--on-canvas-subdued); color: var(--on-canvas); }
 
 /* ── surfaces ───────────────────────────────────────────────────────── */
 .card {
-  background: #1c180d;
-  border: 1px solid #35322d;
+  background: var(--canvas-deep);
+  border: 1px solid var(--hairline);
   border-radius: 12px;
 }
 .tile {
-  background: #110e08;
-  border: 1px solid #4d4a46;
+  background: var(--canvas);
+  border: 1px solid var(--hairline-warm);
   border-radius: 12px;
 }
 .plate {
   width: 44px;
   height: 44px;
   border-radius: 9999px;
-  background: #1c180d;
-  color: #ccff00;
+  background: var(--canvas-deep);
+  color: var(--primary);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -209,9 +264,9 @@ html, body {
 .field {
   height: 44px;
   border-radius: 12px;
-  background: #110e08;
-  border: 1px solid #4d4a46;
-  color: #ffffff;
+  background: var(--canvas);
+  border: 1px solid var(--hairline-warm);
+  color: var(--on-canvas);
   font-family: var(--font-ui);
   font-size: 14px;
   padding: 0 14px;
@@ -224,7 +279,7 @@ html, body {
 @layer base {
   .field { width: 100%; }
 }
-.field:focus { border-color: #d9d9d9; outline: none; }
+.field:focus { border-color: var(--on-canvas-subdued); outline: none; }
 select.field { appearance: none; }
 textarea.field { height: auto; padding: 10px 14px; }
 
@@ -235,31 +290,31 @@ textarea.field { height: auto; padding: 10px 14px; }
   height: 22px;
   padding: 0 10px;
   border-radius: 9999px;
-  border: 1px solid #4d4a46;
+  border: 1px solid var(--hairline-warm);
   font-family: var(--font-ui);
   font-size: 11px;
   letter-spacing: 0.02em;
-  color: #d9d9d9;
+  color: var(--on-canvas-subdued);
   white-space: nowrap;
 }
-.chip-lime { border-color: #ccff00; color: #ccff00; }
-.chip-ok { border-color: #9bd94e; color: #9bd94e; }
-.chip-warn { border-color: #e8b35a; color: #e8b35a; }
-.chip-error { border-color: #ff6b5e; color: #ff6b5e; }
+.chip-lime { border-color: var(--primary); color: var(--primary); }
+.chip-ok { border-color: var(--ok); color: var(--ok); }
+.chip-warn { border-color: var(--warn); color: var(--warn); }
+.chip-error { border-color: var(--error); color: var(--error); }
 
-.hairline { border-color: #35322d; }
+.hairline { border-color: var(--hairline); }
 
 /* nav */
 .nav-link {
   font-family: var(--font-ui);
   font-size: 15px;
-  color: #d9d9d9;
+  color: var(--on-canvas-subdued);
   text-decoration: none;
   padding: 8px 14px;
   border-radius: 9999px;
 }
-.nav-link:hover { color: #ffffff; background: #1c180d; }
-.nav-link.active { color: #ffffff; }
+.nav-link:hover { color: var(--on-canvas); background: var(--canvas-deep); }
+.nav-link.active { color: var(--on-canvas); }
 
 /* tables */
 .tbl { width: 100%; border-collapse: collapse; }
@@ -270,27 +325,27 @@ textarea.field { height: auto; padding: 10px 14px; }
   font-weight: 400;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: #8a8781;
+  color: var(--ink-subdued);
   padding: 10px 12px;
-  border-bottom: 1px solid #35322d;
+  border-bottom: 1px solid var(--hairline);
 }
 .tbl td {
   padding: 12px;
-  border-bottom: 1px solid #231f16;
+  border-bottom: 1px solid var(--hairline-faint);
   font-size: 13.5px;
-  color: #d9d9d9;
+  color: var(--on-canvas-subdued);
 }
-.tbl tr:hover td { background: #171309; }
+.tbl tr:hover td { background: var(--canvas-hover); }
 
 /* scrollbars */
 ::-webkit-scrollbar { width: 10px; height: 10px; }
-::-webkit-scrollbar-thumb { background: #35322d; border-radius: 5px; }
+::-webkit-scrollbar-thumb { background: var(--hairline); border-radius: 5px; }
 ::-webkit-scrollbar-track { background: transparent; }
 
 /* landing bands */
 .band { padding: 78px 48px; }
-.band-feature { background: #35322d; padding: 64px 32px; }
-.band-deep { background: #1c180d; padding: 64px 32px; }
+.band-feature { background: var(--hairline); padding: 64px 32px; }
+.band-deep { background: var(--canvas-deep); padding: 64px 32px; }
 
 @media (max-width: 720px) {
   .band { padding: 48px 20px; }
@@ -306,13 +361,13 @@ textarea.field { height: auto; padding: 10px 14px; }
 @media (prefers-reduced-motion: reduce) { .floaty { animation: none; } }
 
 /* markdown-ish link */
-.a-lime { color: #ccff00; text-decoration: none; border-bottom: 1px solid #4d4a46; }
-.a-lime:hover { border-color: #ccff00; }
+.a-lime { color: var(--primary); text-decoration: none; border-bottom: 1px solid var(--hairline-warm); }
+.a-lime:hover { border-color: var(--primary); }
 
 /* Clip Studio running-job progress fill (QA v4): lime barber-pole that
    slides while a stage runs, so a slow download still feels alive. */
 .clip-progress-running {
-  background: repeating-linear-gradient(45deg, #ccff00 0 8px, #b2e000 8px 16px);
+  background: repeating-linear-gradient(45deg, var(--primary) 0 8px, var(--primary-deep) 8px 16px);
   animation: clip-progress-slide 1s linear infinite;
 }
 @keyframes clip-progress-slide {

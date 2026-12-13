@@ -15,7 +15,7 @@ export default function RouteError({ error, reset }: { error: Error & { digest?:
           keep working from the navigation.
         </p>
         {error?.message ? (
-          <p className="mono text-[13px] mt-4 p-3 tile text-[#ff9f6e] break-words">
+          <p className="mono text-[13px] mt-4 p-3 tile text-error-soft break-words">
             {error.digest ? `[${error.digest}] ` : ""}{error.message}
           </p>
         ) : null}

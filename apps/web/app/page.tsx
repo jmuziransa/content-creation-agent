@@ -36,7 +36,7 @@ const GUARANTEES = [
 function Logo({ small = false }: { small?: boolean }) {
   return (
     <span className="inline-flex items-center gap-2.5">
-      <span className="grid place-items-center w-8 h-8 rounded-[10px] bg-[#ccff00] text-[#110e08] font-bold text-sm">C</span>
+      <span className="grid place-items-center w-8 h-8 rounded-[10px] bg-primary text-canvas font-bold text-sm">C</span>
       {!small && <span className="t-heading-md text-white">Content Creation Agent</span>}
     </span>
   );
@@ -44,11 +44,11 @@ function Logo({ small = false }: { small?: boolean }) {
 
 export default function LandingPage() {
   return (
-    <main className="bg-[#110e08] text-white min-h-screen">
+    <main className="bg-canvas text-white min-h-screen">
       {/* ── top nav ─────────────────────────────────────────────────── */}
-      <nav className="flex items-center justify-between px-8 h-16 border-b border-[#35322d] max-w-7xl mx-auto">
+      <nav className="flex items-center justify-between px-8 h-16 border-b border-hairline max-w-7xl mx-auto">
         <Logo />
-        <div className="hidden md:flex items-center gap-1 t-body-md text-[#d9d9d9]">
+        <div className="hidden md:flex items-center gap-1 t-body-md text-on-canvas-subdued">
           <a href="#modes" className="nav-link">Modes</a>
           <a href="#pipeline" className="nav-link">Pipeline</a>
           <a href="#guarantees" className="nav-link">Guarantees</a>
@@ -65,7 +65,7 @@ export default function LandingPage() {
           <h1 className="t-display-hero text-white">
             One studio.<br />Every channel.
           </h1>
-          <p className="t-body-lg text-[#d9d9d9] mt-6 max-w-xl">
+          <p className="t-body-lg text-on-canvas-subdued mt-6 max-w-xl">
             Content Creation Agent runs your channels end to end — research, script,
             narration, rendering, review and publishing — on your own machine, with your
             approval on every video. Multi-channel. Mode-locked. Multi-platform.
@@ -78,30 +78,30 @@ export default function LandingPage() {
 
         {/* phone-frame product mockup */}
         <div className="flex-1 flex justify-center hero-enter-3">
-          <div className="floaty relative w-[280px] h-[560px] rounded-[36px] border border-[#4d4a46] bg-[#35322d] p-3 shadow-2xl">
-            <div className="w-full h-full rounded-[28px] bg-[#110e08] border border-[#35322d] overflow-hidden">
-              <div className="p-4 border-b border-[#35322d] flex items-center justify-between">
-                <span className="text-[#ccff00] text-xs font-medium">CCA</span>
-                <span className="text-[10px] text-[#8a8781]">channels · 3</span>
+          <div className="floaty relative w-[280px] h-[560px] rounded-[36px] border border-hairline-warm bg-hairline p-3 shadow-2xl">
+            <div className="w-full h-full rounded-[28px] bg-canvas border border-hairline overflow-hidden">
+              <div className="p-4 border-b border-hairline flex items-center justify-between">
+                <span className="text-primary text-xs font-medium">CCA</span>
+                <span className="text-[10px] text-ink-subdued">channels · 3</span>
               </div>
               {[
-                ["What If Lab", "Stickman", "#ccff00"],
-                ["Money Curiosities", "Kinetic", "#d9d9d9"],
-                ["Deep Divers", "Stock", "#d9d9d9"]
+                ["What If Lab", "Stickman", "var(--primary)"],
+                ["Money Curiosities", "Kinetic", "var(--on-canvas-subdued)"],
+                ["Deep Divers", "Stock", "var(--on-canvas-subdued)"]
               ].map(([name, mode, accent], i) => (
-                <div key={i} className="m-3 p-3 rounded-xl border border-[#35322d] bg-[#1c180d]">
+                <div key={i} className="m-3 p-3 rounded-xl border border-hairline bg-canvas-deep">
                   <div className="flex justify-between items-center">
                     <span className="text-xs text-white">{name}</span>
                     <span className="text-[9px] px-1.5 py-0.5 rounded-full border" style={{ borderColor: accent, color: accent }}>{mode}</span>
                   </div>
-                  <div className="mt-2 h-1.5 rounded bg-[#35322d] overflow-hidden">
-                    <div className="h-full bg-[#ccff00]" style={{ width: `${[78, 54, 31][i]}%` }} />
+                  <div className="mt-2 h-1.5 rounded bg-hairline overflow-hidden">
+                    <div className="h-full bg-primary" style={{ width: `${[78, 54, 31][i]}%` }} />
                   </div>
-                  <div className="text-[9px] text-[#8a8781] mt-1.5">{[12.4, 8.1, 5.2][i]}K views · 30d</div>
+                  <div className="text-[9px] text-ink-subdued mt-1.5">{[12.4, 8.1, 5.2][i]}K views · 30d</div>
                 </div>
               ))}
               <div className="absolute inset-x-0 bottom-4 flex justify-center">
-                <span className="text-[9px] text-[#8a8781]">1 video awaiting your review</span>
+                <span className="text-[9px] text-ink-subdued">1 video awaiting your review</span>
               </div>
             </div>
           </div>
@@ -123,7 +123,7 @@ export default function LandingPage() {
             ].map(([title, body], i) => (
               <div key={i} className="tile p-8">
                 <h3 className="t-heading-md text-white">{title}</h3>
-                <p className="t-body-md text-[#d9d9d9] mt-3">{body}</p>
+                <p className="t-body-md text-on-canvas-subdued mt-3">{body}</p>
               </div>
             ))}
           </div>
@@ -134,7 +134,7 @@ export default function LandingPage() {
       <section id="modes" className="band-deep">
         <div className="max-w-7xl mx-auto">
           <h2 className="t-heading-lg text-white">The mode spectrum</h2>
-          <p className="t-body-md text-[#d9d9d9] mt-2 max-w-xl">
+          <p className="t-body-md text-on-canvas-subdued mt-2 max-w-xl">
             A channel locks one mode. The stickman channel has text + voice + its own
             renderer — images and video are not optional, they are <em>structurally absent</em>.
           </p>
@@ -142,7 +142,7 @@ export default function LandingPage() {
             {MODES.map(([name, desc]) => (
               <div key={name} className="tile p-4">
                 <div className="text-[13px] text-white">{name}</div>
-                <div className="text-[11px] text-[#8a8781] leading-relaxed mt-1">{desc}</div>
+                <div className="text-[11px] text-ink-subdued leading-relaxed mt-1">{desc}</div>
               </div>
             ))}
           </div>
@@ -155,7 +155,7 @@ export default function LandingPage() {
         <div className="grid md:grid-cols-3 xl:grid-cols-6 gap-4 mt-10">
           {PIPELINE.map(([title, body], i) => (
             <div key={title} className="card p-6">
-              <div className="mono text-[11px] text-[#ccff00]">{String(i + 1).padStart(2, "0")}</div>
+              <div className="mono text-[11px] text-primary">{String(i + 1).padStart(2, "0")}</div>
               <div className="t-heading-md text-white mt-2">{title}</div>
               <p className="t-caption mt-2">{body}</p>
             </div>
@@ -169,11 +169,11 @@ export default function LandingPage() {
           <h2 className="t-heading-xl text-white">Your guardrails, built in</h2>
           <div className="grid md:grid-cols-2 gap-5 mt-12">
             {GUARANTEES.map(([icon, title, body]) => (
-              <div key={title} className="flex gap-5 items-start bg-[#110e08] border border-[#4d4a46] rounded-[12px] p-8">
+              <div key={title} className="flex gap-5 items-start bg-canvas border border-hairline-warm rounded-[12px] p-8">
                 <span className="plate text-lg">{icon}</span>
                 <div>
                   <h3 className="t-heading-md text-white">{title}</h3>
-                  <p className="t-body-md text-[#d9d9d9] mt-2">{body}</p>
+                  <p className="t-body-md text-on-canvas-subdued mt-2">{body}</p>
                 </div>
               </div>
             ))}
@@ -186,7 +186,7 @@ export default function LandingPage() {
         <h2 className="t-display-lg text-white max-w-2xl mx-auto">
           Run channels like a studio, not a spreadsheet.
         </h2>
-        <p className="t-body-lg text-[#d9d9d9] mt-4 max-w-xl mx-auto">
+        <p className="t-body-lg text-on-canvas-subdued mt-4 max-w-xl mx-auto">
           Start with zero API keys — free voices and free rendering — and add providers
           when a channel needs them.
         </p>
@@ -195,7 +195,7 @@ export default function LandingPage() {
         </div>
       </section>
 
-      <footer className="border-t border-[#35322d] py-10 max-w-7xl mx-auto px-8 flex items-center justify-between">
+      <footer className="border-t border-hairline py-10 max-w-7xl mx-auto px-8 flex items-center justify-between">
         <Logo small />
         <span className="t-caption">Content Creation Agent v3 · self-hosted</span>
       </footer>

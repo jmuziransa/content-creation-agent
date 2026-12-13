@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { AuthGate } from "@/components/auth-gate";
-import { api, useApi, timeAgo } from "@/lib/api";
+import { api, useApi, usePollSubscription, timeAgo } from "@/lib/api";
 
 // Inspiration (user call): "copying channels but we're not copying them —
 // we're getting ideas, reproducing everything they do but tuned to avoid
@@ -19,28 +19,24 @@ function Studio() {
   const targets: any[] = list?.targets || [];
   const [openId, setOpenId] = useState<string | null>(null);
 
-  // poll while anything is still analyzing
+  // poll while anything is still analyzing — shared timer, hidden-tab aware
   const analyzing = targets.some((t: any) => t.status === "analyzing");
-  useEffect(() => {
-    if (!analyzing) return;
-    const timer = setInterval(() => { if (!document.hidden) refresh(); }, 3000);
-    return () => clearInterval(timer);
-  }, [analyzing, refresh]);
+  usePollSubscription("/api/inspiration", analyzing ? 3000 : 0, refresh);
 
   return (
     <main className="max-w-5xl mx-auto px-6 py-10">
       <div className="flex items-end justify-between flex-wrap gap-4">
         <div>
           <h1 className="t-heading-lg">Inspiration</h1>
-          <p className="t-body-md text-[#8a8781] mt-1">
+          <p className="t-body-md text-ink-subdued mt-1">
             study booming channels · extract their formula · reproduce the structure in your own words
           </p>
         </div>
         <span className="chip">ideas, not copies</span>
       </div>
 
-      <p className="t-caption text-[#8a8781] mt-3 max-w-2xl">
-        We measure the <span className="text-[#9bd94e]">formula</span> — upload cadence, video lengths,
+      <p className="t-caption text-ink-subdued mt-3 max-w-2xl">
+        We measure the <span className="text-ok">formula</span> — upload cadence, video lengths,
         title patterns, topic clusters — from public metadata only. Briefs keep the structure and rhythm,
         never the titles or phrasing, so everything you produce is yours.
       </p>
@@ -49,7 +45,7 @@ function Studio() {
 
       {targets.length === 0 ? (
         <div className="card p-10 text-center mt-6">
-          <p className="t-body-lg text-[#d9d9d9]">No channels studied yet.</p>
+          <p className="t-body-lg text-on-canvas-subdued">No channels studied yet.</p>
           <p className="t-caption mt-1">Paste a link like youtube.com/@someboomingchannel above.</p>
         </div>
       ) : (
@@ -116,7 +112,7 @@ function AddTarget({ refresh }: { refresh: () => void }) {
         </button>
       </div>
       <div className="flex flex-wrap items-center gap-2 mt-3">
-        <span className="t-caption text-[#8a8781]">try one:</span>
+        <span className="t-caption text-ink-subdued">try one:</span>
         {EXAMPLES.map(x => (
           <button key={x.url} className="chip cursor-pointer" title={x.url}
             onClick={() => { setUrl(x.url); setError(null); }}>
@@ -124,12 +120,12 @@ function AddTarget({ refresh }: { refresh: () => void }) {
           </button>
         ))}
       </div>
-      {error && <p className="t-caption text-red-400 mt-2">{error}</p>}
+      {error && <p role="alert" className="t-caption text-red-400 mt-2">{error}</p>}
 
       {/* QA round 2: a short preview of what the analysis returns, so the
           first run doesn't feel like a leap of faith */}
-      <div className="mt-4 pt-4 border-t border-[#35322d] flex flex-wrap gap-2">
-        <span className="t-caption text-[#8a8781]">you get:</span>
+      <div className="mt-4 pt-4 border-t border-hairline flex flex-wrap gap-2">
+        <span className="t-caption text-ink-subdued">you get:</span>
         {[
           "uploads / week", "median video length", "shorts share",
           "dominant title formula", "recurring topic clusters", "top performers", "tuned briefs for your niche"
@@ -152,9 +148,9 @@ function TargetCard({ t, open, onToggle }: { t: any; open: boolean; onToggle: ()
       <button onClick={onToggle} className="w-full text-left p-5 flex items-center gap-4 flex-wrap">
         <span className="t-body-lg text-white flex-1 min-w-0 truncate">{label}</span>
         {t.niche && <span className="chip">→ {t.niche}</span>}
-        {t.video_count ? <span className="t-caption text-[#8a8781] mono">{t.video_count} videos measured</span> : null}
+        {t.video_count ? <span className="t-caption text-ink-subdued mono">{t.video_count} videos measured</span> : null}
         <span className={statusChip}>{t.status === "ready" ? "formula ready" : t.status}</span>
-        <span className="t-caption text-[#8a8781]">{timeAgo(t.created_at)}</span>
+        <span className="t-caption text-ink-subdued">{timeAgo(t.created_at)}</span>
       </button>
 
       {t.status === "failed" && t.error && (
@@ -162,8 +158,8 @@ function TargetCard({ t, open, onToggle }: { t: any; open: boolean; onToggle: ()
       )}
 
       {open && (
-        <div className="border-t border-[#26221a] p-5 flex flex-col gap-5">
-          {t.status === "analyzing" && <p className="t-body-md text-[#8a8781]">Measuring the channel… this reads public video metadata (titles, lengths, views, dates).</p>}
+        <div className="border-t border-hairline-deep p-5 flex flex-col gap-5">
+          {t.status === "analyzing" && <p className="t-body-md text-ink-subdued">Measuring the channel… this reads public video metadata (titles, lengths, views, dates).</p>}
           {formula && <FormulaCard formula={formula} />}
           {t.status === "ready" && <Briefs target={t} />}
         </div>
@@ -175,9 +171,9 @@ function TargetCard({ t, open, onToggle }: { t: any; open: boolean; onToggle: ()
 function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
     <div className="tile p-3">
-      <div className="t-caption text-[#8a8781]">{label}</div>
+      <div className="t-caption text-ink-subdued">{label}</div>
       <div className="t-body-lg text-white mt-1">{value}</div>
-      {sub && <div className="t-caption text-[#8a8781]">{sub}</div>}
+      {sub && <div className="t-caption text-ink-subdued">{sub}</div>}
     </div>
   );
 }
@@ -204,7 +200,7 @@ function FormulaCard({ formula }: { formula: any }) {
       </div>
       {formula.recurringTopics?.length > 0 && (
         <div>
-          <span className="t-caption block mb-2 text-[#8a8781]">recurring topic clusters</span>
+          <span className="t-caption block mb-2 text-ink-subdued">recurring topic clusters</span>
           <div className="flex flex-wrap gap-2">
             {formula.recurringTopics.map((topic: string) => <span key={topic} className="chip chip-lime">{topic}</span>)}
           </div>
@@ -212,13 +208,13 @@ function FormulaCard({ formula }: { formula: any }) {
       )}
       {formula.topVideos?.length > 0 && (
         <div>
-          <span className="t-caption block mb-2 text-[#8a8781]">their best performers (your benchmarks)</span>
+          <span className="t-caption block mb-2 text-ink-subdued">their best performers (your benchmarks)</span>
           <div className="tbl">
             {formula.topVideos.map((v: any, i: number) => (
               <div key={i} className="flex items-center gap-3 px-3 py-2">
-                <span className="mono t-caption text-[#8a8781] w-20 shrink-0">{v.views > 1_000_000 ? `${(v.views / 1_000_000).toFixed(1)}M` : v.views > 1000 ? `${Math.round(v.views / 1000)}K` : v.views} views</span>
-                <span className="t-body-md text-[#d9d9d9] truncate flex-1">{v.title}</span>
-                <span className="t-caption text-[#8a8781] mono">{v.durationSeconds ? `${Math.round(v.durationSeconds)}s` : ""}</span>
+                <span className="mono t-caption text-ink-subdued w-20 shrink-0">{v.views > 1_000_000 ? `${(v.views / 1_000_000).toFixed(1)}M` : v.views > 1000 ? `${Math.round(v.views / 1000)}K` : v.views} views</span>
+                <span className="t-body-md text-on-canvas-subdued truncate flex-1">{v.title}</span>
+                <span className="t-caption text-ink-subdued mono">{v.durationSeconds ? `${Math.round(v.durationSeconds)}s` : ""}</span>
               </div>
             ))}
           </div>
@@ -263,13 +259,13 @@ function Briefs({ target }: { target: any }) {
           {busy ? "generating…" : briefs.length ? "Generate 5 more" : "Generate briefs"}
         </button>
       </div>
-      <p className="t-caption text-[#8a8781]">
+      <p className="t-caption text-ink-subdued">
         Each brief keeps the measured structure (title formula, length, cadence) with original wording for your niche.
         {briefs[0]?.generator === "llm" ? " Written by your bound text provider." : " Heuristic templates — bind a text provider for richer briefs."}
       </p>
-      {error && <p className="t-caption text-red-400">{error}</p>}
+      {error && <p role="alert" className="t-caption text-red-400">{error}</p>}
       {briefs.length === 0 ? (
-        <p className="t-body-md text-[#8a8781]">No briefs yet — generate some.</p>
+        <p className="t-body-md text-ink-subdued">No briefs yet — generate some.</p>
       ) : (
         <div className="grid md:grid-cols-2 gap-4">
           {briefs.map((b: any) => (
@@ -292,7 +288,7 @@ function BriefCard({ b, channels, adopted, onAdopt }: { b: any; channels: any[];
   return (
     <div className="tile p-4 flex flex-col gap-3">
       <div className="t-body-lg text-white">{b.title}</div>
-      <p className="t-body-md text-[#d9d9d9]">{b.hook}</p>
+      <p className="t-body-md text-on-canvas-subdued">{b.hook}</p>
       {structure.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
           {structure.map((s: string, i: number) => (
@@ -302,7 +298,7 @@ function BriefCard({ b, channels, adopted, onAdopt }: { b: any; channels: any[];
       )}
       <div className="flex items-center gap-2 flex-wrap">
         {rec.format && <span className="chip chip-lime">{rec.format}{rec.format === "short" ? " · ≤60s" : " · long"}</span>}
-        <span className="t-caption text-[#8a8781]">{b.rationale}</span>
+        <span className="t-caption text-ink-subdued">{b.rationale}</span>
       </div>
       {adopted ? (
         <span className="chip chip-ok w-fit">adopted → open the channel pipeline to generate</span>
@@ -314,7 +310,7 @@ function BriefCard({ b, channels, adopted, onAdopt }: { b: any; channels: any[];
           <button className="btn-ghost whitespace-nowrap" disabled={!ch} onClick={() => onAdopt(b.id, ch, rec.format || "short")}>Adopt</button>
         </div>
       ) : (
-        <p className="t-caption text-[#8a8781]">Create an active channel to adopt this brief.</p>
+        <p className="t-caption text-ink-subdued">Create an active channel to adopt this brief.</p>
       )}
     </div>
   );

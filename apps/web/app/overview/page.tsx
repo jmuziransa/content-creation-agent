@@ -2,9 +2,11 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { useApi, fmt, fmtWatchTime, timeAgo, onNotificationsChanged } from "@/lib/api";
+import { useApi, usePollSubscription, fmt, fmtWatchTime, timeAgo, onNotificationsChanged } from "@/lib/api";
+import { levelLabel } from "@/lib/levels";
 import { AuthGate } from "@/components/auth-gate";
 import { CHANNEL_TABS } from "@/components/channel-shell";
+import { Skeleton, Empty } from "@/components/states";
 
 // Global overview (plan §12.1): KPIs → views by platform / channel →
 // review queue + activity → channels (last). Data auto-syncs every few
@@ -23,21 +25,21 @@ function Overview() {
   const t = analytics?.totals || {};
   const [syncedAt, setSyncedAt] = useState<Date | null>(null);
 
-  // auto-sync: every 3 minutes + when the tab regains focus. The deps are
-  // the stable useCallback refreshers — depending on the useApi objects
-  // themselves (a fresh object literal per render) tore the interval and
-  // the focus listener down and re-registered them on every render.
+  // auto-sync: every 3 minutes + when the tab regains focus. The interval
+  // goes through the shared poller (audit WE-02) so the three panels never
+  // run three clocks; the focus listener is the actual freshness mechanism
+  // for a user coming back to the tab.
+  function syncAll() {
+    refreshAnalytics();
+    refreshChannels();
+    refreshNotif();
+    setSyncedAt(new Date());
+  }
   useEffect(() => {
-    function syncAll() {
-      refreshAnalytics();
-      refreshChannels();
-      refreshNotif();
-      setSyncedAt(new Date());
-    }
-    const t = setInterval(() => { if (!document.hidden) syncAll(); }, 180_000);
     window.addEventListener("focus", syncAll);
-    return () => { clearInterval(t); window.removeEventListener("focus", syncAll); };
-  }, [refreshAnalytics, refreshChannels, refreshNotif]);
+    return () => window.removeEventListener("focus", syncAll);
+  }, [refreshAnalytics, refreshChannels, refreshNotif]); // eslint-disable-line react-hooks/exhaustive-deps
+  usePollSubscription("/api/analytics/global", 180_000, syncAll);
 
   // notification read somewhere else (bell, inbox) → refresh the copy here
   // too, so the "N new" count and the activity list stay honest
@@ -53,7 +55,7 @@ function Overview() {
       <div className="flex items-end justify-between flex-wrap gap-4">
         <div>
           <h1 className="t-heading-lg">Global overview</h1>
-          <p className="t-body-md text-[#8a8781] mt-1">
+          <p className="t-body-md text-ink-subdued mt-1">
             {channels.length} channel{channels.length === 1 ? "" : "s"} · last 30 days · auto-syncs every few minutes
             {syncedAt && <span className="mono"> (synced {syncedAt.toLocaleTimeString()})</span>}
           </p>
@@ -97,10 +99,10 @@ function Overview() {
           ) : (
             <div className="flex flex-col gap-3 mt-4">
               {reviewQueue.slice(0, 5).map((p: any) => (
-                <Link key={p.id} href={`/channels/${p.channel_id}/pipeline?production=${p.id}`} className="flex items-center gap-3 tile p-3 hover:border-[#4d4a46]">
+                <Link key={p.id} href={`/channels/${p.channel_id}/pipeline?production=${p.id}`} className="flex items-center gap-3 tile p-3 hover:border-hairline-warm">
                   {p.thumbnail_url
                     ? <img src={p.thumbnail_url} alt="" className="w-20 h-11 object-cover rounded shrink-0" />
-                    : <span className="w-20 h-11 rounded bg-[#1c180d] shrink-0" />}
+                    : <span className="w-20 h-11 rounded bg-canvas-deep shrink-0" />}
                   <div className="min-w-0 flex-1">
                     <div className="t-body-md text-white truncate" title={p.title}>{p.title}</div>
                     <div className="t-caption truncate" title={`${p.channel_name} · ${timeAgo(p.created_at)}`}>{p.channel_name} · {timeAgo(p.created_at)}</div>
@@ -118,12 +120,19 @@ function Overview() {
             <Link href="/notifications" className="t-caption a-lime">{unread > 0 ? `${unread} new · all →` : "all →"}</Link>
           </div>
           {notifications.length === 0 ? (
-            <p className="t-caption mt-4">Quiet for now — publishes, reviews and provider health land here.</p>
+            <Empty title="Quiet for now" hint="Publishes, review requests and provider health land here." />
           ) : (
             <div className="flex flex-col gap-2 mt-4">
               {notifications.map((n: any) => (
-                <Link key={n.id} href="/notifications" className="flex items-start gap-3 tile p-3 hover:border-[#4d4a46]">
-                  <span className={`w-1.5 h-1.5 rounded-full mt-2 shrink-0 ${n.level === "error" ? "bg-[#ff6b5e]" : n.level === "warn" ? "bg-[#e8b35a]" : n.level === "success" ? "bg-[#9bd94e]" : "bg-[#4d4a46]"}`} />
+                <Link key={n.id} href="/notifications" className="flex items-start gap-3 tile p-3 hover:border-hairline-warm">
+                  {/* audit WE-06: the level used to be a colour and nothing
+                      else — a screen-reader user could not tell an error from
+                      an informational item. */}
+                  <span
+                    role="img"
+                    aria-label={`${levelLabel(n.level)} notification`}
+                    className={`w-1.5 h-1.5 rounded-full mt-2 shrink-0 ${n.level === "error" ? "bg-error" : n.level === "warn" ? "bg-warn" : n.level === "success" ? "bg-ok" : "bg-hairline-warm"}`}
+                  />
                   <div className="min-w-0 flex-1">
                     <div className="t-body-md text-white truncate" title={n.title}>{n.title}</div>
                     <div className="t-caption truncate" title={n.message}>{n.message}</div>
@@ -142,10 +151,10 @@ function Overview() {
         <span className="t-caption">{channels.filter((c: any) => c.status === "active").length} active</span>
       </div>
       {channelsLoading ? (
-        <p className="t-body-md text-[#8a8781]">Loading channels…</p>
+        <Skeleton rows={3} />
       ) : channels.length === 0 ? (
         <div className="card p-10 text-center">
-          <p className="t-body-lg text-[#d9d9d9]">No channels yet.</p>
+          <Empty title="No channels yet" hint="Create your first channel to start producing." action={<Link href="/channels/new" className="btn-primary">New channel</Link>} />
           <p className="t-caption mt-1">Spin up your first mode-locked channel in the wizard.</p>
           <Link href="/channels/new" className="btn-primary mt-6">+ Add channel</Link>
         </div>
@@ -156,11 +165,11 @@ function Overview() {
               a dashed CTA tile keeps "+ Add channel" one click away */}
           {channels.length < 3 && (
             <Link href="/channels/new"
-              className="card p-6 border-dashed border-[#4d4a46] hover:border-[#ccff00] grid place-items-center min-h-[150px] group">
+              className="card p-6 border-dashed border-hairline-warm hover:border-primary grid place-items-center min-h-[150px] group">
               <div className="text-center">
-                <div className="t-heading-lg text-[#ccff00] group-hover:scale-110 transition-transform">+</div>
-                <div className="t-body-md text-[#d9d9d9] mt-1">Add channel</div>
-                <div className="t-caption text-[#8a8781] mt-1">pick a mode, lock formats, connect platforms</div>
+                <div className="t-heading-lg text-primary group-hover:scale-110 transition-transform">+</div>
+                <div className="t-body-md text-on-canvas-subdued mt-1">Add channel</div>
+                <div className="t-caption text-ink-subdued mt-1">pick a mode, lock formats, connect platforms</div>
               </div>
             </Link>
           )}
@@ -189,7 +198,7 @@ function Kpi({ label, value, note, demo }: { label: string; value: string; note?
           </span>
         )}
       </div>
-      {note && <div className="t-caption text-[#8a8781] mt-1" title={note}>{note}</div>}
+      {note && <div className="t-caption text-ink-subdued mt-1" title={note}>{note}</div>}
     </div>
   );
 }
@@ -212,7 +221,7 @@ function ChannelCard({ c }: { c: any }) {
   };
 
   return (
-    <div className="card p-6 block hover:border-[#4d4a46] relative">
+    <div className="card p-6 block hover:border-hairline-warm relative">
       <div className="flex items-start justify-between gap-3">
         <Link href={`/channels/${c.id}/overview`} className="min-w-0 flex-1">
           <h3 className="t-heading-md text-white truncate">{c.name}</h3>
@@ -222,16 +231,16 @@ function ChannelCard({ c }: { c: any }) {
           <span className={`chip ${statusChip}`}>{c.status}</span>
           {/* quick settings dropdown */}
           <div className="relative">
-            <button aria-label={`${c.name} options`} onClick={() => setMenuOpen(o => !o)} className="w-8 h-8 grid place-items-center rounded-lg hover:bg-[#1c180d] text-[#8a8781] hover:text-white">
+            <button aria-label={`${c.name} options`} onClick={() => setMenuOpen(o => !o)} className="w-8 h-8 grid place-items-center rounded-lg hover:bg-canvas-deep text-ink-subdued hover:text-white">
               ⚙
             </button>
             {menuOpen && (
               <>
                 <div className="fixed inset-0 z-10" onClick={() => setMenuOpen(false)} />
-                <div className="absolute right-0 top-9 z-20 w-44 card p-1.5 shadow-xl bg-[#16120c]">
+                <div className="absolute right-0 top-9 z-20 w-44 card p-1.5 shadow-xl bg-canvas-raised">
                   {CHANNEL_TABS.map(([slug, label]) => (
                     <Link key={slug} href={`/channels/${c.id}/${slug}`} onClick={() => setMenuOpen(false)}
-                      className="block px-3 py-2 rounded-lg hover:bg-[#1c180d] t-body-md text-[#d9d9d9]">
+                      className="block px-3 py-2 rounded-lg hover:bg-canvas-deep t-body-md text-on-canvas-subdued">
                       {label}
                     </Link>
                   ))}
@@ -254,7 +263,7 @@ function ChannelCard({ c }: { c: any }) {
 /* ── platform / channel bars ─────────────────────────────────────────── */
 
 function PlatformRows({ byPlatform, loading }: { byPlatform: any[]; loading: boolean }) {
-  if (loading) return <p className="t-caption mt-4">loading…</p>;
+  if (loading) return <Skeleton rows={2} />;
   if (!byPlatform.length) return <p className="t-caption mt-4">No platform data yet — connect an account and publish.</p>;
   const max = Math.max(...byPlatform.map(p => p.views), 1);
   return (
@@ -262,11 +271,11 @@ function PlatformRows({ byPlatform, loading }: { byPlatform: any[]; loading: boo
       {byPlatform.map(p => (
         <div key={p.platform}>
           <div className="flex justify-between t-body-md">
-            <span className="capitalize text-[#d9d9d9]">{p.platform}</span>
+            <span className="capitalize text-on-canvas-subdued">{p.platform}</span>
             <span className="mono">{fmt(p.views)} views</span>
           </div>
-          <div className="h-1.5 mt-1.5 rounded bg-[#35322d] overflow-hidden">
-            <div className="h-full bg-[#ccff00]" style={{ width: `${(p.views / max) * 100}%` }} />
+          <div className="h-1.5 mt-1.5 rounded bg-hairline overflow-hidden">
+            <div className="h-full bg-primary" style={{ width: `${(p.views / max) * 100}%` }} />
           </div>
         </div>
       ))}
@@ -275,7 +284,7 @@ function PlatformRows({ byPlatform, loading }: { byPlatform: any[]; loading: boo
 }
 
 function ChannelRows({ byChannel, loading }: { byChannel: any[]; loading: boolean }) {
-  if (loading) return <p className="t-caption mt-4">loading…</p>;
+  if (loading) return <Skeleton rows={2} />;
   if (!byChannel.length) return <p className="t-caption mt-4">No analytics yet — generate and publish first.</p>;
   const max = Math.max(...byChannel.map(p => p.views), 1);
   return (
@@ -283,11 +292,11 @@ function ChannelRows({ byChannel, loading }: { byChannel: any[]; loading: boolea
       {byChannel.map(p => (
         <div key={p.channel_id}>
           <div className="flex justify-between t-body-md">
-            <span className="text-[#d9d9d9]">{p.channel_name}</span>
+            <span className="text-on-canvas-subdued">{p.channel_name}</span>
             <span className="mono">{fmt(p.views)} views</span>
           </div>
-          <div className="h-1.5 mt-1.5 rounded bg-[#35322d] overflow-hidden">
-            <div className="h-full bg-[#ccff00]" style={{ width: `${(p.views / max) * 100}%` }} />
+          <div className="h-1.5 mt-1.5 rounded bg-hairline overflow-hidden">
+            <div className="h-full bg-primary" style={{ width: `${(p.views / max) * 100}%` }} />
           </div>
         </div>
       ))}

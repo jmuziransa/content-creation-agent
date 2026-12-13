@@ -77,9 +77,9 @@ function EnginePanel() {
               <span className="t-body-md text-white">{e.label}</span>
               <span className={`chip ${e.available ? "chip-ok" : "chip-error"}`}>{e.available ? "ready" : "missing"}</span>
             </div>
-            <p className="t-caption mt-2 text-[#8a8781]">{e.reason || e.description}</p>
+            <p className="t-caption mt-2 text-ink-subdued">{e.reason || e.description}</p>
             {!e.available && INSTALL_HINTS[e.id] && (
-              <code className="mono text-[10px] text-[#ccff00] mt-2 block break-all" title="copy this">{INSTALL_HINTS[e.id]}</code>
+              <code className="mono text-[10px] text-primary mt-2 block break-all" title="copy this">{INSTALL_HINTS[e.id]}</code>
             )}
           </div>
         ))}
@@ -110,24 +110,24 @@ function ChannelReadiness({ channelId, setChannelId, channels, checks, allOk, lo
 
       {!channelId ? (
         <div className="card p-10 text-center mt-6">
-          <p className="t-body-md text-[#d9d9d9]">No channels yet — create one to run readiness checks.</p>
+          <p className="t-body-md text-on-canvas-subdued">No channels yet — create one to run readiness checks.</p>
         </div>
       ) : checks.length === 0 && !loading ? (
         <div className="card p-10 text-center mt-6">
-          <p className="t-body-md text-[#8a8781]">Run the check to see this channel's readiness.</p>
+          <p className="t-body-md text-ink-subdued">Run the check to see this channel's readiness.</p>
         </div>
       ) : (
         <div className="card p-6 mt-6">
           {allOk ? (
             // QA round 2: an unmissable green state — automation may run
-            <div className="tile p-5 mb-4 border border-[#9bd94e]/40 bg-[#9bd94e]/5 flex items-center gap-3">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true" className="text-[#9bd94e] shrink-0">
+            <div className="tile p-5 mb-4 border border-ok/40 bg-ok/5 flex items-center gap-3">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true" className="text-ok shrink-0">
                 <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.6" />
                 <path d="M8 12.5l2.5 2.5L16 9.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
               <div>
-                <div className="t-body-lg text-[#9bd94e]">Ready for automation</div>
-                <div className="t-caption text-[#8a8781] mt-0.5">All checks green — scheduled generation can run on its own.</div>
+                <div className="t-body-lg text-ok">Ready for automation</div>
+                <div className="t-caption text-ink-subdued mt-0.5">All checks green — scheduled generation can run on its own.</div>
               </div>
             </div>
           ) : (

@@ -1,17 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect } from "react";
-import { useApi, fmt, fmtWatchTime, fmtDuration, timeAgo } from "@/lib/api";
+import { useApi, usePollSubscription, fmt, fmtWatchTime, fmtDuration, timeAgo } from "@/lib/api";
 import { ModeStudio } from "@/components/mode-views";
 
 // Channel overview: live KPIs (auto-syncing), the MODE STUDIO band (each of
 // the 8 engines renders its own accent, KPIs and panels — user call), pipeline
 // status, next publishes, recent productions (plan §12.2).
 export function ChannelOverviewBody({ channelId, channel }: { channelId: string; channel: any }) {
-  const analyticsQ = useApi<any>(`/api/channels/${channelId}/analytics`);
-  const productionsQ = useApi<any>(`/api/channels/${channelId}/productions`);
-  const jobsQ = useApi<any>(`/api/channels/${channelId}/jobs`);
+  const analyticsPath = `/api/channels/${channelId}/analytics`;
+  const productionsPath = `/api/channels/${channelId}/productions`;
+  const jobsPath = `/api/channels/${channelId}/jobs`;
+  const analyticsQ = useApi<any>(analyticsPath);
+  const productionsQ = useApi<any>(productionsPath);
+  const jobsQ = useApi<any>(jobsPath);
   const calendarQ = useApi<any>(`/api/channels/${channelId}/calendar`);
 
   const { data: analytics, refresh: refreshAnalytics } = analyticsQ;
@@ -19,20 +21,12 @@ export function ChannelOverviewBody({ channelId, channel }: { channelId: string;
   const { data: jobs, refresh: refreshJobs } = jobsQ;
   const { data: calendar } = calendarQ;
 
-  // live data: refresh every minute while the tab is open. The deps are the
-  // stable useCallback refreshers — useApi returns a fresh object literal
-  // every render, so depending on the objects themselves tore the interval
-  // down and re-created it (resetting the clock) on every render, silently
-  // stretching the period whenever anything else re-rendered the page.
-  useEffect(() => {
-    const t = setInterval(() => {
-      if (document.hidden) return;
-      refreshAnalytics();
-      refreshProductions();
-      refreshJobs();
-    }, 60_000);
-    return () => clearInterval(t);
-  }, [refreshAnalytics, refreshProductions, refreshJobs]);
+  // live data: refresh every minute while the tab is open, through the shared
+  // poller so three panels on the same page share one timer per data key
+  // instead of three intervals with three clocks (audit WE-02).
+  usePollSubscription(analyticsPath, 60_000, refreshAnalytics);
+  usePollSubscription(productionsPath, 60_000, refreshProductions);
+  usePollSubscription(jobsPath, 60_000, refreshJobs);
 
   const t = analytics?.totals || {};
   const needsReview = (productions?.productions || []).filter((p: any) => ["needs_review", "needs_attention"].includes(p.status));
@@ -65,11 +59,11 @@ export function ChannelOverviewBody({ channelId, channel }: { channelId: string;
               {running.slice(0, 3).map((j: any) => (
                 <div key={j.id}>
                   <div className="flex justify-between t-body-md">
-                    <span className="text-[#d9d9d9] truncate max-w-[70%]">{j.topic || "generation"}</span>
-                    <span className="mono text-[#ccff00]">{j.stage} · {j.progress}%</span>
+                    <span className="text-on-canvas-subdued truncate max-w-[70%]">{j.topic || "generation"}</span>
+                    <span className="mono text-primary">{j.stage} · {j.progress}%</span>
                   </div>
-                  <div className="h-1.5 mt-1.5 rounded bg-[#35322d] overflow-hidden">
-                    <div className="h-full bg-[#ccff00] transition-all" style={{ width: `${j.progress}%` }} />
+                  <div className="h-1.5 mt-1.5 rounded bg-hairline overflow-hidden">
+                    <div className="h-full bg-primary transition-all" style={{ width: `${j.progress}%` }} />
                   </div>
                 </div>
               ))}
@@ -78,7 +72,7 @@ export function ChannelOverviewBody({ channelId, channel }: { channelId: string;
             <p className="t-caption mt-3">No jobs running. Generate from the Pipeline view.</p>
           )}
           {needsReview.length > 0 && (
-            <p className="t-body-md text-[#e8b35a] mt-4">
+            <p className="t-body-md text-warn mt-4">
               ● {needsReview.length} production{needsReview.length === 1 ? "" : "s"} awaiting your review.
             </p>
           )}
@@ -97,7 +91,7 @@ export function ChannelOverviewBody({ channelId, channel }: { channelId: string;
                   <tr key={s.id}>
                     <td className="text-white">{s.title?.slice(0, 34)}</td>
                     <td><span className="chip">{s.platform}</span></td>
-                    <td className="mono text-[#8a8781]">{s.scheduled_for ? timeAgo(s.scheduled_for) : "queued"}</td>
+                    <td className="mono text-ink-subdued">{s.scheduled_for ? timeAgo(s.scheduled_for) : "queued"}</td>
                   </tr>
                 ))}
               </tbody>
@@ -112,7 +106,7 @@ export function ChannelOverviewBody({ channelId, channel }: { channelId: string;
       <h2 className="t-heading-md mt-10 mb-4">Recent productions</h2>
       {recent.length === 0 ? (
         <div className="card p-10 text-center">
-          <p className="t-body-md text-[#d9d9d9]">No productions yet.</p>
+          <p className="t-body-md text-on-canvas-subdued">No productions yet.</p>
           <Link href={`/channels/${channelId}/pipeline`} className="btn-primary mt-5">Generate the first video</Link>
         </div>
       ) : (
@@ -120,8 +114,8 @@ export function ChannelOverviewBody({ channelId, channel }: { channelId: string;
           {recent.map((p: any) => {
             const vertical = p.format === "short" || p.aspect_ratio === "9:16";
             return (
-            <Link key={p.id} href={`/channels/${channelId}/pipeline?production=${p.id}`} className="card overflow-hidden block hover:border-[#4d4a46]">
-              <div className={`${vertical ? "aspect-[9/16]" : "aspect-video"} bg-[#1c180d] relative`}>
+            <Link key={p.id} href={`/channels/${channelId}/pipeline?production=${p.id}`} className="card overflow-hidden block hover:border-hairline-warm">
+              <div className={`${vertical ? "aspect-[9/16]" : "aspect-video"} bg-canvas-deep relative`}>
                 {p.thumbnail_url ? (
                   <img src={p.thumbnail_url} alt={p.title} className="w-full h-full object-cover" />
                 ) : (
@@ -149,7 +143,7 @@ export function ChannelOverviewBody({ channelId, channel }: { channelId: string;
 
 function Kpi({ label, value, highlight }: { label: string; value: string; highlight?: boolean }) {
   return (
-    <div className={`card p-5 ${highlight ? "border-[#e8b35a]" : ""}`}>
+    <div className={`card p-5 ${highlight ? "border-warn" : ""}`}>
       <div className="t-caption">{label}</div>
       <div className="t-heading-lg mt-1">{value}</div>
     </div>

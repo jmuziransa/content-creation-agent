@@ -22,7 +22,7 @@ export default function SettingsPage() {
   return (
     <div>
       <div className="flex items-end justify-between flex-wrap gap-4">
-        <p className="t-body-md text-[#8a8781] max-w-xl">
+        <p className="t-body-md text-ink-subdued max-w-xl">
           Studio-wide configuration. Channel-specific settings (model, engine, guardrails, formats)
           live in each channel's Settings tab.
         </p>
@@ -30,7 +30,7 @@ export default function SettingsPage() {
 
       <div className="grid sm:grid-cols-2 gap-5 mt-8">
         {CARDS.map(([href, title, desc]) => (
-          <Link key={href} href={href} className="card p-6 hover:border-[#4d4a46] block">
+          <Link key={href} href={href} className="card p-6 hover:border-hairline-warm block">
             <h3 className="t-body-lg text-white">{title}</h3>
             <p className="t-caption mt-2">{desc}</p>
           </Link>
@@ -42,7 +42,7 @@ export default function SettingsPage() {
         <p className="t-caption mt-2">{channels.length} channel{channels.length === 1 ? "" : "s"} configured. Open a channel to change its own settings.</p>
         <div className="flex flex-wrap gap-2 mt-4">
           {channels.map((c: any) => (
-            <Link key={c.id} href={`/channels/${c.id}/settings`} className="chip hover:border-[#ccff00]">{c.name}</Link>
+            <Link key={c.id} href={`/channels/${c.id}/settings`} className="chip hover:border-primary">{c.name}</Link>
           ))}
         </div>
       </div>

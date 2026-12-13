@@ -3,8 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { api, useApi, timeAgo, onNotificationsChanged } from "@/lib/api";
+import { api, useApi, usePollSubscription, timeAgo, onNotificationsChanged, emitNotificationsChanged } from "@/lib/api";
 import { clearAuthCache } from "@/components/auth-gate";
+import { levelLabel, levelDotClass } from "@/lib/levels";
+import { useLiveNotifications } from "@/lib/live-notifications";
 
 // App shell v2 (user-directed layout):
 //   • Left side nav, COLLAPSIBLE (wide ⇄ icon-only). Brand on top, then
@@ -79,6 +81,11 @@ export function AppShell({ channels, children }: { channels: ChannelSummary[]; c
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  // audit BE-17: the app now actually subscribes to the notification stream
+  // the API has been serving. A live event refreshes every mounted copy of
+  // the notification list, and an error-level event is worth interrupting
+  // for — it says a publish died or a provider started failing.
+  const [liveAlert, setLiveAlert] = useState<{ title: string; message?: string } | null>(null);
 
   // current channel (if any) from the URL
   const m = pathname.match(/^\/channels\/([^/]+)(?:\/(.*))?/);
@@ -87,6 +94,11 @@ export function AppShell({ channels, children }: { channels: ChannelSummary[]; c
 
   // close the mobile drawer on navigation
   useEffect(() => { setMobileOpen(false); }, [pathname]);
+
+  useLiveNotifications((n) => {
+    emitNotificationsChanged();
+    if (n.level === "error") setLiveAlert({ title: n.title, message: n.message });
+  });
 
   async function logout() {
     await api("/api/auth/logout", { method: "POST" }).catch(() => {});
@@ -98,33 +110,43 @@ export function AppShell({ channels, children }: { channels: ChannelSummary[]; c
   const contentPad = collapsed ? "lg:pl-[72px]" : "lg:pl-[264px]";
 
   return (
-    <div className="min-h-screen bg-[#110e08] text-white">
+    <div className="min-h-screen bg-canvas text-white">
+      {/* live error banner — the SSE event this browser received */}
+      {liveAlert && (
+        <div role="alert" className="fixed top-4 left-1/2 -translate-x-1/2 z-[60] w-[min(560px,92vw)] card p-4 border border-error/40 bg-canvas-raised shadow-2xl flex items-start gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="t-body-md text-error">{liveAlert.title}</p>
+            {liveAlert.message && <p className="t-caption text-on-canvas-subdued mt-1">{liveAlert.message}</p>}
+          </div>
+          <button aria-label="dismiss alert" className="t-caption text-ink-subdued" onClick={() => setLiveAlert(null)}>✕</button>
+        </div>
+      )}
       {/* mobile top bar */}
-      <div className="lg:hidden sticky top-0 z-40 h-14 border-b border-[#35322d] bg-[#110e08] flex items-center gap-3 px-4">
-        <button aria-label="Open navigation" className="w-10 h-10 grid place-items-center rounded-lg hover:bg-[#1c180d]" onClick={() => setMobileOpen(true)}>☰</button>
+      <div className="lg:hidden sticky top-0 z-40 h-14 border-b border-hairline bg-canvas flex items-center gap-3 px-4">
+        <button aria-label="Open navigation" className="w-10 h-10 grid place-items-center rounded-lg hover:bg-canvas-deep" onClick={() => setMobileOpen(true)}>☰</button>
         <Link href="/overview" className="flex items-center gap-2">
-          <span className="grid place-items-center w-7 h-7 rounded-lg bg-[#ccff00] text-[#110e08] font-bold text-xs">C</span>
+          <span className="grid place-items-center w-7 h-7 rounded-lg bg-primary text-canvas font-bold text-xs">C</span>
           <span className="t-body-md">Content Studio</span>
         </Link>
       </div>
 
       {/* sidebar */}
-      <aside className={`${mobileOpen ? "translate-x-0" : "-translate-x-full"} lg:translate-x-0 fixed top-0 left-0 z-50 h-full ${railWidth} bg-[#16120c] border-r border-[#35322d] flex flex-col transition-[transform,width] duration-200`}>
+      <aside className={`${mobileOpen ? "translate-x-0" : "-translate-x-full"} lg:translate-x-0 fixed top-0 left-0 z-50 h-full ${railWidth} bg-canvas-raised border-r border-hairline flex flex-col transition-[transform,width] duration-200`}>
         {/* brand + collapse toggle */}
         <div className="h-16 flex items-center gap-2.5 px-4 shrink-0">
           <Link href="/overview" aria-label="Content Studio home" className="flex items-center gap-2.5 min-w-0 flex-1">
-            <span className="grid place-items-center w-8 h-8 rounded-[10px] bg-[#ccff00] text-[#110e08] font-bold text-sm shrink-0">C</span>
+            <span className="grid place-items-center w-8 h-8 rounded-[10px] bg-primary text-canvas font-bold text-sm shrink-0">C</span>
             {!collapsed && <span className="t-body-md text-white truncate hidden sm:block">Content Studio</span>}
           </Link>
           <button
             aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             title={collapsed ? "Expand" : "Collapse"}
-            className="hidden lg:grid w-8 h-8 place-items-center rounded-lg hover:bg-[#1c180d] t-body-md text-[#8a8781]"
+            className="hidden lg:grid w-8 h-8 place-items-center rounded-lg hover:bg-canvas-deep t-body-md text-ink-subdued"
             onClick={() => setCollapsed(c => !c)}
           >
             {collapsed ? "»" : "«"}
           </button>
-          <button aria-label="Close navigation" className="lg:hidden w-8 h-8 grid place-items-center rounded-lg hover:bg-[#1c180d] t-body-md" onClick={() => setMobileOpen(false)}>✕</button>
+          <button aria-label="Close navigation" className="lg:hidden w-8 h-8 grid place-items-center rounded-lg hover:bg-canvas-deep t-body-md" onClick={() => setMobileOpen(false)}>✕</button>
         </div>
 
         <div className="flex-1 overflow-y-auto px-3 pb-4 flex flex-col gap-5">
@@ -139,9 +161,9 @@ export function AppShell({ channels, children }: { channels: ChannelSummary[]; c
                   key={item.href}
                   href={item.href}
                   title={item.label}
-                  className={`nav-link flex items-center ${collapsed ? "justify-center px-0" : "gap-3 px-3"} py-2.5 rounded-lg t-body-md ${active ? "bg-[#1c180d] text-white" : "text-[#d9d9d9] hover:bg-[#1c180d]"}`}
+                  className={`nav-link flex items-center ${collapsed ? "justify-center px-0" : "gap-3 px-3"} py-2.5 rounded-lg t-body-md ${active ? "bg-canvas-deep text-white" : "text-on-canvas-subdued hover:bg-canvas-deep"}`}
                 >
-                  <span className="text-[#ccff00] w-4 grid place-items-center shrink-0"><NavIcon name={item.icon} /></span>
+                  <span className="text-primary w-4 grid place-items-center shrink-0"><NavIcon name={item.icon} /></span>
                   {!collapsed && item.label}
                 </Link>
               );
@@ -151,12 +173,12 @@ export function AppShell({ channels, children }: { channels: ChannelSummary[]; c
           {/* channels — plain list; the per-channel sections live in the channel page header */}
           <div className="min-w-0">
             <div className={`flex items-center ${collapsed ? "justify-center" : "justify-between"} px-3 mb-1.5`}>
-              {!collapsed && <span className="t-caption text-[#8a8781] uppercase tracking-wider">Channels</span>}
+              {!collapsed && <span className="t-caption text-ink-subdued uppercase tracking-wider">Channels</span>}
               {!collapsed && <Link href="/channels/new" className="t-caption a-lime">+ add</Link>}
-              {collapsed && <span className="t-caption text-[#8a8781] uppercase" title="Channels">≡</span>}
+              {collapsed && <span className="t-caption text-ink-subdued uppercase" title="Channels">≡</span>}
             </div>
             <nav className="flex flex-col gap-0.5">
-              {channels.length === 0 && !collapsed && <p className="t-caption text-[#8a8781] px-3 py-2">No channels yet.</p>}
+              {channels.length === 0 && !collapsed && <p className="t-caption text-ink-subdued px-3 py-2">No channels yet.</p>}
               {channels.map(c => {
                 const isActive = currentChannelId === c.id;
                 return (
@@ -164,9 +186,9 @@ export function AppShell({ channels, children }: { channels: ChannelSummary[]; c
                     key={c.id}
                     href={`/channels/${c.id}/overview`}
                     title={c.name}
-                    className={`flex items-center ${collapsed ? "justify-center px-0" : "gap-2.5 px-3"} py-2.5 rounded-lg t-body-md min-w-0 ${isActive ? "bg-[#1c180d] text-white" : "text-[#d9d9d9] hover:bg-[#1c180d]"}`}
+                    className={`flex items-center ${collapsed ? "justify-center px-0" : "gap-2.5 px-3"} py-2.5 rounded-lg t-body-md min-w-0 ${isActive ? "bg-canvas-deep text-white" : "text-on-canvas-subdued hover:bg-canvas-deep"}`}
                   >
-                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${c.status === "active" ? "bg-[#ccff00]" : "bg-[#4d4a46]"}`} />
+                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${c.status === "active" ? "bg-primary" : "bg-hairline-warm"}`} />
                     {!collapsed && <span className="truncate">{c.name}</span>}
                   </Link>
                 );
@@ -204,8 +226,8 @@ function TopBar({ channelName }: { channelName: string | null }) {
         : "studio";
 
   return (
-    <header className="sticky top-0 z-30 h-12 border-b border-[#35322d] bg-[#110e08]/95 backdrop-blur flex items-center justify-between px-5">
-      <span className="t-caption text-[#8a8781] capitalize truncate">{label}</span>
+    <header className="sticky top-0 z-30 h-12 border-b border-hairline bg-canvas/95 backdrop-blur flex items-center justify-between px-5">
+      <span className="t-caption text-ink-subdued capitalize truncate">{label}</span>
       <NotificationBell compact />
     </header>
   );
@@ -221,11 +243,9 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
   const items = (data?.notifications || []).slice(0, 6);
   const unread = (data?.notifications || []).filter((n: any) => n.status === "unread").length;
 
-  // poll for new notifications
-  useEffect(() => {
-    const t = setInterval(() => { if (!document.hidden) refresh(); }, 30_000);
-    return () => clearInterval(t);
-  }, [refresh]);
+  // poll for new notifications (shared timer — the bell is mounted on every
+  // page, so it used to be one interval per rendered shell)
+  usePollSubscription("/api/notifications", 30_000, refresh);
 
   // instant badge updates when a notification is marked read anywhere
   // (inbox page, this dropdown, overview) — no page refresh needed
@@ -263,9 +283,11 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
   return (
     <div ref={ref} className="relative">
       <button
-        aria-label="Notifications"
+        aria-label={unread > 0 ? `Notifications, ${unread} unread` : "Notifications"}
+        aria-expanded={open}
+        aria-haspopup="menu"
         onClick={() => setOpen(o => !o)}
-        className={`${compact ? "w-10 h-10" : "w-full flex items-center gap-3 px-3 py-2.5"} grid place-items-center rounded-lg t-body-md ${compact ? "hover:bg-[#1c180d]" : open ? "bg-[#1c180d] text-white" : "text-[#d9d9d9] hover:bg-[#1c180d]"}`}
+        className={`${compact ? "w-10 h-10" : "w-full flex items-center gap-3 px-3 py-2.5"} grid place-items-center rounded-lg t-body-md ${compact ? "hover:bg-canvas-deep" : open ? "bg-canvas-deep text-white" : "text-on-canvas-subdued hover:bg-canvas-deep"}`}
       >
         <span className="relative inline-flex justify-center">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -273,18 +295,18 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
             <path d="M9.5 19a2.5 2.5 0 0 0 5 0" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/>
           </svg>
           {unread > 0 && (
-            <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#ff6b5e] text-[#110e08] text-[10px] font-bold grid place-items-center">
+            <span aria-hidden="true" className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-error text-canvas text-[10px] font-bold grid place-items-center">
               {unread > 9 ? "9+" : unread}
             </span>
           )}
         </span>
-        {!compact && <span className="text-[#d9d9d9]">Notifications</span>}
+        {!compact && <span className="text-on-canvas-subdued">Notifications</span>}
       </button>
 
       {open && (
-        <div className={`${compact ? "right-0 w-[340px]" : "left-0 right-0"} absolute mt-2 card p-3 shadow-2xl z-50 bg-[#16120c] border border-[#35322d] rounded-xl`}>
+        <div className={`${compact ? "right-0 w-[340px]" : "left-0 right-0"} absolute mt-2 card p-3 shadow-2xl z-50 bg-canvas-raised border border-hairline rounded-xl`}>
           <div className="flex items-center justify-between mb-2">
-            <span className="t-caption uppercase tracking-wider text-[#8a8781]">Latest notifications</span>
+            <span className="t-caption uppercase tracking-wider text-ink-subdued">Latest notifications</span>
             <Link href="/notifications" onClick={() => setOpen(false)} className="t-caption a-lime">More →</Link>
           </div>
           {items.length === 0 ? (
@@ -296,15 +318,15 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
                   key={n.id}
                   onClick={() => openItem(n)}
                   title={n.channel_id ? "open channel" : "mark as read"}
-                  className={`text-left px-2 py-2 rounded-lg hover:bg-[#1c180d] w-full ${n.status === "unread" ? "bg-[#1c180d]/60" : "opacity-60"}`}
+                  className={`text-left px-2 py-2 rounded-lg hover:bg-canvas-deep w-full ${n.status === "unread" ? "bg-canvas-deep/60" : "opacity-60"}`}
                 >
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${n.level === "error" ? "bg-[#ff6b5e]" : n.level === "warn" ? "bg-[#e8b35a]" : n.level === "success" ? "bg-[#9bd94e]" : "bg-[#4d4a46]"}`} />
+                    <span role="img" aria-label={`${levelLabel(n.level)} notification`} className={`w-1.5 h-1.5 rounded-full shrink-0 ${levelDotClass(n.level)}`} />
                     <span className="t-caption text-white truncate flex-1">{n.title}</span>
                     {n.channel_name && <span className="chip chip-lime shrink-0">{n.channel_name}</span>}
                     <span className="t-caption ml-auto shrink-0">{timeAgo(n.created_at)}</span>
                   </div>
-                  <p className="t-caption text-[#8a8781] truncate mt-0.5">{n.message}</p>
+                  <p className="t-caption text-ink-subdued truncate mt-0.5">{n.message}</p>
                 </button>
               ))}
             </div>
@@ -336,11 +358,11 @@ function UserBlock({ collapsed, onLogout }: { collapsed: boolean; onLogout: () =
 
   if (collapsed) {
     return (
-      <div className="border-t border-[#35322d] p-3 shrink-0 grid place-items-center">
+      <div className="border-t border-hairline p-3 shrink-0 grid place-items-center">
         <button
           onClick={onLogout}
           title="Log out"
-          className="w-10 h-10 grid place-items-center rounded-full bg-[#35322d] text-xs text-white"
+          className="w-10 h-10 grid place-items-center rounded-full bg-hairline text-xs text-white"
         >
           {(name || "?").slice(0, 1).toUpperCase()}
         </button>
@@ -349,29 +371,29 @@ function UserBlock({ collapsed, onLogout }: { collapsed: boolean; onLogout: () =
   }
 
   return (
-    <div ref={ref} className="relative border-t border-[#35322d] p-3 shrink-0">
-      <button onClick={() => setOpen(o => !o)} className="w-full flex items-center gap-3 px-2 py-2 rounded-lg hover:bg-[#1c180d]">
-        <span className="w-8 h-8 rounded-full bg-[#35322d] grid place-items-center text-xs text-white shrink-0">
+    <div ref={ref} className="relative border-t border-hairline p-3 shrink-0">
+      <button onClick={() => setOpen(o => !o)} className="w-full flex items-center gap-3 px-2 py-2 rounded-lg hover:bg-canvas-deep">
+        <span className="w-8 h-8 rounded-full bg-hairline grid place-items-center text-xs text-white shrink-0">
           {(name || "?").slice(0, 1).toUpperCase()}
         </span>
         <span className="min-w-0 text-left flex-1">
           <span className="t-body-md text-white block truncate">{name}</span>
-          <span className="t-caption text-[#8a8781]">{me?.user?.role}</span>
+          <span className="t-caption text-ink-subdued">{me?.user?.role}</span>
         </span>
-        <span className="ml-auto t-caption text-[#8a8781]">{open ? "▾" : "▸"}</span>
+        <span className="ml-auto t-caption text-ink-subdued">{open ? "▾" : "▸"}</span>
       </button>
       {open && (
-        <div className="absolute bottom-full left-3 right-3 mb-2 card p-2 shadow-2xl bg-[#16120c] border border-[#35322d] rounded-xl">
+        <div className="absolute bottom-full left-3 right-3 mb-2 card p-2 shadow-2xl bg-canvas-raised border border-hairline rounded-xl">
           <div className="px-3 py-2">
             <div className="t-body-md text-white truncate">{email}</div>
             <div className="t-caption">role: {me?.user?.role}</div>
           </div>
-          <div className="h-px bg-[#35322d] my-1" />
+          <div className="h-px bg-hairline my-1" />
           {USER_MENU.map(([href, label]) => (
-            <Link key={href} href={href} onClick={() => setOpen(false)} className="block px-3 py-2 rounded-lg hover:bg-[#1c180d] t-body-md text-[#d9d9d9]">{label}</Link>
+            <Link key={href} href={href} onClick={() => setOpen(false)} className="block px-3 py-2 rounded-lg hover:bg-canvas-deep t-body-md text-on-canvas-subdued">{label}</Link>
           ))}
-          <div className="h-px bg-[#35322d] my-1" />
-          <button onClick={onLogout} className="w-full text-left px-3 py-2 rounded-lg hover:bg-[#1c180d] t-body-md text-[#d9d9d9]">Log out</button>
+          <div className="h-px bg-hairline my-1" />
+          <button onClick={onLogout} className="w-full text-left px-3 py-2 rounded-lg hover:bg-canvas-deep t-body-md text-on-canvas-subdued">Log out</button>
         </div>
       )}
     </div>

@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { api, useApi, fmtDuration } from "@/lib/api";
+import { api, useApi, usePollSubscription, fmtDuration } from "@/lib/api";
+import { useFocusTrap } from "@/lib/focus";
+import { Skeleton } from "@/components/states";
 
 // Pipeline / Review console (plan §12.2 "Pipeline / Review"): give a title
 // (the writer expands it) or a description (used as the brief), generate
@@ -9,9 +11,11 @@ import { api, useApi, fmtDuration } from "@/lib/api";
 // before approval. Scheduled publishes land on the calendar.
 
 export function PipelineBody({ channelId, channel, initialProduction }: { channelId: string; channel: any; initialProduction?: string }) {
+  const jobsPath = `/api/channels/${channelId}/jobs`;
+  const productionsPath = `/api/channels/${channelId}/productions`;
   const { data: ideasData } = useApi<any>(`/api/channels/${channelId}/ideas`);
-  const { data: jobsData, refresh: refreshJobs } = useApi<any>(`/api/channels/${channelId}/jobs`);
-  const { data: prodData, refresh: refreshProductions } = useApi<any>(`/api/channels/${channelId}/productions`);
+  const { data: jobsData, refresh: refreshJobs } = useApi<any>(jobsPath);
+  const { data: prodData, refresh: refreshProductions } = useApi<any>(productionsPath);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [format, setFormat] = useState<string>("");
@@ -23,19 +27,14 @@ export function PipelineBody({ channelId, channel, initialProduction }: { channe
   const formats = (channel?.formats || []).map((f: any) => f.format);
   const activeFormat = format || formats[0] || "short";
 
-  // live progress polling while a job is in flight
+  // live progress polling while a job is in flight, idle refresh otherwise —
+  // both through the shared poller (audit WE-02): one timer per data key,
+  // paused when the tab is hidden, no requests at all once the component
+  // unmounts because the last subscriber tears the timer down.
   const running = (jobsData?.jobs || []).some((j: any) => ["queued", "running"].includes(j.status));
-  useEffect(() => {
-    if (!running) return;
-    const t = setInterval(() => { if (!document.hidden) refreshJobs(); }, 4000);
-    return () => clearInterval(t);
-  }, [running, refreshJobs]);
-
-  useEffect(() => {
-    if (running || busy) return;
-    const t = setInterval(() => { if (!document.hidden) { refreshJobs(); refreshProductions(); } }, 15_000);
-    return () => clearInterval(t);
-  }, [running, busy, refreshJobs, refreshProductions]);
+  const idleMs = running || busy ? 0 : 15_000;
+  usePollSubscription(jobsPath, running ? 4000 : idleMs, refreshJobs);
+  usePollSubscription(productionsPath, running ? 0 : idleMs, refreshProductions);
 
   async function generate(payload: any, onQueued?: () => void) {
     setBusy(true);
@@ -98,11 +97,11 @@ export function PipelineBody({ channelId, channel, initialProduction }: { channe
             <button className="btn-primary" disabled={busy || !title.trim() || channel.status !== "active"}>
               {busy ? "Queueing…" : "Generate"}
             </button>
-            {queued && !running && <span className="t-caption text-[#9bd94e]">queued ✓ — it will appear under jobs in flight</span>}
+            {queued && !running && <span className="t-caption text-ok">queued ✓ — it will appear under jobs in flight</span>}
           </div>
         </form>
-        {channel.status !== "active" && <p className="t-caption text-[#e8b35a] mt-2">Channel is {channel.status} — activate it in Settings to generate.</p>}
-        {error && <p className="text-[13px] text-[#ff6b5e] mt-3">{error}</p>}
+        {channel.status !== "active" && <p className="t-caption text-warn mt-2">Channel is {channel.status} — activate it in Settings to generate.</p>}
+        {error && <p role="alert" className="text-[13px] text-error mt-3">{error}</p>}
       </div>
 
       {/* ideas backlog */}
@@ -118,7 +117,7 @@ export function PipelineBody({ channelId, channel, initialProduction }: { channe
                 {ideas.slice(0, 10).map((i: any) => (
                   <tr key={i.id}>
                     <td className="text-white">{i.title}</td>
-                    <td className="text-[#8a8781]">{i.angle}</td>
+                    <td className="text-ink-subdued">{i.angle}</td>
                     <td><span className="chip">{i.format}</span></td>
                     <td><span className={`chip ${i.status === "new" ? "chip-ok" : ""}`}>{i.status}</span></td>
                     <td>
@@ -134,7 +133,13 @@ export function PipelineBody({ channelId, channel, initialProduction }: { channe
         </div>
       )}
 
-      {/* jobs in flight */}
+      {/* jobs in flight — audit WE-06: the panel refreshes every 4 s while a
+          job runs, so the count is announced through a live region. */}
+      <p role="status" aria-live="polite" className="sr-only">
+        {runningJobs.length > 0
+          ? `${runningJobs.length} job${runningJobs.length === 1 ? "" : "s"} in flight`
+          : "No jobs in flight"}
+      </p>
       {runningJobs.length > 0 && (
         <div className="card p-6">
           <h2 className="t-body-lg">Jobs in flight</h2>
@@ -142,11 +147,11 @@ export function PipelineBody({ channelId, channel, initialProduction }: { channe
             {runningJobs.map((j: any) => (
               <div key={j.id}>
                 <div className="flex justify-between t-body-md">
-                  <span className="text-[#d9d9d9] truncate">{j.topic}</span>
-                  <span className="mono text-[#ccff00]">{j.stage} · {j.progress}%</span>
+                  <span className="text-on-canvas-subdued truncate">{j.topic}</span>
+                  <span className="mono text-primary">{j.stage} · {j.progress}%</span>
                 </div>
-                <div className="h-1.5 mt-1.5 rounded bg-[#35322d] overflow-hidden">
-                  <div className="h-full bg-[#ccff00] transition-all" style={{ width: `${j.progress}%` }} />
+                <div className="h-1.5 mt-1.5 rounded bg-hairline overflow-hidden">
+                  <div className="h-full bg-primary transition-all" style={{ width: `${j.progress}%` }} />
                 </div>
               </div>
             ))}
@@ -198,7 +203,7 @@ function ProductionCard({ p, onReview }: { p: any; onReview: () => void }) {
   return (
     <div className="card overflow-hidden">
       <button onClick={onReview} className="block w-full text-left">
-        <div className={`${vertical ? "aspect-[9/16]" : "aspect-video"} bg-[#1c180d] relative`}>
+        <div className={`${vertical ? "aspect-[9/16]" : "aspect-video"} bg-canvas-deep relative`}>
           {p.thumbnail_url ? (
             <img src={p.thumbnail_url} alt={p.title} className="w-full h-full object-cover" />
           ) : (
@@ -229,12 +234,14 @@ export function ReviewDialog({ channelId, productionId, onClose }: { channelId: 
   const [played, setPlayed] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
 
-  // keyboard access: Escape closes, and focus lands inside the dialog so a
-  // keyboard user does not tab straight through into the backgrounded page
+  // keyboard access (audit WE-06): Escape closes, and the shared focus trap
+  // moves focus in, wraps Tab at both ends, and restores it to the row that
+  // opened the dialog on close. Before this, Tab walked out of an
+  // `aria-modal` dialog into the page behind it.
+  useFocusTrap(dialogRef, true);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", onKey);
-    dialogRef.current?.focus();
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
@@ -273,7 +280,7 @@ export function ReviewDialog({ channelId, productionId, onClose }: { channelId: 
     }
   }
 
-  if (loading) return <div className="fixed inset-0 bg-black/70 grid place-items-center z-50"><div className="card p-8 t-body-md">Loading production…</div></div>;
+  if (loading) return <div className="fixed inset-0 bg-black/70 grid place-items-center z-50"><div className="card p-8"><Skeleton rows={3} /></div></div>;
   if (error || !data?.production) return null;
   const p = data.production;
   const q = p.quality || {};
@@ -293,7 +300,7 @@ export function ReviewDialog({ channelId, productionId, onClose }: { channelId: 
         </div>
 
         <div className="grid md:grid-cols-2 gap-5 mt-6">
-          <div className={`rounded-xl overflow-hidden border border-[#35322d] bg-black grid place-items-center ${isVertical ? "p-3" : ""}`}>
+          <div className={`rounded-xl overflow-hidden border border-hairline bg-black grid place-items-center ${isVertical ? "p-3" : ""}`}>
             {p.video_url ? (
               isVertical ? (
                 <video controls src={p.video_url} poster={p.thumbnail_url} className="h-[360px] w-auto max-w-full" onPlay={onPlay} />
@@ -314,12 +321,12 @@ export function ReviewDialog({ channelId, productionId, onClose }: { channelId: 
         {/* scenes */}
         {data.scenes?.length > 0 && (
           <details className="mt-5">
-            <summary className="t-body-md text-[#d9d9d9] cursor-pointer">Scene script ({data.scenes.length} scenes)</summary>
+            <summary className="t-body-md text-on-canvas-subdued cursor-pointer">Scene script ({data.scenes.length} scenes)</summary>
             <div className="mt-3 flex flex-col gap-2 max-h-64 overflow-y-auto">
               {data.scenes.map((s: any) => (
                 <div key={s.id} className="tile p-3">
-                  <span className="mono text-[10px] text-[#ccff00]">{String(s.idx).padStart(2, "0")} · {s.kind} · {Number(s.duration_seconds).toFixed(1)}s</span>
-                  <p className="t-body-md text-[#d9d9d9] mt-1">{s.narration}</p>
+                  <span className="mono text-[10px] text-primary">{String(s.idx).padStart(2, "0")} · {s.kind} · {Number(s.duration_seconds).toFixed(1)}s</span>
+                  <p className="t-body-md text-on-canvas-subdued mt-1">{s.narration}</p>
                   {s.on_screen && <span className="chip mt-1">{s.on_screen}</span>}
                 </div>
               ))}
@@ -343,7 +350,7 @@ export function ReviewDialog({ channelId, productionId, onClose }: { channelId: 
 
         {/* decision */}
         {["needs_review", "needs_attention"].includes(p.status) && !decision && (
-          <div className="mt-6 border-t border-[#35322d] pt-6">
+          <div className="mt-6 border-t border-hairline pt-6">
             <div className="grid sm:grid-cols-2 gap-4">
               <label className="flex flex-col gap-1.5">
                 <span className="t-caption">Upload visibility</span>
@@ -365,10 +372,10 @@ export function ReviewDialog({ channelId, productionId, onClose }: { channelId: 
                 {p.simulated ? "Blocked (simulated)" : "Approve & schedule"}
               </button>
             </div>
-            {p.simulated && <p className="t-caption mt-2 text-[#ff6b5e]">Simulated production — it can never be approved or published.</p>}
+            {p.simulated && <p className="t-caption mt-2 text-error">Simulated production — it can never be approved or published.</p>}
           </div>
         )}
-        {decision && <p className="t-body-md text-[#ccff00] mt-6">{decision}</p>}
+        {decision && <p className="t-body-md text-primary mt-6">{decision}</p>}
       </div>
     </div>
   );
@@ -378,12 +385,12 @@ function QualityChecks({ q }: { q: any }) {
   const checks = q?.checks || [];
   return (
     <div className="tile p-4">
-      <div className="t-body-md text-white">Quality checks {q?.score !== undefined && <span className="mono text-[#ccff00]">{q.score}</span>}</div>
+      <div className="t-body-md text-white">Quality checks {q?.score !== undefined && <span className="mono text-primary">{q.score}</span>}</div>
       <div className="mt-2 flex flex-col gap-1.5">
         {checks.map((c: any) => (
           <div key={c.name} className="flex items-center justify-between t-caption">
             <span>{c.name.replace(/_/g, " ")}</span>
-            <span className={c.ok ? "text-[#9bd94e]" : "text-[#ff6b5e]"}>{c.ok ? "pass" : c.detail?.slice(0, 30) || "fail"}</span>
+            <span className={c.ok ? "text-ok" : "text-error"}>{c.ok ? "pass" : c.detail?.slice(0, 30) || "fail"}</span>
           </div>
         ))}
         {!checks.length && <span className="t-caption">no checks recorded</span>}
@@ -399,7 +406,7 @@ function ProvenanceBox({ prov }: { prov: any }) {
       <div className="t-body-md text-white">Evidence desk</div>
       {claims.length ? claims.map((c: any, i: number) => (
         <div key={i} className="t-caption mt-1.5">
-          {c.verified ? <span className="text-[#9bd94e]">✓</span> : <span className="text-[#e8b35a]">○</span>} {c.claim?.slice(0, 80)}
+          {c.verified ? <span className="text-ok">✓</span> : <span className="text-warn">○</span>} {c.claim?.slice(0, 80)}
         </div>
       )) : <p className="t-caption mt-1">{prov?.note || "no claims recorded"}</p>}
     </div>

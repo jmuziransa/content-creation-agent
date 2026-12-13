@@ -1,5 +1,5 @@
 import { db } from "@/lib/base44-db";
-
+import { api, setCsrf } from "@/lib/api";
 
 import { getAppParams } from '@/lib/app-params';
 
@@ -45,29 +45,45 @@ async function request(suffix, { method = 'POST', body, token, headers } = {}) {
 }
 
 // One MFA credential (sign-in challenge, then the management grant) and every call made with it.
-// Each success may rotate the grant and revoke older sessions, so both are swapped every time.
+// On this backend the challenge token IS the credential: /api/auth/mfa/verify
+// takes {challenge, code} (session cookie auth, no bearer), so `call` maps
+// the Base44 suffix protocol onto the two real endpoints (verify, resend →
+// honest error). Methods the backend does not have answer 501-shaped
+// errors the cards already render.
 export function mfaSession(challenge) {
-  let credential = challenge.mfa_session_token;
-  const call = async (suffix, body, method) => {
-    const result = await request(`mfa/${suffix}`, { method, body, token: credential });
-    if (result.mfa_management_token) credential = result.mfa_management_token;
-    if (result.access_token) db.auth.setToken(result.access_token);
-    return result;
+  const challengeToken = challenge?.challenge || challenge?.mfa_session_token;
+  const call = async (suffix, body) => {
+    if (suffix === 'verify') {
+      const result = await api('/api/auth/mfa/verify', {
+        method: 'POST',
+        body: JSON.stringify({ challenge: challengeToken, code: body?.code })
+      });
+      if (result && result.csrfToken) setCsrf(result.csrfToken);
+      return result;
+    }
+    if (suffix === 'resend') {
+      const err = new Error('TOTP codes come from your authenticator app — there is nothing to resend');
+      err.status = 501;
+      throw err;
+    }
+    const err = new Error('this backend only supports authenticator-app (TOTP) MFA');
+    err.status = 501;
+    throw err;
   };
   return {
-    // Sign-in with an enrolled method. method: 'totp' | 'sms'
+    // Sign-in with an enrolled method. method: 'totp' (sms is not offered here)
     verify: (code, method, rememberDevice) => call('verify', { code, method, remember_device: rememberDevice }),
     sendSignInCode: () => call('resend'),
     // Enrollment, and adding or replacing a method during management.
-    setupAuthenticator: () => call('totp/setup', {}),
-    confirmAuthenticator: (code, rememberDevice = false) => call('totp/verify', { code, remember_device: rememberDevice }),
-    sendPhoneCode: phoneNumber => call('sms/send-code', { phone_number: phoneNumber }),
-    confirmPhone: (code, rememberDevice = false) => call('sms/verify', { code, remember_device: rememberDevice }),
+    setupAuthenticator: () => db.auth.mfaEnroll(),
+    confirmAuthenticator: (code) => db.auth.mfaConfirm(code),
+    sendPhoneCode: () => call('sms/send-code'),
+    confirmPhone: () => call('sms/verify'),
     // Management only.
-    status: () => call('status', undefined, 'GET'),
-    sendProofCode: () => call('sms/send-code', { phone_number: '' }),
-    removeMethod: (method, code, proofMethod) => call('disable', { method, code, verification_method: proofMethod }),
-    forgetDevices: (code, proofMethod) => call('trusted-devices/clear', { code, method: proofMethod }),
+    status: () => db.auth.mfaFactors(),
+    sendProofCode: () => call('sms/send-code'),
+    removeMethod: () => call('disable'),
+    forgetDevices: () => call('trusted-devices/clear'),
   };
 }
 

@@ -324,7 +324,11 @@ export async function switchChannelMode(channelId, { mode_id, harness_id, engine
 }
 
 export async function updateChannel(channelId, patch, { userId, ip } = {}) {
-  const allowed = ['name', 'description', 'language', 'timezone', 'status', 'cost_mode', 'brand', 'gates', 'monthly_budget_cap', 'per_video_cap', 'dry_run', 'settings'];
+  const allowed = ['name', 'description', 'language', 'timezone', 'status', 'cost_mode', 'brand', 'gates', 'monthly_budget_cap', 'per_video_cap', 'dry_run', 'settings',
+    // migration 015: the AI-operator strategy card persists on the channel
+    'strategy', 'audience', 'success_metric',
+    // the channel settings page edits the niche as free text
+    'niche_custom'];
 
   // ── validation: settings honesty (11 Dec 2026 round) ──────────────────
   // These fields were always writable through the API, but nothing checked
@@ -384,13 +388,39 @@ export async function updateChannel(channelId, patch, { userId, ip } = {}) {
       if (k !== 'aiDisclosure' && typeof v !== 'boolean') { const e = new Error(`gate "${k}" must be true or false`); e.status = 400; throw e; }
     }
   }
+  // Strategy (migration 015): free-form operator plan, but still an object —
+  // a string here would reach every `channel.strategy.x` read as undefined.
+  if (patch.strategy !== undefined && patch.strategy !== null) {
+    if (typeof patch.strategy !== 'object' || Array.isArray(patch.strategy)) {
+      const e = new Error('strategy must be an object'); e.status = 400; throw e;
+    }
+    const keys = Object.keys(patch.strategy);
+    if (keys.length > 24) { const e = new Error('strategy has too many keys'); e.status = 400; throw e; }
+    if (patch.strategy.pillars !== undefined && !Array.isArray(patch.strategy.pillars)) {
+      const e = new Error('strategy.pillars must be an array'); e.status = 400; throw e;
+    }
+  }
+  if (patch.audience !== undefined && String(patch.audience).length > 2000) {
+    const e = new Error('audience is too long'); e.status = 400; throw e;
+  }
   if (patch.brand !== undefined && patch.brand !== null) {
     if (typeof patch.brand !== 'object' || Array.isArray(patch.brand)) {
       const e = new Error('brand must be an object'); e.status = 400; throw e;
     }
     for (const k of Object.keys(patch.brand)) {
-      if (!['voice', 'cta', 'bannedTopics', 'vibe'].includes(k)) {
-        const e = new Error(`unknown brand key "${k}" (allowed: voice, cta, bannedTopics, vibe)`); e.status = 400; throw e;
+      if (!['voice', 'cta', 'bannedTopics', 'vibe', 'tone', 'pillars'].includes(k)) {
+        const e = new Error(`unknown brand key "${k}" (allowed: voice, cta, bannedTopics, vibe, tone, pillars)`); e.status = 400; throw e;
+      }
+      // the wizard and settings page both write tone/pillars; pillars must
+      // stay a list of short strings, not a nested object
+      if (k === 'pillars' && !Array.isArray(patch.brand.pillars)) {
+        const e = new Error('brand.pillars must be an array'); e.status = 400; throw e;
+      }
+      if (k === 'pillars' && patch.brand.pillars.some(p => typeof p !== 'string' || p.length > 60)) {
+        const e = new Error('brand.pillars must be short strings'); e.status = 400; throw e;
+      }
+      if (k === 'tone' && typeof patch.brand.tone !== 'string') {
+        const e = new Error('brand.tone must be text'); e.status = 400; throw e;
       }
     }
   }

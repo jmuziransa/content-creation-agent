@@ -10,9 +10,10 @@ import { fmtDateTime, fmtDuration, fmtMoney } from "@/lib/studio/format";
 import { modeOf } from "@/lib/studio/selectors";
 import { cn } from "@/lib/utils";
 
-export default function ReviewDetail({ production, channel, history = [], onApprove, onReject }) {
+export default function ReviewDetail({ production, channel, history = [], onApprove, onReject, onReschedule, onCancel }) {
   const [rejecting, setRejecting] = useState(false);
   const [notes, setNotes] = useState("");
+  const [rescheduling, setRescheduling] = useState(false);
 
   useEffect(() => {
     setRejecting(false);
@@ -201,13 +202,63 @@ export default function ReviewDetail({ production, channel, history = [], onAppr
           </div>
         ) : (
           <div className="border-t border-border/70 pt-4">
-            <p className="text-[12px] text-muted-foreground">
-              {production.status === "publish_queued" || production.status === "scheduled"
-                ? `Approved. Publishing ${production.scheduledFor ? fmtDateTime(production.scheduledFor) : "at the next window"}.`
-                : production.status === "published"
+            {(production.status === "publish_queued" || production.status === "scheduled") && onReschedule ? (
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                {rescheduling ? (
+                  <form
+                    className="flex flex-1 flex-wrap items-center gap-2"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const value = e.currentTarget.elements.scheduledFor.value;
+                      if (value) onReschedule(production, new Date(value).toISOString());
+                      setRescheduling(false);
+                    }}
+                  >
+                    <input
+                      type="datetime-local"
+                      name="scheduledFor"
+                      defaultValue={production.scheduledFor ? production.scheduledFor.slice(0, 16) : ""}
+                      className="h-9 rounded-lg border border-border bg-white/[0.03] px-3 text-[13px] text-foreground"
+                    />
+                    <Button type="submit" size="sm" className="h-8 text-[12.5px]">
+                      <Clock3 className="mr-1.5 h-3.5 w-3.5" />
+                      Move window
+                    </Button>
+                    <Button type="button" size="sm" variant="ghost" className="h-8 text-[12.5px]" onClick={() => setRescheduling(false)}>
+                      Keep
+                    </Button>
+                  </form>
+                ) : (
+                  <p className="text-[12px] text-muted-foreground">
+                    Approved. Publishing {production.scheduledFor ? fmtDateTime(production.scheduledFor) : "at the next window"}.
+                  </p>
+                )}
+                <div className="flex items-center gap-2">
+                  {!rescheduling && (
+                    <Button size="sm" variant="outline" className="h-8 gap-1.5 text-[12.5px]" onClick={() => setRescheduling(true)}>
+                      <Clock3 className="h-3.5 w-3.5" />
+                      Reschedule
+                    </Button>
+                  )}
+                  {onCancel && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-8 gap-1.5 text-[12.5px] text-[hsl(var(--status-failed))] hover:bg-[hsl(var(--status-failed)/0.08)]"
+                      onClick={() => onCancel(production)}
+                    >
+                      Cancel publish
+                    </Button>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <p className="text-[12px] text-muted-foreground">
+                {production.status === "published"
                   ? `Live since ${fmtDateTime(production.publishedAt)}.`
                   : "No action available for this production."}
-            </p>
+              </p>
+            )}
           </div>
         )}
       </div>

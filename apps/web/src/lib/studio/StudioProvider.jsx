@@ -28,7 +28,7 @@
 // operator strategy (channel.strategy), radar outliers, insights, revenue
 // RPM, workspace settings persistence (updateSettings writes locally).
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { buildStages } from "@/lib/studio/data";
 import { api } from "@/lib/api";
 
@@ -73,6 +73,11 @@ function mapChannel(c, extra = {}) {
     monthlyBudgetCap: Number(c.monthly_budget_cap) || 50,
     perVideoCap: Number(c.per_video_cap) || 1.5,
     dryRun: Boolean(c.dry_run),
+    // migration 015: operator strategy card + operatorPaused live on the row
+    strategy: c.strategy || {},
+    audience: c.audience || "",
+    successMetric: c.success_metric || "Views",
+    operatorPaused: Boolean((c.strategy || {}).operatorPaused),
     formats: (c.formats || []).map((f) => ({
       format: f.format,
       maxDurationSeconds: f.max_duration_seconds,
@@ -106,8 +111,10 @@ function railStage(stage, status) {
 
 function mapProduction(p, channel) {
   const targets = (p.targets || []).map((t) => ({
+    id: t.id,
     platform: t.platform,
     status: t.status === "published" ? "published" : t.status === "failed" || t.status === "dead" ? "failed" : "queued",
+    scheduledFor: t.scheduled_for || null,
   }));
   let status = p.status;
   if (p.review_status === "rejected") status = "rejected";
@@ -193,8 +200,6 @@ function mapJob(j, modeId) {
   };
 }
 
-const IMPORT_STAGES = ["Ingest", "Transcribe", "Score", "Cut", "Package"];
-
 function mapImport(imp, clipsRows) {
   const st = imp.status === "done" || imp.status === "ready" ? 5 : Math.min(4, Math.max(0, imp.stageIndex ?? 0));
   return {
@@ -235,7 +240,6 @@ export function StudioProvider({ children }) {
   const [state, setState] = useState(null); // null = still loading
   const [activeChannelId, setActiveChannelId] = useState("all");
   const [ready, setReady] = useState(false);
-  const localRef = useRef({ ideas: {}, comments: {}, settings: {}, strategy: {} });
 
   // load + normalize everything the studio pages read
   const load = useCallback(async () => {
@@ -246,7 +250,7 @@ export function StudioProvider({ children }) {
       ]);
       const channels = rows.map((c) => mapChannel(c));
 
-      const [productions, jobs, imports, clips] = await Promise.all([
+      const [productions, jobs, imports] = await Promise.all([
         Promise.all(channels.map((ch) => api(`/api/channels/${ch.id}/productions`).catch(() => ({ productions: [] })))),
         Promise.all(channels.map((ch) => api(`/api/channels/${ch.id}/jobs`).catch(() => ({ jobs: [] })))),
         Promise.all(channels.map((ch) => api(`/api/clips?channelId=${ch.id}`).catch(() => ({ imports: [] })))),
@@ -274,7 +278,6 @@ export function StudioProvider({ children }) {
 
       // engagement (comments) — per channel, optional
       const comments = [];
-      const outliers = [];
       await Promise.all(channels.map(async (ch) => {
         try {
           const eng = await api(`/api/channels/${ch.id}/engagement`);
@@ -293,11 +296,42 @@ export function StudioProvider({ children }) {
         } catch { /* engagement is per-channel optional */ }
       }));
 
-      // localStorage supplements (no backend yet): ideas flagged, strategy,
-      // outliers, insights, workspace settings, reviews are derived from
-      // productions; keep them local per channel id.
+      // localStorage supplements (kept only for crash recovery between
+      // loads): ideas, outliers and settings are all server-backed now
+      // (migration 015) — the local copy is a stale-time fallback.
       let saved = {};
       try { saved = JSON.parse(window.localStorage.getItem(KEY) || "{}"); } catch { /* corrupt */ }
+
+      // radar outliers (server-backed) + ideas (server-backed)
+      let outliers = saved.outliers || [];
+      let ideas = saved.ideas || [];
+      let workspace = null;
+      try {
+        const [radarRes, workspaceRes] = await Promise.all([
+          api("/api/radar").catch(() => null),
+          api("/api/workspace").catch(() => null),
+        ]);
+        if (radarRes?.outliers?.length) outliers = radarRes.outliers;
+        if (workspaceRes?.settings && Object.keys(workspaceRes.settings).length) workspace = workspaceRes.settings;
+      } catch { /* radar/workspace optional */ }
+      const ideaRows = [];
+      await Promise.all(channels.map(async (ch) => {
+        try {
+          const r = await api(`/api/channels/${ch.id}/ideas`);
+          (r.ideas || []).forEach((i) => ideaRows.push({
+            id: i.id,
+            channelId: i.channel_id,
+            title: i.title,
+            angle: i.angle || "",
+            format: i.format,
+            source: i.source || "manual",
+            score: (i.score && typeof i.score === "object" ? i.score.total : i.score) ?? null,
+            status: i.status === "new" ? "backlog" : i.status,
+            createdAt: i.created_at,
+          }));
+        } catch { /* ideas optional per channel */ }
+      }));
+      if (ideaRows.length) ideas = ideaRows;
 
       const metricSeries = {};
       const insights = {};
@@ -340,10 +374,10 @@ export function StudioProvider({ children }) {
         reviews: [],
         metrics: metricSeries,
         insights,
-        ideas: saved.ideas || [],
+        ideas,
         comments,
-        outliers: saved.outliers || [],
-        settings: saved.settings || {
+        outliers,
+        settings: workspace || saved.settings || {
           workspaceName: "Content Studio",
           timezone: "UTC",
           defaultReview: true,
@@ -444,15 +478,12 @@ export function StudioProvider({ children }) {
   }, [load]);
 
   const updateChannel = useCallback(async (id, patch) => {
-    // strategy/audience/goals have no backend fields yet — keep them local
-    if (patch.strategy || patch.audience || patch.successMetric || patch.automationPaused !== undefined || patch.operatorPaused !== undefined) {
-      localRef.current.strategy[id] = { ...(localRef.current.strategy[id] || {}), ...patch };
-      setState((prev) => prev && {
-        ...prev,
-        channels: prev.channels.map((c) => (c.id === id ? { ...c, ...patch, updatedAt: new Date().toISOString() } : c)),
-      });
-      persistLocal(localRef.current.strategy[id], `ccs.channel.${id}`);
-      return;
+    // operatorPaused lives INSIDE strategy (the operator page's pause toggle
+    // merges it into the same patch); it reaches the server as
+    // strategy.operatorPaused and reloads with the channel.
+    if (patch.operatorPaused !== undefined && patch.strategy === undefined) {
+      const channel = state?.channels.find((c) => c.id === id);
+      patch = { strategy: { ...(channel?.strategy || {}), operatorPaused: patch.operatorPaused } };
     }
     const body = {};
     if (patch.name !== undefined) body.name = patch.name;
@@ -466,6 +497,22 @@ export function StudioProvider({ children }) {
     if (patch.costMode !== undefined) body.cost_mode = patch.costMode === "zero" ? "$0" : "standard";
     if (patch.brand !== undefined) body.brand = patch.brand;
     if (patch.gates !== undefined) body.gates = patch.gates;
+    // strategy/audience/success_metric are server columns (migration 015);
+    // the operator page's whole card writes through here
+    if (patch.strategy !== undefined) body.strategy = patch.strategy;
+    if (patch.audience !== undefined) body.audience = patch.audience;
+    if (patch.successMetric !== undefined) body.success_metric = patch.successMetric;
+    // the channel settings page saves the whole draft: formats + gates land
+    // in the same PATCH (the API upserts format rows and targets)
+    if (patch.formats !== undefined) body.formats = patch.formats.map((f) => ({
+      format: f.format,
+      enabled: f.enabled !== false,
+      max_duration_seconds: Number(f.maxDurationSeconds) || (f.format === "long" ? 600 : 45),
+      aspect_ratio: f.aspectRatio || (f.format === "long" ? "16:9" : "9:16"),
+      videos_per_week: Number(f.videosPerWeek) || 3,
+      publish_windows: f.publishWindows || [],
+      targets: f.platforms || [],
+    }));
     const res = await api(`/api/channels/${id}`, { method: "PATCH", body: JSON.stringify(body) });
     await load();
     return res.channel ? mapChannel(res.channel) : undefined;
@@ -480,7 +527,24 @@ export function StudioProvider({ children }) {
     return { id: res.id, sourceUrl: url, channelId, status: "queued" };
   }, [load]);
 
-  const createJob = useCallback(async ({ channelId, topic, format = "short", script = "" }) => {
+  // File upload path: one streaming request — the file is the body, options
+  // ride in x-clip-* headers (the backend sniffs magic bytes and starts the
+  // import in the same call; no second POST needed).
+  const uploadClip = useCallback(async ({ file, cuts, channelId }) => {
+    const res = await api(`/api/clips/upload?channelId=${encodeURIComponent(channelId)}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/octet-stream",
+        "x-filename": encodeURIComponent(file.name),
+        "x-clip-count": String(cuts || 5),
+      },
+      body: file,
+    });
+    await load();
+    return { id: res.id || res.importId, channelId, status: "queued", ...(res.import || {}), ...res };
+  }, [load]);
+
+  const createJob = useCallback(async ({ channelId, topic, format = "short", script: _script = "" }) => {
     const res = await api(`/api/channels/${channelId}/generate`, {
       method: "POST",
       body: JSON.stringify({ topic, format }),
@@ -492,7 +556,7 @@ export function StudioProvider({ children }) {
   const addIdea = useCallback(async (idea) => {
     const res = await api(`/api/channels/${idea.channelId}/ideas`, {
       method: "POST",
-      body: JSON.stringify({ title: idea.title, angle: idea.angle || "" }),
+      body: JSON.stringify({ title: idea.title, angle: idea.angle || "", sourceUrl: idea.sourceUrl || null }),
     }).catch(() => null);
     const record = {
       id: res?.id || uid("idea"),
@@ -504,12 +568,35 @@ export function StudioProvider({ children }) {
     return record;
   }, []);
 
-  const updateIdea = useCallback((id, patch) => {
+  const updateIdea = useCallback(async (id, patch) => {
+    // optimistic: the calendar page toggles "planned" chips quickly
     setState((prev) => prev && ({
       ...prev,
       ideas: (prev.ideas || []).map((i) => (i.id === id ? { ...i, ...patch } : i)),
     }));
-  }, []);
+    const idea = state?.ideas.find((i) => i.id === id);
+    if (!idea) return;
+    const body = {};
+    if (patch.title !== undefined) body.title = patch.title;
+    if (patch.angle !== undefined) body.angle = patch.angle;
+    if (patch.status !== undefined) body.status = patch.status === "planned" ? "planned" : patch.status;
+    try {
+      await api(`/api/channels/${idea.channelId}/ideas/${id}`, { method: "PATCH", body: JSON.stringify(body) });
+    } catch {
+      await load(); // roll the optimistic change back to server truth
+    }
+  }, [state, load]);
+
+  const deleteIdea = useCallback(async (id) => {
+    const idea = state?.ideas.find((i) => i.id === id);
+    setState((prev) => prev && ({ ...prev, ideas: (prev.ideas || []).filter((i) => i.id !== id) }));
+    if (!idea) return;
+    try {
+      await api(`/api/channels/${idea.channelId}/ideas/${id}`, { method: "DELETE" });
+    } catch {
+      await load();
+    }
+  }, [state, load]);
 
   const updateComment = useCallback(async (id, patch) => {
     const comment = state?.comments.find((c) => c.id === id);
@@ -526,10 +613,40 @@ export function StudioProvider({ children }) {
     await load();
   }, [state, load]);
 
-  const updateSettings = useCallback((patch) => {
-    // no backend route for workspace settings — local for now (hand-off list)
-    setState((prev) => prev && { ...prev, settings: { ...(prev.settings || {}), ...patch } });
+  const updateSettings = useCallback(async (patch) => {
+    // optimistic, then server-truth (nested prefs merge one level server-side)
+    setState((prev) => {
+      if (!prev) return prev;
+      const next = { ...(prev.settings || {}), ...patch };
+      for (const k of ["notifications", "retention"]) {
+        if (patch[k]) next[k] = { ...(prev.settings?.[k] || {}), ...patch[k] };
+      }
+      return { ...prev, settings: next };
+    });
+    try {
+      const res = await api("/api/workspace", { method: "PATCH", body: JSON.stringify(patch) });
+      if (res?.settings) setState((prev) => prev && { ...prev, settings: res.settings });
+    } catch { /* server unavailable — the optimistic copy stands */ }
   }, []);
+
+  // publish queue edits (review page's "queue" tab)
+  const rescheduleTarget = useCallback(async (productionId, targetId, scheduledFor) => {
+    const p = state?.productions.find((x) => x.id === productionId);
+    if (!p) return;
+    await api(`/api/channels/${p.channelId}/productions/${productionId}/targets/${targetId}`, {
+      method: "PATCH", body: JSON.stringify({ scheduledFor }),
+    });
+    await load();
+  }, [state, load]);
+
+  const cancelTarget = useCallback(async (productionId, targetId) => {
+    const p = state?.productions.find((x) => x.id === productionId);
+    if (!p) return;
+    await api(`/api/channels/${p.channelId}/productions/${productionId}/targets/${targetId}`, {
+      method: "DELETE",
+    });
+    await load();
+  }, [state, load]);
 
   const actions = useMemo(
     () => ({
@@ -539,13 +656,17 @@ export function StudioProvider({ children }) {
       createChannel,
       updateChannel,
       startImport,
+      uploadClip,
       createJob,
       addIdea,
       updateIdea,
+      deleteIdea,
       updateComment,
       updateSettings,
+      rescheduleTarget,
+      cancelTarget,
     }),
-    [approve, reject, createChannel, updateChannel, startImport, createJob, addIdea, updateIdea, updateComment, updateSettings],
+    [approve, reject, createChannel, updateChannel, startImport, uploadClip, createJob, addIdea, updateIdea, deleteIdea, updateComment, updateSettings, rescheduleTarget, cancelTarget],
   );
 
   const value = useMemo(
@@ -565,10 +686,6 @@ export function StudioProvider({ children }) {
   }
 
   return <StudioContext.Provider value={value}>{children}</StudioContext.Provider>;
-}
-
-function persistLocal(obj, key) {
-  try { window.localStorage.setItem(key, JSON.stringify(obj)); } catch { /* full */ }
 }
 
 function daysAgoISO(n) {

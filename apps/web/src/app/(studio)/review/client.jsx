@@ -22,7 +22,7 @@ const TABS = [
 function ReviewPage() {
   const { production: selectedId } = useSearch();
   const navigate = useNavigate();
-  const { state, activeChannelId, approve, reject } = useStudio();
+  const { state, activeChannelId, approve, reject, rescheduleTarget, cancelTarget } = useStudio();
   const [tab, setTab] = useState("pending");
 
   const pending = pendingReview(state, activeChannelId);
@@ -55,6 +55,27 @@ function ReviewPage() {
     const next = pending.find((p) => p.id !== id);
     if (next) select(next.id);
     toast("Sent back with notes", { description: "The script returns to production with your feedback." });
+  };
+
+  // queue edits: the production's first queued target is the one that moves
+  const handleReschedule = (production, scheduledFor) => {
+    const target = (production.targets || []).find((t) => t.status === "queued") || (production.targets || [])[0];
+    if (!target?.id) {
+      toast.error("No publish target on this production");
+      return;
+    }
+    rescheduleTarget(production.id, target.id, scheduledFor);
+    toast.success("Publish window moved", { description: fmtDateTime(scheduledFor) });
+  };
+
+  const handleCancel = (production) => {
+    const target = (production.targets || []).find((t) => t.status === "queued") || (production.targets || [])[0];
+    if (!target?.id) {
+      toast.error("No publish target on this production");
+      return;
+    }
+    cancelTarget(production.id, target.id);
+    toast("Publish cancelled", { description: "The production returns to the review gate." });
   };
 
   return (
@@ -157,6 +178,8 @@ function ReviewPage() {
           history={history}
           onApprove={handleApprove}
           onReject={handleReject}
+          onReschedule={handleReschedule}
+          onCancel={handleCancel}
         />
       </div>
     </div>

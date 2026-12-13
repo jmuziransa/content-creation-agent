@@ -23,14 +23,24 @@ async function post(suffix, body, token) {
 }
 
 // Sign-in on THIS backend: the real /api/auth/login (session cookie + CSRF).
-// The Base44 MFA challenge flow has no counterpart here (no MFA backend), so
-// a successful login returns the user directly — the page's MFA branch never
-// triggers. On failure the API's {error} message surfaces as-is.
+// If the account has a confirmed TOTP factor the API answers with a
+// challenge instead of a session — reshaped into the fields MfaFlow reads
+// (next_step/mfa_methods/mfa_session_token) so the ported card renders
+// unmodified.
 export async function loginWithMfa(email, password) {
   const result = await api("/api/auth/login", {
     method: "POST",
     body: JSON.stringify({ email, password }),
   });
+  if (result && result.mfaRequired) {
+    return {
+      mfa_required: true,
+      next_step: "verify",
+      mfa_methods: ["totp"],
+      challenge: result.challenge,
+      mfa_session_token: result.challenge,
+    };
+  }
   if (result && result.csrfToken) setCsrf(result.csrfToken);
   if (result && result.access_token) db.auth.setToken(result.access_token);
   return result;

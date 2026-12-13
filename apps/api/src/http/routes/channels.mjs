@@ -324,6 +324,38 @@ export function channelsRouter() {
     res.status(201).json({ id: iid });
   }));
 
+  // Idea edits (calendar backlog + radar "add to ideas"): status moves between
+  // backlog → planned → produced stay API-driven; title/angle refine in place.
+  router.patch('/:channelId/ideas/:ideaId', requireRole('editor'), h(async (req, res) => {
+    const idea = await one({ text: `SELECT id FROM content_ideas WHERE id=$1 AND channel_id=$2`, values: [req.params.ideaId, req.params.channelId] });
+    if (!idea) return res.status(404).json({ error: 'idea not found' });
+    const { title, angle, status } = req.body || {};
+    const sets = [];
+    const values = [];
+    if (title !== undefined) {
+      if (!String(title).trim() || String(title).trim().length < 3) return res.status(400).json({ error: 'idea title required' });
+      sets.push('title=$' + (values.length + 1)); values.push(String(title).slice(0, 200));
+    }
+    if (angle !== undefined) { sets.push('angle=$' + (values.length + 1)); values.push(String(angle).slice(0, 300)); }
+    if (status !== undefined) {
+      if (!['new', 'planned', 'backlog', 'produced', 'dropped'].includes(status)) {
+        return res.status(400).json({ error: 'status must be new, planned, backlog, produced or dropped' });
+      }
+      sets.push('status=$' + (values.length + 1)); values.push(status);
+    }
+    if (!sets.length) return res.status(400).json({ error: 'nothing to update' });
+    values.push(req.params.ideaId);
+    await query({ text: `UPDATE content_ideas SET ${sets.join(', ')} WHERE id=$${values.length}`, values });
+    res.json({ ok: true });
+  }));
+
+  router.delete('/:channelId/ideas/:ideaId', requireRole('editor'), h(async (req, res) => {
+    const idea = await one({ text: `SELECT id FROM content_ideas WHERE id=$1 AND channel_id=$2`, values: [req.params.ideaId, req.params.channelId] });
+    if (!idea) return res.status(404).json({ error: 'idea not found' });
+    await query({ text: `DELETE FROM content_ideas WHERE id=$1`, values: [req.params.ideaId] });
+    res.json({ ok: true });
+  }));
+
   // generate from idea (or a free topic + optional description/brief).
   // Title only → the writer invents the description; a description is
   // treated as the brief to cover and improve on. One click runs the
@@ -384,7 +416,15 @@ export function channelsRouter() {
     const rows = await many({
       text: `SELECT p.id, p.format, p.title, p.status, p.review_status, p.simulated, p.duration_seconds,
                     p.aspect_ratio, p.mode_id, p.quality->>'score' AS quality_score, p.cost, p.created_at,
-                    p.thumbnail_path, p.video_path
+                    p.thumbnail_path, p.video_path,
+                    COALESCE((
+                      SELECT json_agg(json_build_object(
+                        'id', pt.id, 'platform', pt.platform, 'status', pt.status,
+                        'scheduled_for', pt.scheduled_for, 'published_at', pt.published_at,
+                        'external_url', pt.external_url, 'error', pt.error_message
+                      ) ORDER BY pt.created_at)
+                      FROM publish_targets pt WHERE pt.production_id = p.id
+                    ), '[]'::json) AS targets
              FROM productions p WHERE p.channel_id=$1 ORDER BY p.created_at DESC LIMIT 50`,
       values: [req.params.channelId]
     });
@@ -490,6 +530,52 @@ export function channelsRouter() {
   router.post('/:channelId/productions/:pid/reject', requireRole('editor'), h(async (req, res) => {
     const result = await rejectProduction(req.params.pid, { userId: req.user?.id, ip: req.ip, notes: req.body?.notes || '' });
     res.json(result);
+  }));
+
+  // ── Publish queue edits (the review page's "queue" tab) ──────────────
+  // A queued production's target can move to another window before it
+  // publishes, or be cancelled outright. Only queued targets move: a
+  // published target is history, a failed one is retried by publish, not
+  // edited here.
+  router.patch('/:channelId/productions/:pid/targets/:targetId', requireRole('editor'), h(async (req, res) => {
+    const p = await one({ text: `SELECT id, channel_id FROM productions WHERE id=$1 AND channel_id=$2`, values: [req.params.pid, req.params.channelId] });
+    if (!p) return res.status(404).json({ error: 'production not found' });
+    const t = await one({ text: `SELECT id, status FROM publish_targets WHERE id=$1 AND production_id=$2`, values: [req.params.targetId, p.id] });
+    if (!t) return res.status(404).json({ error: 'publish target not found' });
+    if (t.status !== 'queued') return res.status(409).json({ error: `target is ${t.status}, only queued targets can be edited` });
+    const { scheduledFor } = req.body || {};
+    if (!scheduledFor || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(String(scheduledFor))) {
+      return res.status(400).json({ error: 'scheduledFor must be an ISO timestamp (YYYY-MM-DDTHH:MM…)' });
+    }
+    const when = new Date(scheduledFor);
+    if (Number.isNaN(when.getTime())) return res.status(400).json({ error: 'scheduledFor is not a valid date' });
+    if (when.getTime() < Date.now() - 60_000) return res.status(400).json({ error: 'cannot schedule into the past' });
+    await query({
+      text: `UPDATE publish_targets SET scheduled_for=$2 WHERE id=$1`,
+      values: [t.id, when.toISOString()]
+    });
+    await audit({ userId: req.user?.id, action: 'publish.reschedule', targetType: 'production', targetId: p.id, detail: { target: t.id, scheduledFor: when.toISOString() }, ip: req.ip });
+    res.json({ ok: true });
+  }));
+
+  router.delete('/:channelId/productions/:pid/targets/:targetId', requireRole('editor'), h(async (req, res) => {
+    const p = await one({ text: `SELECT id, channel_id FROM productions WHERE id=$1 AND channel_id=$2`, values: [req.params.pid, req.params.channelId] });
+    if (!p) return res.status(404).json({ error: 'production not found' });
+    const t = await one({ text: `SELECT id, status FROM publish_targets WHERE id=$1 AND production_id=$2`, values: [req.params.targetId, p.id] });
+    if (!t) return res.status(404).json({ error: 'publish target not found' });
+    if (t.status === 'published') return res.status(409).json({ error: 'target already published — it cannot be cancelled' });
+    await query({ text: `UPDATE publish_targets SET status='cancelled', error_message='cancelled from the review queue' WHERE id=$1`, values: [t.id] });
+    // if every target of the production is now cancelled the production
+    // goes back to the review gate instead of dangling in publish_queued
+    const left = await one({
+      text: `SELECT COUNT(*)::int AS n FROM publish_targets WHERE production_id=$1 AND status='queued'`,
+      values: [p.id]
+    });
+    if (left.n === 0) {
+      await query({ text: `UPDATE productions SET status='approved', updated_at=now() WHERE id=$1 AND status='publish_queued'`, values: [p.id] });
+    }
+    await audit({ userId: req.user?.id, action: 'publish.cancel', targetType: 'production', targetId: p.id, detail: { target: t.id }, ip: req.ip });
+    res.json({ ok: true });
   }));
 
   // ── Calendar: a real month of events ─────────────────────────────────

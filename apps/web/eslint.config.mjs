@@ -21,4 +21,11 @@ export default [
       "no-unused-vars": ["warn", { argsIgnorePattern: "^_", varsIgnorePattern: "^_" }],
     },
   },
+  {
+    // the Base44 export's mock-data file ships verbatim: its unused loop
+    // variables belong to the seed shape the studio UI was designed against.
+    // Later entries win in flat config, so this override lands last.
+    files: ["**/lib/studio/data.js"],
+    rules: { "no-unused-vars": "off" },
+  },
 ];

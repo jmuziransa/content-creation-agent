@@ -17,9 +17,11 @@ import { cn } from "@/lib/utils";
 const INGEST_STAGES = ["Ingest", "Transcribe", "Score", "Cut", "Package"];
 
 function ClipStudioPage() {
-  const { state, startImport, activeChannelId } = useStudio();
+  const { state, startImport, uploadClip, activeChannelId } = useStudio();
   const [url, setUrl] = useState("");
   const [cuts, setCuts] = useState(5);
+  const [fileMode, setFileMode] = useState(false);
+  const [file, setFile] = useState(null);
   const clipsChannels = state.channels.filter((c) => c.modeId === "clips");
   const defaultChannel =
     activeChannelId !== "all" && channelOf(state, activeChannelId)?.modeId === "clips"
@@ -29,6 +31,15 @@ function ClipStudioPage() {
 
   const submit = (e) => {
     e.preventDefault();
+    if (fileMode) {
+      if (!file) return;
+      uploadClip({ file, cuts, channelId });
+      setFile(null);
+      toast.success("Upload started", {
+        description: "Streaming the file in, then scoring cuts. Results land in review.",
+      });
+      return;
+    }
     if (!url.trim()) return;
     startImport({ url: url.trim(), cuts, channelId });
     setUrl("");
@@ -56,14 +67,25 @@ function ClipStudioPage() {
           <h2 className="font-heading text-[15px] font-semibold tracking-[-0.01em]">Import a source video</h2>
         </div>
         <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_150px_170px]">
-          <Field label="Video URL">
-            <input
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-              placeholder="https://www.youtube.com/watch?v=…"
-              className={inputClass}
-            />
-          </Field>
+          {fileMode ? (
+            <Field label="Video file" hint="mp4, mov, webm or mkv — streamed straight into the import.">
+              <input
+                type="file"
+                accept="video/mp4,video/quicktime,video/webm,video/x-matroska"
+                onChange={(e) => setFile(e.target.files?.[0] || null)}
+                className="w-full rounded-lg border border-border bg-white/[0.03] px-3 py-2.5 text-[13px] text-foreground file:mr-3 file:rounded-md file:border-0 file:bg-[hsl(var(--primary)/0.14)] file:px-2.5 file:py-1.5 file:text-[12px] file:text-[hsl(var(--primary))]"
+              />
+            </Field>
+          ) : (
+            <Field label="Video URL">
+              <input
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+                placeholder="https://www.youtube.com/watch?v=…"
+                className={inputClass}
+              />
+            </Field>
+          )}
           <Field label="Cuts">
             <select value={cuts} onChange={(e) => setCuts(Number(e.target.value))} className={selectClass}>
               {[3, 5, 8].map((n) => (
@@ -85,13 +107,25 @@ function ClipStudioPage() {
         </div>
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
           <p className="text-[11.5px] text-muted-foreground">
-            Cut length and aspect come from the channel's short format — the import only decides which video and how
-            many cuts.
+            {fileMode
+              ? "The file streams straight to the import — no URL needed. Cut length and aspect come from the channel's short format."
+              : "Cut length and aspect come from the channel's short format — the import only decides which video and how many cuts."}
           </p>
-          <Button type="submit" size="sm" className="h-9 gap-1.5" disabled={!url.trim()}>
-            <Scissors className="h-3.5 w-3.5" />
-            Start import
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-8 text-[12px] text-muted-foreground"
+              onClick={() => { setFileMode((v) => !v); setFile(null); setUrl(""); }}
+            >
+              {fileMode ? "Paste a link instead" : "Upload a file instead"}
+            </Button>
+            <Button type="submit" size="sm" className="h-9 gap-1.5" disabled={fileMode ? !file : !url.trim()}>
+              <Scissors className="h-3.5 w-3.5" />
+              {fileMode ? "Start upload" : "Start import"}
+            </Button>
+          </div>
         </div>
       </form>
 

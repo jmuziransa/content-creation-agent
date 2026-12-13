@@ -13,6 +13,8 @@ import { promptsRouter } from './http/routes/prompts.mjs';
 import { clipsRouter } from './http/routes/clips.mjs';
 import { modesRouter } from './http/routes/modes.mjs';
 import { inspirationRouter } from './http/routes/inspiration.mjs';
+import { workspaceRouter } from './http/routes/workspace.mjs';
+import { radarRouter } from './http/routes/radar.mjs';
 import { adminRouter } from './http/routes/admin.mjs';
 import { registerMediaRoute } from './media/storage.mjs';
 import { isTrustedOrigin } from './http/origins.mjs';
@@ -127,6 +129,8 @@ export async function createApp() {
   app.use('/api/clips', clipsRouter());
   app.use('/api/modes', modesRouter());
   app.use('/api/inspiration', inspirationRouter());
+  app.use('/api/workspace', workspaceRouter());
+  app.use('/api/radar', radarRouter());
   app.use('/api/admin', adminRouter());
 
   app.get('/api/analytics/global', h(async (req, res) => {

@@ -1,0 +1,18 @@
+{
+  "src/app/(studio)/page.jsx": "Today \u00b7 Content Studio",
+  "src/app/(studio)/review/page.jsx": "Review \u00b7 Content Studio",
+  "src/app/(studio)/content/page.jsx": "Content \u00b7 Content Studio",
+  "src/app/(studio)/pipeline/page.jsx": "Pipeline \u00b7 Content Studio",
+  "src/app/(studio)/calendar/page.jsx": "Calendar & ideas \u00b7 Content Studio",
+  "src/app/(studio)/clips/page.jsx": "Clip Studio \u00b7 Content Studio",
+  "src/app/(studio)/create/page.jsx": "Create \u00b7 Content Studio",
+  "src/app/(studio)/analytics/page.jsx": "Analytics \u00b7 Content Studio",
+  "src/app/(studio)/engagement/page.jsx": "Engagement \u00b7 Content Studio",
+  "src/app/(studio)/radar/page.jsx": "Outlier radar \u00b7 Content Studio",
+  "src/app/(studio)/operator/page.jsx": "AI operator \u00b7 Content Studio",
+  "src/app/(studio)/readiness/page.jsx": "Readiness \u00b7 Content Studio",
+  "src/app/(studio)/settings/page.jsx": "Settings \u00b7 Content Studio",
+  "src/app/(studio)/channels/new/page.jsx": "New channel \u00b7 Content Studio",
+  "src/app/(studio)/channels/[channelId]/settings/page.jsx": "Channel settings \u00b7 Content Studio",
+  "src/app/(studio)/channels/[channelId]/analytics/page.jsx": "Analytics \u00b7 Content Studio"
+}

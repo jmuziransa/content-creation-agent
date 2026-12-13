@@ -1,0 +1,184 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 220 15% 6%;
+    --foreground: 220 16% 93%;
+    --card: 220 14% 8%;
+    --card-foreground: 220 16% 93%;
+    --popover: 220 14% 9%;
+    --popover-foreground: 220 16% 93%;
+    --primary: 248 78% 71%;
+    --primary-foreground: 250 40% 10%;
+    --secondary: 220 12% 13%;
+    --secondary-foreground: 220 16% 93%;
+    --muted: 220 12% 13%;
+    --muted-foreground: 220 9% 60%;
+    --accent: 220 12% 15%;
+    --accent-foreground: 220 16% 95%;
+    --destructive: 358 72% 62%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 220 12% 17%;
+    --input: 220 12% 20%;
+    --ring: 248 78% 71%;
+    --radius: 0.75rem;
+
+    --chart-1: 248 78% 71%;
+    --chart-2: 168 55% 52%;
+    --chart-3: 38 92% 62%;
+    --chart-4: 205 88% 64%;
+    --chart-5: 330 70% 66%;
+
+    --status-live: 152 52% 52%;
+    --status-review: 38 94% 62%;
+    --status-failed: 358 72% 64%;
+    --status-publishing: 205 90% 64%;
+
+    --font-heading: "Inter Tight", ui-sans-serif, system-ui, sans-serif;
+    --font-body: "Inter", ui-sans-serif, system-ui, sans-serif;
+    --font-display: "Inter Tight", ui-sans-serif, system-ui, sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+    --sidebar-background: 220 14% 7%;
+    --sidebar-foreground: 220 12% 82%;
+    --sidebar-primary: 248 78% 71%;
+    --sidebar-primary-foreground: 250 40% 10%;
+    --sidebar-accent: 220 12% 13%;
+    --sidebar-accent-foreground: 220 16% 95%;
+    --sidebar-border: 220 12% 16%;
+    --sidebar-ring: 248 78% 71%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  html {
+    color-scheme: dark;
+  }
+
+  body {
+    @apply bg-background font-body text-foreground antialiased;
+    font-feature-settings: "cv02", "cv03", "cv04", "ss01";
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background: hsl(var(--primary) / 0.28);
+    color: hsl(var(--foreground));
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: hsl(220 10% 22%);
+    border-radius: 999px;
+    border: 3px solid transparent;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: hsl(220 10% 30%);
+    background-clip: content-box;
+  }
+}
+
+@layer components {
+  .panel {
+    @apply rounded-xl border border-border/80 bg-card/60;
+  }
+
+  .label-caps {
+    @apply text-[10.5px] font-medium uppercase tracking-[0.16em] text-muted-foreground;
+  }
+
+  .num {
+    @apply font-mono tabular-nums;
+  }
+
+  /* status tones: set --st on the element, then use it in any color slot */
+  .st-live {
+    --st: var(--status-live);
+  }
+  .st-review {
+    --st: var(--status-review);
+  }
+  .st-failed {
+    --st: var(--status-failed);
+  }
+  .st-publishing {
+    --st: var(--status-publishing);
+  }
+  .st-muted {
+    --st: 220 9% 58%;
+  }
+
+  .grain {
+    background-image: radial-gradient(hsl(var(--foreground) / 0.055) 1px, transparent 1px);
+    background-size: 3px 3px;
+  }
+
+  /* motion: a page settles in, running work breathes, panels fade in. */
+  .anim-page {
+    animation: fade-up 0.34s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  }
+
+  .anim-fade {
+    animation: fade-in 0.45s ease both;
+  }
+
+  .anim-pulse {
+    animation: soft-pulse 2.2s ease-in-out infinite;
+  }
+
+  .anim-rise {
+    animation: fade-up 0.4s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  }
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes soft-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.4;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-page,
+  .anim-fade,
+  .anim-pulse,
+  .anim-rise {
+    animation: none;
+  }
+}
